@@ -1,7 +1,8 @@
 /*
  * TEMPORARY example of a derived board (placeholder): ref_m3 without DMA for the flash. The CPU moves the bytes, and the image has
  * no byte of the DMA part of the SPI driver. To take DMA from all its users at once: &dma0 { status = "disabled"; };
- */
+ * 임시 파생 보드 예제로 ref_m3의 플래시에 DMA를 쓰지 않는다. CPU가 바이트를 옮기며 이미지에는 SPI 드라이버의 DMA 부분이 한
+ * 바이트도 없다. 모든 사용처에서 한 번에 DMA를 빼려면 &dma0 { status = "disabled"; };를 쓴다. */
 #include <ref_m3/board.dts>
 
 &spi0 {

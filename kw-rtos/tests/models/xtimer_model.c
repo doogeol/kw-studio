@@ -1,4 +1,5 @@
-/* Behavioural model of the placeholder timer: see xtimer_model.h. */
+/* Behavioural model of the placeholder timer: see xtimer_model.h.
+ * 가상 타이머의 동작 모델이다. xtimer_model.h를 참고한다. */
 #include <string.h>
 #include "xtimer_model.h"
 
@@ -27,7 +28,8 @@ static void level(struct xtimer_model *m)
 {
     int on = (kw_regfile_get(&m->f, CTRL) & IE) != 0u && (kw_regfile_get(&m->f, STATUS) & MATCH) != 0u;
 
-    m->env->irq_set(m->env->host, m->irq, on && m->f.mode == KW_REGFILE_LIVE);     /* a dead unit drives no line */
+    m->env->irq_set(m->env->host, m->irq, on && m->f.mode == KW_REGFILE_LIVE);     /* a dead unit drives no line
+         * 꺼진 장치는 어떤 라인도 구동하지 않는다. */
 }
 
 static void match(struct xtimer_model *m)
@@ -40,14 +42,16 @@ static void match(struct xtimer_model *m)
         kw_regfile_set(&m->f, CMP, kw_regfile_get(&m->f, CMP) + kw_regfile_get(&m->f, PERIOD));
 }
 
-/* The counter from now on counts from `c`. */
+/* The counter from now on counts from `c`.
+ * 지금부터 카운터는 c부터 센다. */
 static void rebase(struct xtimer_model *m, uint64_t c)
 {
     m->t0 = m->env->now_us(m->env->host);
     m->c0 = c;
 }
 
-/* Brings counter and match up to the present time. */
+/* Brings counter and match up to the present time.
+ * 현재 시각까지 카운터와 일치 상태를 갱신한다. */
 static uint64_t update(struct xtimer_model *m)
 {
     uint64_t c = m->seen, us = m->env->now_us(m->env->host) - m->t0;
@@ -57,7 +61,8 @@ static uint64_t update(struct xtimer_model *m)
     else
         rebase(m, c);
     if (c > m->seen) {
-        /* Counts from the last look to the next equality: 1 to 2^32. */
+        /* Counts from the last look to the next equality: 1 to 2^32.
+         * 마지막 확인부터 다음 일치까지 걸리는 카운트 수다. 1~2^32 범위다. */
         uint64_t to = (uint64_t)(uint32_t)(kw_regfile_get(&m->f, CMP) - (uint32_t)m->seen - 1u) + 1u;
 
         if (c - m->seen >= to)

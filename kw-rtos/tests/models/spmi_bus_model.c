@@ -1,14 +1,17 @@
 /* Behavioural model of an SPMI bus, see spmi_bus_model.h. It decodes the command byte by itself and shares nothing with the
- * encoder of the class header. */
+ * encoder of the class header.
+ * SPMI 버스의 동작 모델이다. spmi_bus_model.h를 참고한다. 명령 바이트를 직접 해석하며 클래스 헤더의 인코더와 코드를 공유하지
+ * 않는다. */
 #include <string.h>
 #include "spmi_bus_model.h"
 
 enum kind { WRITE, READ, COMMAND, UNKNOWN };
 struct decoded {
     enum kind kind;
-    uint32_t len;                       /* data bytes */
+    uint32_t len;                       /* data bytes / 데이터 바이트 수 */
     uint32_t addr_frames;
-    uint32_t addr, limit;               /* first register, first address that this form cannot reach */
+    uint32_t addr, limit;               /* first register, first address that this form cannot reach
+                                         * 첫 레지스터와 이 형식으로 접근할 수 없는 첫 주소 */
 };
 
 static struct decoded decode(const struct spmi_seq *q)
@@ -33,7 +36,8 @@ uint32_t spmi_bus_model_frames(uint8_t cmd)
     return 1u + d.addr_frames + (cmd >= 0x80u ? 0u : d.len);
 }
 
-/* ---- registers of a slave --------------------------------------------------------------------------------- */
+/* ---- registers of a slave ---------------------------------------------------------------------------------
+ * 슬레이브의 레지스터 */
 static int find(const struct spmi_slave *s, uint16_t addr)
 {
     uint32_t i;
@@ -80,8 +84,10 @@ static void put(struct spmi_bus_model *b, struct spmi_slave *s, uint16_t addr, u
     s->cell[i].val = (uint8_t)((s->cell[i].val & s->cell[i].ro) | (v & ~s->cell[i].ro));
 }
 
-/* ---- one sequence -------------------------------------------------------------------------------------------- */
-/* 1: the slave has done what was asked. */
+/* ---- one sequence --------------------------------------------------------------------------------------------
+ * 시퀀스 하나 */
+/* 1: the slave has done what was asked.
+ * 1이면 슬레이브가 요청한 작업을 처리했다. */
 static int serve(struct spmi_bus_model *b, struct spmi_slave *s, const struct spmi_seq *q, const struct decoded *d,
                  struct spmi_answer *a)
 {
@@ -133,7 +139,8 @@ void spmi_bus_model_run(struct spmi_bus_model *b, const struct spmi_seq *q, stru
             if (!s->present || !(q->group ? (s->groups >> q->id) & 1u : s->id == q->id) ||
                 (s->power == SPMI_SHUTDOWN && q->cmd != 0x13u))
                 continue;
-            /* In a read the data frames come from the slave: an error in one of them is seen by the controller. */
+            /* In a read the data frames come from the slave: an error in one of them is seen by the controller.
+             * 읽기의 데이터 프레임은 슬레이브가 보낸다. 프레임 하나에 오류가 나도 컨트롤러가 감지한다. */
             if (bad_frame != 0u && (d.kind != READ || bad_frame <= 1u + d.addr_frames))
                 ok = 0;
             else
@@ -152,7 +159,8 @@ void spmi_bus_model_run(struct spmi_bus_model *b, const struct spmi_seq *q, stru
     memcpy(t->data, d.kind == READ ? a->in : q->out, 16);
 }
 
-/* ---- the test -------------------------------------------------------------------------------------------------- */
+/* ---- the test --------------------------------------------------------------------------------------------------
+ * 테스트 */
 struct spmi_slave *spmi_bus_model_add(struct spmi_bus_model *b, uint8_t id, int v1, uint16_t groups)
 {
     uint32_t i = 0;

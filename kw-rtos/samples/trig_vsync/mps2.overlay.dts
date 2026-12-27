@@ -1,5 +1,7 @@
 /* The machines of QEMU. They have no display: timer 1 lends its line to the vertical sync, under a name of its own. The timer
- * stays off, and software pends the line. */
+ * stays off, and software pends the line.
+ * QEMU 머신에는 디스플레이가 없어 타이머 1의 라인을 별도 이름으로 수직 동기화에 빌려 쓴다. 타이머는 꺼 두고 소프트웨어로
+ * 라인을 대기 상태로 만든다. */
 /* doc:begin lines */
 /delete-node/ &timer1;
 

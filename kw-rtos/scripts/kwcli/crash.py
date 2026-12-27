@@ -16,8 +16,11 @@ from .mline import Line, Reader
 from .run import Stop, capture
 
 HEAD = struct.Struct('<8sIIII12s8B2I')              # struct kw_crash_head
+                                                    # struct kw_crash_head 구조체
 TAIL = struct.Struct('<HBBII')                      # struct kw_crash_tail without the ledger
+                                                    # 이력을 제외한 struct kw_crash_tail
 MAGIC = {0x5243574B: 'not saved', 0xADBCA8B4: 'saved'}          # KW_CRASH_NEW, KW_CRASH_SAVED
+                                                                # KW_CRASH_NEW와 KW_CRASH_SAVED
 SMALLEST, LARGEST = 64, 1024
 TRIES = 3
 SHF_EXECINSTR = 4
@@ -25,10 +28,12 @@ FLAGS = ((0x02, 'thread code'), (0x04, 'the thread ran out of stack'), (0x08, 't
          (0x10, 'a stage ran on trial'), (0x20, 'not the first crash of its run'))
 F_FRAME = 0x01
 FAULTS = (1, 2, 3)                                  # causes whose code is an exception number
+                                                    # 코드가 예외 번호인 원인
 FATAL, SUPERVISION, PANIC = 4, 5, 6
 ARM = 'r0 r1 r2 r3 r12 lr pc xpsr sp cfsr hfsr mmfar bfar exc_return'.split()
 RISCV = 'ra a0 a1 a2 a3 a4 a5 a6 a7 pc sp mcause mtval mstatus'.split()
 # The member arch: (name, registers, register with a return address, programs that name addresses)
+# arch 멤버는 (이름, 레지스터들, 복귀 주소가 있는 레지스터, 주소에 이름을 붙이는 프로그램들)이다.
 ARCH = {1: ('Arm', ARM, 'lr', ('arm-none-eabi-addr2line',)),
         2: ('RISC-V', RISCV, 'ra', ('riscv-none-elf-addr2line', 'riscv64-unknown-elf-addr2line', 'riscv32-unknown-elf-addr2line')),
         127: ('host', ARM, 'lr', ())}
@@ -62,6 +67,7 @@ class Record:
 
 
 # ---- where a record comes from
+# 기록의 출처
 
 def ledger_age(word):
     """The age in the ledger, None if the word is none."""
@@ -98,6 +104,7 @@ class Collector:
         except ValueError:
             return
         if size != self.size:               # another record
+                                            # 다른 기록
             self.size, self.words = size, {}
         self.words.update({offset + 4 * i: word for i, word in enumerate(words)})
 
@@ -134,6 +141,7 @@ def from_console(device):
         raise Stop(f'{device.name}: no $KC line in it: the device had no record, or nobody asked for it with "crash"', 1)
     whole = [data for answer in answers if (data := answer.data())]
     if not whole:                           # the same record, sent again
+                                            # 같은 기록을 다시 보냈다.
         merged = Collector()
         for answer in answers:
             if answer.size == merged.size or not merged.size:
@@ -179,6 +187,7 @@ def _ends(line):
 
 
 # ---- what it means
+# 기록의 의미
 
 class Places:
     """Names for code addresses from an ELF file."""
@@ -293,6 +302,7 @@ def result(root, r, names):
 
 
 # ---- the command
+# 명령
 
 def show(ctx, a, r):
     """Prints it. Returns 1 if no file has the build id: the registers alone do not say where."""
@@ -330,6 +340,7 @@ def crash(ctx, a):
             raise Stop(f'{device.name}: the crash record is damaged: {e}', 1) from None
         status = show(ctx, a, r)
         if a.clear:                                                 # only now: the record has been here, whole and checked
+            # 이제야 기록 전체를 받아 검사를 마쳤다.
             device.write(b'\x03crash clear\r')
             known = has_record(device)
             if known is None or known[0] != 0:

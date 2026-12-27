@@ -42,8 +42,10 @@ class Block(unittest.TestCase):
         v = vectors()
         self.assertEqual(self.request(v['r1']), (v['r1_seen'], 1))
         self.assertEqual(self.request(v['r1_seen']), (v['r1_seen'], 0))         # nothing left for the ROM
+            # ROM에 남은 것이 없다.
         self.assertEqual(self.request(v['r3']), (v['r3_seen'], 1))
         self.assertEqual(self.request(v['r2']), (bytes(4) + v['r2'][4:], 0))    # not valid
+            # 유효하지 않다.
         self.assertEqual(self.request(v['r1'], bootstub.POWER_ON), (bytes(12), 0))
 
     def test_same_as_the_program(self):

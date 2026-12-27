@@ -11,6 +11,9 @@ import kwpl330
 # A copy of 65,536 bytes; 4,102 bytes from interface 3 in bursts of 4; 16 words to interface 5 one by one; and the longest
 # program: interface 31 raises burst requests only, 300 bursts of 8 words and 3 words. tests/drivers/dma/test_pl330.c has the
 # driver write the same bytes.
+# 65,536바이트 복사, 인터페이스 3에서 4개씩 버스트로 4,102바이트 받기, 인터페이스 5로 한 번에 1워드씩 16워드 보내기, 가장 긴
+# 프로그램을 검사한다. 마지막은 인터페이스 31이 버스트 요청만 내며 8워드 버스트 300개와 3워드다.
+# tests/drivers/dma/test_pl330.c에서 드라이버가 같은 바이트를 쓰게 한다.
 GOLDEN = [('bc0200000000bc0000100080bc0200200080bc01f5417d00200322ff04083c02380613340000', 0, '''\
 00: bc 02 00 00 00 00  DMAMOV DAR, 0x00000000
 06: bc 00 00 10 00 80  DMAMOV SAR, 0x80001000
@@ -150,6 +153,7 @@ class TestPl330(ToolTest):
 
     def test_file(self):
         dump = self.write('prog.bin', COPY + b'\xBC\x07' * 13)          # the rest of the buffer still has older bytes
+            # 버퍼의 나머지 부분에는 이전 바이트가 남아 있다.
         r = self.run_tool('kwpl330.py', 'dis', '--base', '0x20000400', dump)
         self.expect(r, 0, '^20000400: bc 02 00 00 00 00 DMAMOV DAR.* 20000425: 00 DMAEND$')
         self.expect(self.run_tool('kwpl330.py', 'check', dump), 0, '^38 bytes, channel 0')

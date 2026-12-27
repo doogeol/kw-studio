@@ -4,7 +4,10 @@
  *        data are in place at once and nothing is copied at the start. The vector table comes first: the load address
  *        of the image is also its entry.
  * DATA = the loader data area, the last 4096 bytes of data RAM: variables from its start, stack down from its end.
- */
+ * kw-bl1의 Cortex-M 이미지와 변수 배치다. devicetree에서 얻은 값으로 전처리한다. LOAD는 코드 RAM 끝의 로더 영역이다. ROM이
+ * 이미지를 여기에 복사하면 코드, 상수, 초기화된 데이터가 바로 제자리에 놓여 시작할 때 복사할 것이 없다. 벡터 테이블을 맨 앞에
+ * 두므로 이미지의 적재 주소가 진입점이기도 하다. DATA는 데이터 RAM의 마지막 4096바이트인 로더 데이터 영역이다. 변수는 처음부터
+ * 배치하고 스택은 끝에서 아래로 자란다. */
 #include <kw/layout.h>
 
 MEMORY {
@@ -12,7 +15,9 @@ MEMORY {
     DATA (rw)  : ORIGIN = KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - 4096, LENGTH = 4096
 }
 /* Named here so that no segment holds the headers of the ELF file. Left alone, GNU ld up to 2.38 puts them in front of the image,
- * below the loader area: a debugger that loads bl1.elf would write them there. */
+ * below the loader area: a debugger that loads bl1.elf would write them there.
+ * 어떤 세그먼트에도 ELF 파일의 헤더가 들어가지 않게 여기서 지정한다. 그대로 두면 GNU ld 2.38까지는 헤더를 이미지 앞인 로더
+ * 영역 아래에 놓아 bl1.elf를 적재하는 디버거가 거기에 쓰게 된다. */
 PHDRS {
     image PT_LOAD;
     data PT_LOAD;

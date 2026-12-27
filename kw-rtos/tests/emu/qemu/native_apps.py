@@ -40,9 +40,14 @@ LIBC = {'memchr', 'strcpy', 'strncpy', 'strchr', 'strnlen', 'strrchr', 'strtol',
 # number; the line lock alone. Then bytes of stack: above
 # kw_serial_write(), and all of a thread that only prints a number (kw/app.h says how many: the same for every compiler).
 # Another compiler gets a little more of the rest (ratchet.py).
+# Cortex-M3, GCC 13.3 -Os의 최솟값과 최댓값이다. cost.c의 열거형 순서로 nop 200개, 다섯 자리 숫자와 다섯 글자 텍스트의
+# kw_printf()(kw_serial_write() 위쪽, 라인 잠금 포함), 숫자의 kw_snprintf(), 라인 잠금만의 비용이다. 그다음은 스택 바이트 수다.
+# kw_serial_write() 위쪽과 숫자만 출력하는 스레드 전체를 잰다. 전체 크기는 kw/app.h에 명시하며 컴파일러와 관계없이 같다. 다른
+# 컴파일러는 나머지 항목에 약간의 여유를 더 준다(ratchet.py).
 INSNS = {'insns[0]': (195, 210), 'insns[1]': (100, 680), 'insns[2]': (100, 480), 'insns[4]': (100, 380), 'insns[6]': (10, 90)}
 STACK = {'stack_print': (100, 240), 'stack_thread': (260, 336)}
 ENDS = 8                                                                        # as in loader.c
+    # loader.c와 같다.
 BYTES = {'kw_vfmt': 794, 'kw_vsnprintf+kw_snprintf': 99, 'kw_vprint+print_flush': 99, 'kw_serial_write_text+write_whole': 142,
          'kw_serial_vprintf+kw_serial_printf+kw_printf+put_serial': 124, 'kw_console_dev': 8,
          'kw_serial_line_lock+kw_serial_line_unlock': 54}
@@ -50,6 +55,7 @@ APP_BYTES = {'kw_apps_start+app_entry+kw_app_exit': 175, 'kw_app_': 24}
 
 
 # Names of POSIX and of the C library that kw-rtos does not have; its own functions have the prefix kw_.
+# kw-rtos에 없는 POSIX와 C 라이브러리 이름이다. 자체 함수에는 kw_ 접두사를 붙인다.
 POSIX = frozenset('''open close read write lseek unlink stat fstat fsync isatty mkdir rmdir rename opendir closedir readdir __errno
     perror printf vprintf dprintf vdprintf fprintf sprintf snprintf vsnprintf puts putchar getchar clock_gettime nanosleep usleep
     sleep exit _exit abort getpid ioctl select poll malloc free calloc realloc pthread_create pthread_join pthread_exit pthread_self
@@ -78,6 +84,7 @@ def call(command):
                              start_new_session=True, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CPU, (60, 61)))
     try:
         out = child.communicate(timeout=run_qemu.WALL)[0]         # a paused process is not a hung one
+            # 일시 정지된 프로세스는 멈춰 버린 것으로 보지 않는다.
         return child.returncode, out
     finally:
         try:
@@ -112,6 +119,7 @@ class Names:
         """The steps of kw_add_module() behind the compiler. Returns (exit status, messages) of the one that fails, or 0."""
         tool, out = [sys.executable, '-B', os.path.join(self.sdk, 'kwmod.py')], os.path.join(folder, 'm')
         cpu = [w for w in self.flags() if w.startswith(('-mcpu=', '-mthumb', '-mfpu=', '-mfloat-abi='))]     # KW_CPU is not a name of GCC
+            # KW_CPU는 GCC가 쓰는 이름이 아니다.
         libgcc = call([self.a.cc, *cpu, '-print-libgcc-file-name'])[1].strip()
         for step in ([*tool, 'stubs', '--cpu', self.a.cpu, '--keys', os.path.join(self.sdk, 'exports.keys'), '--libgcc', libgcc,
                       '-o', out + '.S', target],
@@ -143,6 +151,7 @@ class Names:
             exports = json.load(f)['exports']
         self.must(not self.table(exports), f'export table: {self.table(exports)}')
         for group, want in (('text', TEXT), ('libc', LIBC), ('module', {'kw_app_exit'})):       # the words of EXPORTS in the guide
+            # 안내서의 EXPORTS에 나오는 단어
             have = {e['name'] for e in exports if e['group'] == group}
             self.must(want <= have, f'not exported in the group {group}: {sorted(want - have)}')
             self.must(group != 'text' or have <= want, f'also exported in the group {group}: {sorted(have - want)}')
@@ -194,6 +203,7 @@ def run(a, image, files=(), shift=5, expect='failed_at:0'):
         print(f'{image}, shift {shift}: {seen}')
         with open(output, encoding='utf-8', newline='') as f:
             return wrong, re.sub(r'^qemu-system-arm: .*\n', '', f.read(), flags=re.M)      # what QEMU says itself
+                # QEMU 자체의 출력
 
 
 def lines_of(text, wrong):
@@ -206,6 +216,7 @@ def lines_of(text, wrong):
 def builtin(a):
     bad = []
     for shift in (4, 5, 6):                             # the ticks change the thread at other characters
+                                                        # 틱에 따라 다른 문자 위치에서 스레드가 전환된다.
         wrong, text = run(a, 'native_builtin', shift=shift,
                           expect='failed_at:0,applications:2,hello_code:0,quitter_code:7,in_handler:1')
         lines = lines_of(text, wrong)
@@ -229,6 +240,7 @@ def builtin(a):
 
 def loader(a):
     names = ('hello', 'quitter', 'holder', 'talker', 'crasher')            # by their numbers in loader.c
+        # loader.c에서 정한 번호 순서다.
     order = {next(k for k in names if k in os.path.basename(m)): m for m in a.modules}
     wrong, text = run(a, 'native_loader', [order[n] for n in names],
                       expect='failed_at:0,missing:0,hello_code:0,quitter_code:7')
@@ -237,6 +249,8 @@ def loader(a):
         wrong.append(f'the first line is {lines[:1]}')
     # talker.c, ended ENDS times: each time whole lines of both threads, counted from 0, and then the line of the firmware.
     # crasher.c, whose own line never comes: alone, and beside talker.c.
+    # talker.c를 ENDS번 종료한다. 매번 두 스레드의 온전한 줄을 0부터 세고 이어서 펌웨어의 줄을 본다. 자체 줄을 출력하지 못하는
+    # crasher.c는 단독으로도, talker.c와 함께도 실행한다.
     want = [(['second', 'talker'], 'unloaded')] * ENDS + [([], 'after the fault'), (['second', 'talker'], 'after the fault')]
     count, at = {}, 0
     for line in lines[1:]:
@@ -246,6 +260,7 @@ def loader(a):
         elif at < len(want) and (sorted(count), line) == want[at]:
             count, at = {}, at + 1
         elif not m or at < len(want) or int(m[2]) == 0:         # the last talker.c goes on until it is unloaded
+                                                                # 마지막 talker.c는 언로드할 때까지 계속 실행한다.
             wrong.append(f'behind {at} ends of a program and {count}: the line {line!r}')
             break
     if at != len(want):

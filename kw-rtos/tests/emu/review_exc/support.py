@@ -6,6 +6,7 @@ M32 = 0xFFFFFFFF
 ROM, ROM_SIZE, RAM, RAM_SIZE, LOG = 0x00000000, 0x80000, 0x20000000, 0x40000, 0x40000000
 UNMAPPED = 0x30000000
 STACK_TOP = 0x20008000                            # main stack of a single-core program
+                                                  # 단일 코어 프로그램의 메인 스택
 HANDLERS = {2: 'nmi', 3: 'hardfault', 11: 'svcall', 14: 'pendsv', 15: 'systick',
             **{16 + i: f"irq{i}" for i in range(32)}}
 

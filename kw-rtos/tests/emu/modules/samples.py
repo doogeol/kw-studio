@@ -21,6 +21,7 @@ import zlib
 KW_OK, KW_EINVAL, KW_ENOMEM, KW_EBUSY, KW_EEXIST, KW_ENOEXEC, KW_EVERSION = 0, -3, -6, -7, -8, -9, -10
 ARENA_OFFSETS = (0, 8, 1000, 4096 + 16, 9000)
 STATUS = '<16sIIiHHBB'                                          # kw_mod_status_t, without the 2 bytes at its end
+                                                                # 끝의 2바이트를 뺀 kw_mod_status_t
 STATUS_SIZE = 36
 LIVE = 1
 PROMPT = 'kw> '
@@ -92,6 +93,7 @@ class Calls:
 
 
 # ---- function by function ------------------------------------------------------------------------------------
+# ---- 함수별 검사
 def loads(check, fw, files, offset):
     """hello and counter in an arena that starts `offset` bytes later. Returns the address of the image of hello."""
     hello, counter = files['hello'], files['counter']
@@ -111,6 +113,7 @@ def loads(check, fw, files, offset):
     check('table of pointers', [fw.call('emu_dev_call', 1, i) for i in (1, 2)],
           [ord('o') * 256 + ord('n'), ord('t') * 256 + ord('w')])
     check('call into the kernel', fw.call('emu_dev_call', 3, 40), 40)       # the time stands still
+        # 시간이 흐르지 않는다.
     check('64-bit division', fw.call('emu_dev_call', 4, 21), 21 * 1000003 // 7)
     check('end of the table of functions', fw.call('emu_dev_call', 9, 0), -1)
 
@@ -125,6 +128,7 @@ def loads(check, fw, files, offset):
     check('the program has a thread', stack != 0)
     if stack:
         fw.host.run_thread(stack)                               # no exit code: for the kernel it is not the running thread
+                                                                # 커널에서 현재 실행 중인 스레드가 아니므로 종료 코드가 없다.
     check('main() has run with its argument', fw.call('emu_last_report'), 26 * 4)
     check('rmmod counter', fw.rmmod('counter'), KW_OK)
 
@@ -211,7 +215,9 @@ def shell(check, fw, files):
     says('files: the shell goes on', 'rm /big\r')
 
     says('files: rmmod', 'rmmod hello\r', 'ok')                 # the loader keeps its arena while a module is loaded
+                                                                # 모듈이 로드돼 있는 동안 로더가 메모리 영역을 유지한다.
     fw.call('emu_boot', 16)                                     # the RAM keeps the disk, as flash does
+                                                                # 플래시처럼 RAM에 디스크 내용이 남는다.
     fw.call('emu_shell_init')
     check('restart: nothing is loaded', fw.lsmod(), [])
     check('restart: the disk is still good', fw.call('emu_fs_init', 0), 0)
@@ -233,6 +239,7 @@ def single_calls(check, host, files):
 
 
 # ---- the whole image -----------------------------------------------------------------------------------------
+# ---- 전체 이미지
 class Terminal:
     """The console of modhost. `machine` is a kwemu Machine in which the start code of the image has run."""
 
@@ -300,6 +307,7 @@ def whole_image(check, start, files):
         program = data[18] == 2
         says(f'insmod {name}', f'insmod {len(data)}{" 3" if program else ""}\r'.encode() + data, 'ok')
         if program:                                             # it has ended; the shell releases it before the next prompt
+                                                                # 이미 끝났으므로 다음 프롬프트 전에 셸이 해제한다.
             check(f'{name} has run', report(), 26 * 3)
             says('empty command', '\r')
         else:
@@ -315,6 +323,7 @@ def whole_image(check, start, files):
     check('nothing stays', free(), before)
 
     # Another start: the RAM keeps the disk, and the firmware loads what is in /mod. One device is all that modhost takes.
+    # 다시 시작한다. RAM에 디스크 내용이 남아 있어 펌웨어가 /mod에 있는 것을 로드한다. modhost는 장치 하나만 받는다.
     check.where = 'whole image, second start: '
     machine, symbol = start(machine)
     terminal = Terminal(machine, symbol)

@@ -23,6 +23,7 @@ def rate(elf_path, workload, ncores=1, steps=200000, repeat=3, **options):
             cpu.regs[0], cpu.sp = cpu.index, RAM + 0x1000 - 0x100 * cpu.index
             cpu.halted = mode == 'halted' and cpu.index > 0
             if mode == 'mpu':                     # everything is allowed, but every access is checked
+                                                  # 모두 허용하되 모든 접근을 검사한다.
                 for address, value in ((0xE000ED9C, 0x10), (0xE000EDA0, 0x06000023), (0xE000ED9C, RAM | 0x11),
                                        (0xE000EDA0, 0x0300001F), (0xE000ED9C, 0x40000012), (0xE000EDA0, 0x0300001F), (0xE000ED94, 1)):
                     cpu._scs_write(address, 4, value)
@@ -31,6 +32,7 @@ def rate(elf_path, workload, ncores=1, steps=200000, repeat=3, **options):
             machine.trace = lambda core, pc, text: None
         until = (lambda m: False) if mode == 'until' else None
         machine.run(3000)                         # decode everything first
+                                                  # 먼저 전부 디코딩한다.
         before, started = sum(cpu.steps for cpu in machine.cores), time.perf_counter()
         machine.run(steps, until=until)
         best = max(best, (sum(cpu.steps for cpu in machine.cores) - before) / (time.perf_counter() - started))

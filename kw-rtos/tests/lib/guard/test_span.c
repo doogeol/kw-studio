@@ -1,5 +1,7 @@
 /* The helpers of kw/span.h against the same questions in 64-bit arithmetic, over every triple of the numbers at which 32-bit
- * arithmetic breaks, and over all small ones. */
+ * arithmetic breaks, and over all small ones.
+ * 32비트 산술이 깨지는 수들의 모든 세 값 조합과 작은 수의 모든 조합에서 kw/span.h의 도우미를 같은 판정을 하는 64비트 연산과
+ * 비교한다. */
 #include <kw/span.h>
 #include "kw_sweep.h"
 
@@ -29,7 +31,8 @@ static void three(uint32_t start, uint32_t count, uint32_t limit)
     check(kw_span_ok(start, count, limit) == kw_sweep_in(start, count, limit), "kw_span_ok", start, count, limit);
 }
 
-/* Ranges that have passed kw_span_ok(): the last unit of one against the first of the other, one by one. */
+/* Ranges that have passed kw_span_ok(): the last unit of one against the first of the other, one by one.
+ * kw_span_ok()를 통과한 범위에서 한쪽의 마지막 단위와 다른 쪽의 첫 단위를 하나씩 대조한다. */
 static void test_meets(void)
 {
     uint32_t a, an, b, bn, i, meet;
@@ -76,7 +79,7 @@ static void test_seal(void)
         t.n ^= 1u << i;
         check(!kw_seal_ok(&t), "kw_seal_ok: a bit of the copy", i, 0, 0);
     }
-    s.v = s.n = 0xFFFFFFFFu;                                /* memory that somebody has filled */
+    s.v = s.n = 0xFFFFFFFFu;                                /* memory that somebody has filled / 이미 누군가 채워 둔 메모리 */
     check(!kw_seal_ok(&s), "kw_seal_ok: all ones", 0, 0, 0);
 #else
     (void)i;

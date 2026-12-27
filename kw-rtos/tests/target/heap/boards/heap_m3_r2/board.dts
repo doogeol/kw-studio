@@ -1,4 +1,5 @@
-/* heap_m3 with other pieces: one gone, one that DMA cannot reach, two new ones, and a part of the code RAM that stays out. */
+/* heap_m3 with other pieces: one gone, one that DMA cannot reach, two new ones, and a part of the code RAM that stays out.
+ * RAM 구성을 바꾼 heap_m3다. 한 조각은 사라지고 하나는 DMA가 접근할 수 없으며 두 조각이 새로 생겼다. 코드 RAM 일부는 제외한다. */
 #include <heap_m3/board.dts>
 
 /delete-node/ &sram_b;
@@ -8,13 +9,13 @@
 / {
 	sram_d: memory@20020008 {
 		device_type = "memory";
-		reg = <0x20020008 0x100>;	/* 256 bytes */
+		reg = <0x20020008 0x100>;	/* 256 bytes / 크기 256바이트 */
 	};
 
 	sram_e: memory@21002000 {
 		device_type = "memory";
-		reg = <0x21002000 0x1800>;	/* 6 KB */
+		reg = <0x21002000 0x1800>;	/* 6 KB / 크기 6 KB */
 		kw,lost-in-sleep;
-		kw,heap = "on";			/* this board never sleeps */
+		kw,heap = "on";			/* this board never sleeps / 이 보드는 절전 상태에 들어가지 않는다 */
 	};
 };

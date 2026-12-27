@@ -1,6 +1,8 @@
 # kw_chain(): from the name of a board to its SoC, include path and sources, bases included.
+# kw_chain()은 보드 이름에서 기반 항목까지 포함한 SoC, 포함 경로와 소스 목록을 구한다.
 #
 #   kw_chain(<out> <board> [<soc>])         <soc> replaces the SoC that the board names: for tests only
+# kw_chain(<out> <board> [<soc>])의 <soc>는 테스트 전용이며 보드가 지정한 SoC를 대체한다
 #
 # A board is a directory below boards/ with a board.cmake, a SoC one below soc/ with a soc.cmake. These files may set:
 #   board.cmake   KW_BOARD_BASE     the board this one is derived from; absent = none
@@ -15,6 +17,13 @@
 #     <kw_board.h> are the derivative's for every file that names them, and a file that it lacks is found in the base;
 #   - what its .cmake file does not set keeps the value of the base;
 #   - the sources of every level are compiled; the linker drops the functions that no hook names any more.
+# 보드는 boards/ 아래에 board.cmake가 있는 디렉터리이고 SoC는 soc/ 아래에 soc.cmake가 있는 디렉터리다. board.cmake의
+# KW_BOARD_BASE는 기반 보드(생략하면 없음), KW_SOC는 soc/ 아래 디렉터리, KW_BOARD_SOURCES는 현재 디렉터리의 C 파일이다.
+# soc.cmake의 KW_SOC_BASE는 기반 SoC(생략하면 없음), KW_ARCH는 arch/ 아래 arm 또는 riscv 디렉터리, KW_CPU는 컴파일러의 -mcpu(arm)
+# 또는 -march(riscv), KW_SOC_SOURCES는 현재 디렉터리의 C 파일이다. 파생 대상에 없는 것은 모두 기반 대상에서 가져온다. 포함
+# 경로에서는 파생 디렉터리가 먼저라서 어느 파일에서든 <soc.dtsi>, <board.dts>, <kw_soc.h>, <kw_soc_asm.inc>, <kw_board.h>는 파생
+# 쪽 파일을 우선하고 없으면 기반 쪽에서 찾는다. .cmake가 설정하지 않은 값은 기반 쪽 값을 유지한다. 모든 단계의 소스를 컴파일하고
+# 더 이상 어떤 훅도 참조하지 않는 함수는 링커가 제거한다.
 #
 # Sets in the scope of the caller:
 #   <out>_SOC, <out>_ARCH, <out>_CPU
@@ -22,14 +31,20 @@
 #   <out>_INCLUDES  include path without the directory of the generated files, which stands before it
 #   <out>_SOURCES   C files of SoC, then board, the base before what is derived from it
 #   <out>_FILES     every .cmake file that was read
+# 호출자 범위에 <out>_SOC, <out>_ARCH, <out>_CPU 등을 설정한다. <out>_SOC_LEVELS와 <out>_BOARD_LEVELS의 이름은 선택한 항목부터
+# 기반 쪽으로 나열한다. <out>_INCLUDES는 맨 앞에 올 생성 파일 디렉터리를 제외한 포함 경로다. <out>_SOURCES는 SoC와 보드 순으로 각
+# 기반 대상부터 파생 대상까지의 C 파일이다. <out>_FILES는 읽은 모든 .cmake 파일이다.
 #
 # Used by the toolchain files too, so it must not need a project() or a compiler.
+# 툴체인 파일에서도 사용하므로 project()나 컴파일러가 필요하면 안 된다.
 
 include_guard()
 get_filename_component(KW_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
 # Reads <kind>.cmake of <name> and of its bases. Sets LEVELS, SOURCES, FILES and, for each further argument, the value of the
 # level nearest to <name>.
+# <name>과 그 기반 항목들의 <kind>.cmake를 읽는다. LEVELS, SOURCES, FILES를 설정하고 나머지 인자마다 <name>에 가장 가까운 단계의
+# 값을 설정한다.
 function(_kw_read_levels kind top name)
     string(TOUPPER "KW_${kind}" prefix)
     set(allowed ${ARGN} ${prefix}_BASE ${prefix}_SOURCES)
@@ -54,6 +69,7 @@ function(_kw_read_levels kind top name)
         endif()
 
         # A name that nobody reads would be a setting without effect.
+        # 아무도 읽지 않는 이름은 효과가 없는 설정이 된다.
         file(READ "${dir}/${kind}.cmake" text)
         string(REGEX REPLACE "#[^\n]*" "" text "${text}")
         string(REGEX MATCHALL "[Ss][Ee][Tt][ \t\r\n]*\\([ \t\r\n]*KW_[A-Za-z0-9_]*" settings "${text}")

@@ -1,6 +1,6 @@
 /*
  * Three block devices that count their calls, without a partition. An overlay of boards/sim/board.dts.
- */
+ * 파티션 없이 호출 횟수를 세는 블록 장치 3개를 둔다. boards/sim/board.dts의 오버레이다. */
 / {
 	t0: t0 {
 		compatible = "kw,sim-tblk";

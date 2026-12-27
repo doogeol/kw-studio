@@ -46,8 +46,10 @@ def copy(target):
             pass
     os.makedirs(os.path.join(target, 'tests', 'drivers'))
     for name in ('CMakeLists.txt', 'planted.inc'):                          # tests/port includes the second one
+        # tests/port가 두 번째 파일을 포함한다.
         shutil.copy(os.path.join(ROOT, 'tests', 'drivers', name), os.path.join(target, 'tests', 'drivers'))
     for path in glob.glob(os.path.join(glob.escape(target), 'boards', '*', 'budgets.conf')):     # no lines for images that are not there
+        # 존재하지 않는 이미지의 줄은 없다.
         with open(path, encoding='utf-8') as f:
             lines = [line for line in f if re.match('image:|module:[*]', line)]
         with open(path, 'w', encoding='utf-8') as f:

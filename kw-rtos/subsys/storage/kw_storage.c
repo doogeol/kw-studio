@@ -3,7 +3,11 @@
  * Every call finds the class of the device in kw_storage_class[] and calls the function of that class: one branch, no table of
  * its own. A branch exists only for a class that the image has, so an image without an eMMC refers to none of its functions.
  * There is no lock here: the classes have theirs. The only state is what is known of each partition: whether it lies inside its
- * device. The devicetree need not know the size of a chip, so a request goes on only behind that question. */
+ * device. The devicetree need not know the size of a chip, so a request goes on only behind that question.
+ * kw-rtos 파티션 계층이다. 호출할 때마다 kw_storage_class[]에서 장치 클래스를 찾아 해당 클래스의 함수를 호출한다. 분기 하나만
+ * 사용하며 별도의 테이블은 없다. 이미지에 포함된 클래스의 분기만 있으므로 eMMC가 없는 이미지는 관련 함수를 참조하지 않는다.
+ * 잠금은 각 클래스에 있어 여기에는 없다. 보관하는 상태는 각 파티션이 장치 범위 안에 있는지뿐이다. devicetree가 칩 크기를 모를
+ * 수 있으므로 이를 확인한 뒤에만 요청을 진행한다. */
 #include <kw/guard.h>
 #include <kw/kw_atomic.h>
 #include <kw/storage.h>
@@ -33,7 +37,8 @@ const struct kw_partition *kw_part_find(uint32_t index)
     return NULL;
 }
 
-/* Of the whole device, or of the area of the eMMC that holds the partition: count 0 if it does not have that area. */
+/* Of the whole device, or of the area of the eMMC that holds the partition: count 0 if it does not have that area.
+ * 장치 전체 또는 파티션이 속한 eMMC 영역 기준이다. 해당 영역이 없으면 count는 0이다. */
 static int device_geometry(const struct kw_partition *p, struct kw_storage_geometry *g)
 {
     const struct kw_device *dev = kw_storage[p->storage];
@@ -63,11 +68,15 @@ static int device_geometry(const struct kw_partition *p, struct kw_storage_geome
     }
 }
 
-/* ---- which partitions lie inside their device ---- */
+/* ---- which partitions lie inside their device ----
+ * 장치 범위 안에 있는 파티션 확인 */
 #define PART_WORDS ((KW_DT_NUM_PARTITIONS + 31) / 32)
-static kw_atomic_t part_good[PART_WORDS];           /* a bit each. 0: bad, or nobody has asked yet: the next call asks the device */
+static kw_atomic_t part_good[PART_WORDS];           /* a bit each. 0: bad, or nobody has asked yet: the next call asks the device
+                                                     * 각각 한 비트다. 0이면 잘못됐거나 아직 확인하지 않은 상태로 다음 호출에서
+                                                     * 장치에 묻는다. */
 
-/* Asks the device. KW_EINVAL: the partition is bad. */
+/* Asks the device. KW_EINVAL: the partition is bad.
+ * 장치에 확인한다. KW_EINVAL이면 유효하지 않은 파티션이다. */
 static __attribute__((noinline)) int attach(uint32_t i)
 {
     const struct kw_partition *p = &kw_partitions[i];
@@ -97,7 +106,8 @@ int kw_storage_attach(void)
     return first;
 }
 
-/* KW_OK: p is a partition of this image, and it lies inside its device. */
+/* KW_OK: p is a partition of this image, and it lies inside its device.
+ * KW_OK이면 p는 이 이미지의 파티션이며 장치 범위 안에 있다. */
 static int attached(const struct kw_partition *p)
 {
     uint32_t i = (uint32_t)(p - kw_partitions);
@@ -108,7 +118,9 @@ static int attached(const struct kw_partition *p)
 }
 
 /* *unit, a unit of the partition, becomes one of the device. Behind the sum it is judged once more, by another rule: how far it is
- * to the end of the partition, which attached() has compared with the size of the device. */
+ * to the end of the partition, which attached() has compared with the size of the device.
+ * 파티션 단위 번호 *unit을 장치 단위 번호로 바꾼다. 더한 뒤에는 파티션 끝까지 남은 거리라는 별도 기준으로 다시 확인한다.
+ * attached()에서 파티션 끝을 장치 크기와 이미 대조했다. */
 static int part_issue(const struct kw_partition *p, uint32_t *unit, uint32_t count)
 {
     uint32_t end = p->start + p->count, at = p->start + *unit;
@@ -119,7 +131,8 @@ static int part_issue(const struct kw_partition *p, uint32_t *unit, uint32_t cou
     return KW_OK;
 }
 
-/* The window. KW_OK: *unit is a unit of the device now. */
+/* The window. KW_OK: *unit is a unit of the device now.
+ * 접근 구간이다. KW_OK이면 *unit은 이제 장치 기준 단위 번호다. */
 static int inside(const struct kw_partition *p, uint32_t *unit, uint32_t count)
 {
     int r = attached(p);
@@ -165,7 +178,8 @@ int kw_part_write(const struct kw_partition *p, uint32_t unit, const void *buf, 
     case KW_CLASS_BLOCK: return kw_block_write(dev, unit, buf, count);
 #endif
 #if KW_DT_CLASS_MMC > 0
-    case KW_CLASS_MMC:   return kw_emmc_write(dev, p->hw_part, unit, buf, count);   /* one block: a reliable write, see there */
+    case KW_CLASS_MMC:   return kw_emmc_write(dev, p->hw_part, unit, buf, count);   /* one block: a reliable write, see there
+         * 한 블록은 신뢰성 쓰기를 사용한다. 해당 함수를 참고한다. */
 #endif
     default:             return KW_ENOTSUP;
     }
@@ -199,7 +213,7 @@ int kw_part_sync(const struct kw_partition *p)
         return r;
     switch (kw_storage_class[p->storage]) {
 #if KW_DT_CLASS_FLASH > 0
-    case KW_CLASS_FLASH: return KW_OK;              /* a write returns when the chip is ready */
+    case KW_CLASS_FLASH: return KW_OK;              /* a write returns when the chip is ready / 칩이 준비되면 쓰기가 반환한다 */
 #endif
 #if KW_DT_CLASS_BLOCK > 0
     case KW_CLASS_BLOCK: return kw_block_sync(kw_storage[p->storage]);
@@ -225,10 +239,14 @@ int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g
     return r;
 }
 
-/* ---- a partition as a block device: offsets and sizes are multiples of read_size, which is one unit ---- */
+/* ---- a partition as a block device: offsets and sizes are multiples of read_size, which is one unit ----
+ * 파티션을 블록 장치로 사용한다. 오프셋과 크기는 한 단위인 read_size의 배수다. */
 /* Where a piece begins in the partition, and how long it is, in units: the units of the piece lie inside the units of its block, no
  * byte was lost in the divisions, and the two sizes of a block, in units and in bytes, are still the same one: with another number of
- * units it would be another block of the partition. */
+ * units it would be another block of the partition.
+ * 파티션 안에서 조각의 시작 위치와 길이를 단위 수로 구한다. 조각의 단위가 해당 블록 안에 있고 나눗셈에서 바이트가 유실되지
+ * 않았으며 단위 수와 바이트 수로 나타낸 블록 크기가 여전히 일치해야 한다. 단위 수가 달라지면 파티션의 다른 블록이 되기
+ * 때문이다. */
 static int pb_issue(const struct kw_part_blockdev *pb, uint32_t block, uint32_t off, uint32_t size, uint32_t *unit, uint32_t *count)
 {
     uint32_t bytes = pb->bd.read_size, first = off / bytes, n = size / bytes, whole;
@@ -242,7 +260,8 @@ static int pb_issue(const struct kw_part_blockdev *pb, uint32_t block, uint32_t 
 }
 
 /* The bytes of the piece lie inside their block. The number of the first unit could go round in 32 bits and pass the test of the
- * partition as another block. */
+ * partition as another block.
+ * 조각의 바이트는 해당 블록 안에 있다. 첫 단위 번호가 32비트에서 넘치면 다른 블록으로 파티션 검사를 통과할 수 있다. */
 static int pb_piece(const struct kw_part_blockdev *pb, uint32_t block, uint32_t off, uint32_t size, uint32_t *unit, uint32_t *count)
 {
     uint32_t bytes = pb->bd.read_size;
@@ -310,7 +329,8 @@ int kw_blockdev_from_partition(const struct kw_partition *p, struct kw_part_bloc
     return KW_OK;
 }
 
-#else   /* No partitions, so nobody can have one to pass. The functions exist because their export lines name them. */
+#else   /* No partitions, so nobody can have one to pass. The functions exist because their export lines name them.
+         * 파티션이 없어 호출자가 넘길 수도 없다. 내보내기 행에서 이름을 참조하므로 함수는 존재한다. */
 const struct kw_partition *kw_part_find(uint32_t index) { (void)index; return NULL; }
 int kw_storage_attach(void) { return KW_OK; }
 int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
@@ -337,7 +357,8 @@ int kw_blockdev_from_partition(const struct kw_partition *p, struct kw_part_bloc
 }
 #endif
 
-/* Walks the devices, not kw_storage[], which has those with partitions only. */
+/* Walks the devices, not kw_storage[], which has those with partitions only.
+ * kw_storage[]에는 파티션이 있는 장치만 있으므로 장치 목록을 순회한다. */
 int kw_storage_sync_all(void)
 {
     int first = KW_OK;
@@ -351,7 +372,8 @@ int kw_storage_sync_all(void)
         switch (kw_dev_class[i]) {
 #if KW_DT_CLASS_BLOCK > 0
         case KW_CLASS_BLOCK:
-            r = kw_dev_get(dev);                    /* only a ready device; a loadable driver stays during the call */
+            r = kw_dev_get(dev);                    /* only a ready device; a loadable driver stays during the call
+                                                     * 준비된 장치만 처리하며 동적 드라이버는 호출 중에 유지한다 */
             if (r == KW_OK) {
                 r = kw_block_sync(dev);
                 kw_dev_put(dev);
@@ -360,7 +382,7 @@ int kw_storage_sync_all(void)
 #endif
 #if KW_DT_CLASS_MMC > 0
         case KW_CLASS_MMC:
-            r = kw_emmc_quiesce(dev);               /* asks for the state itself */
+            r = kw_emmc_quiesce(dev);               /* asks for the state itself / 상태를 직접 조회한다 */
             break;
 #endif
         default:
@@ -382,4 +404,4 @@ KW_EXPORT(storage, kw_part_erase);
 KW_EXPORT(storage, kw_part_sync);
 KW_EXPORT(storage, kw_part_geometry);
 KW_EXPORT(storage, kw_blockdev_from_partition);
-#endif /* KW_CFG_DRIVER_MODEL */
+#endif /* KW_CFG_DRIVER_MODEL / KW_CFG_DRIVER_MODEL 설정 */

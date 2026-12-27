@@ -90,6 +90,7 @@ class Outside(BuildSystem):
         self.assertIn('app/boards/far_m3/board.cmake', self.bytes(tree, 'kw_autoconf.h').decode())
         self.expect(self.cmake_app(folder, f'-DKW_EXTRA_ROOTS={folder}')[1], 0)
         # a new driver file of the application reaches the image without a configure run by hand
+        # 수동으로 다시 구성하지 않아도 앱의 새 드라이버 파일이 이미지에 들어간다.
         self.put(os.path.join(folder, 'drivers/none/acme_latch.c'),
                  self.read(folder, 'drivers/none/acme_latch.c').replace('return KW_OK', 'return KW_ENODEV'))
         r = self.build(tree)
@@ -163,6 +164,7 @@ class Outside(BuildSystem):
         for call, what in (('kw_mmc_pass', r'acme_mshc_request\(\) has to ask kw_mmc_pass'), ('kw_mmc_life', r'acme_mshc_probe\(\) has to ask kw_mmc_life')):
             self.put(driver, re.sub(call + r'\([^()]*\)', 'KW_OK', good))
             for _ in range(2):                              # the second build must not take the first one for done
+                                                            # 두 번째 빌드는 첫 빌드의 결과만 보고 완료로 판단하면 안 된다.
                 self.expect(self.build(tree), 1, r'unasked/drivers/mmc/acme_mshc\.c:\d+: emmc-commands: ' + what)
                 for name in ('hello.bin', 'hello.img', 'map.ok'):
                     self.assertFalse(os.path.exists(os.path.join(tree, 'images/hello', name)), name)
@@ -182,6 +184,7 @@ class Outside(BuildSystem):
 
         if self.generator != ('Ninja' if shutil.which('ninja') else 'Unix Makefiles'):
             return                                      # kw chooses the generator itself
+                                                        # kw가 생성기를 직접 선택한다.
         before = tree_hash(self.src)
         out = kw('build', 'far_m3')
         self.assertRegex(out, r'kwbuild: \$ cmake -S \S*/front -B \S*/front/build/far_m3\S* -G .* -DKwRtos_DIR=\S*/src/cmake')

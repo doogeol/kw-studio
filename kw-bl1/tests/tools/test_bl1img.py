@@ -57,6 +57,7 @@ def stamp_for_crc(header, want):
         return bl1img.crc32(header[:40] + u32(stamp) + header[44:124])
     zero = crc(0)
     rows = {}                                       # highest bit -> (value, stamp bits)
+                                                    # 최상위 비트별 (값, 스탬프 비트)
     for i in range(32):
         v, bits = crc(1 << i) ^ zero, 1 << i
         while v and v.bit_length() in rows:
@@ -142,6 +143,7 @@ class Pack(Tool):
         elf = bytearray(make_elf([('.text', BASE, E2_PAYLOAD, 7), ('.bss', 0x20000000, 64, 3)],
                                  [('bl1_vectors', BASE, 0), ('bl1_reset', BASE, 0)]))
         elf[52 + 32 + 4:52 + 32 + 8] = (len(elf) + 0x1000).to_bytes(4, 'little')       # p_offset of the second segment
+            # 두 번째 세그먼트의 p_offset
         self.assertEqual(bl1img.elf_payload(bl1img.Elf(bytes(elf)))[1], E2_PAYLOAD)
 
     def test_every_field(self):

@@ -39,14 +39,17 @@ NOR_READ, NOR_WRITE = {0x03, 0x05, 0x66, 0x99, 0xAB}, {0x02, 0x06}
 IDENTITY = re.compile(r'\b(KW_DT_CHIP_ID|KW_DT_BOARD_ID|bl1_chip|board_id)\b|\bids\s*\[|(?:\.|->)\s*(?:chip|board)\b')
 COMPARE = re.compile(r'[=!]=|[<>]|\b(?:if|switch|case|while)\b')
 HOOKS = {'kw_soc.h': 'soc', 'kw_board.h': 'boards'}                      # header with hooks -> where it lies
+    # 훅이 있는 헤더와 그 위치
 LEVEL_FILES = {'soc': ('soc.cmake', 'KW_SOC_BASE', ('soc.dtsi', 'kw_soc.h')),
                'boards': ('board.cmake', 'KW_BOARD_BASE', ('board.dts', 'kw_board.h'))}
 COMMON = ('arch', 'drivers', 'include', 'lib', 'subsys')
 MMC_CORE, MMC_HEADER, SPI_NOR = 'drivers/mmc/mmc_core.c', 'include/kw/drivers/mmc.h', 'drivers/flash/spi_nor.c'
 WRITERS = {'medium_mark': ('subsys/boot/bl1_image.c', 'mark'),                    # function -> the only one that calls it
+    # 함수와 유일한 호출자
            'kw_mmc_write': ('subsys/boot/bl1_medium.c', 'medium_mark'),
            'kw_flash_program': ('subsys/boot/bl1_medium.c', 'medium_mark')}
 MMC_INDICES = ['CMD0_INIT'] + ['CMD%d' % n for n in sorted(EMMC_COMMANDS)]         # KW_MMC_*, one command word each in a host
+    # KW_MMC_*마다 호스트에 명령 워드가 하나씩 있다.
 NUMBER = r'(0[xX][0-9a-fA-F]+|\d+)[uUlL]*'
 
 
@@ -76,6 +79,7 @@ def line_of(text, pos):
 def check_identity(path, code, errors):
     start, end = body_of(code, 'hdr_check') if path == 'subsys/boot/bl1_image.c' else (0, 0)
     # A statement or a whole preprocessor line; shifts and arrows are no comparisons.
+    # 문장 하나 또는 전처리기 한 줄 전체다. 시프트와 화살표 연산자는 비교에서 제외한다.
     for m in re.finditer(r'^[ \t]*#(?:[^\n]*\\\n)*[^\n]*|[^;{}#]+', code, re.M):
         s = m.group(0)
         if start <= m.start() < end or not IDENTITY.search(s):
@@ -254,6 +258,7 @@ def check_nor(path, code, errors):
         if not first or len(a) != 2 or not re.fullmatch('1u?', a[1]) or first[0] != a[0]:
             errors.append('%s:%d: a kw_spi_cs(bus, 1) is not followed by the opcode' % (path, line_of(code, m.start())))
         elif not (start <= m.start() < end and first[1:] == ['code']):          # op() itself: its callers are looked at
+            # op() 자체는 제외하고 호출자를 검사한다.
             opcodes.append((m, first))
     for m, a in opcodes:
         n = re.fullmatch(NUMBER, a[1]) if len(a) == 2 else None
@@ -268,6 +273,7 @@ def check_writers(path, code, errors):
         start, end = body_of(code, caller) if path == where else (0, 0)
         for m in re.finditer(r'\b%s\b' % name, code):
             if not start <= m.start() < end and not re.search(r'\bint\s+$', code[:m.start()]):     # declaration, definition
+                # 선언과 정의
                 errors.append('%s:%d: %s() outside of %s() in %s' % (path, line_of(code, m.start()), name, caller, where))
     if path == SPI_NOR:
         start, end = body_of(code, 'spi_nor_program')

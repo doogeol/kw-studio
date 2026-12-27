@@ -1,6 +1,9 @@
 /* Frames that start at any instruction: the runner pends the source line at random, faster than the soft stage can follow, so
  * that a frame begins inside it, between two pieces of its work, or in the kernel's own code of the stage. Whatever happens,
- * the books have to balance: every frame of a job is a run or is missed, every frame of the list runs or is reported. */
+ * the books have to balance: every frame of a job is a run or is missed, every frame of the list runs or is reported.
+ * 어느 명령에서든 시작할 수 있는 프레임이다. 실행기가 소프트 단계가 따라갈 수 있는 속도보다 빠르게 무작위로 발생원 라인에
+ * 요청한다. 그러면 소프트 단계 안, 두 작업 사이 또는 해당 단계의 커널 코드 안에서 프레임이 시작된다. 언제나 집계가 맞아야
+ * 한다. 작업의 각 프레임은 실행 또는 누락으로 집계되고 목록의 각 프레임은 실행되거나 보고돼야 한다. */
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 #include <kw/kw_trig.h>
@@ -9,7 +12,8 @@
 #define JOBS   4u
 #define ENTRIES 3u
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, frames, overruns, runs, late_runs, drops, sets, partly;
 
 static kw_trig_t trig;
@@ -37,7 +41,8 @@ int kw_soc_irq(uint32_t line)
     return 1;
 }
 
-/* Now and then a function takes long enough for a frame or two. */
+/* Now and then a function takes long enough for a frame or two.
+ * 때로는 함수 하나가 한두 프레임만큼 오래 걸린다. */
 static void work(uint32_t n)
 {
     volatile uint32_t left;
@@ -64,7 +69,8 @@ static void job_fn(const kw_trig_ctx_t *c, void *arg)
     work(40);
 }
 
-/* The entries of one frame come one after the other, dropped or not. */
+/* The entries of one frame come one after the other, dropped or not.
+ * 한 프레임의 항목은 버려지는지와 관계없이 차례로 이어진다. */
 static void entry(const kw_trig_ctx_t *c)
 {
     uint32_t i = (uint32_t)(uintptr_t)c->ent->arg;
@@ -88,7 +94,8 @@ static void on_miss(const kw_trig_ctx_t *c, int reason)
     if (reason == KW_TRIG_MISS_OVERRUN) {
         overruns++;
     } else if (reason == KW_TRIG_MISS_SET) {
-        (void)kw_atomic_add((uint32_t *)&sets, 1u);     /* the only report that comes from both stages */
+        (void)kw_atomic_add((uint32_t *)&sets, 1u);     /* the only report that comes from both stages
+                                                         * 두 단계 모두에서 나오는 유일한 보고 */
     } else if (reason == KW_TRIG_MISS_DROP && c->job == NULL) {
         MUST(c->late != 0u);
         entry(c);

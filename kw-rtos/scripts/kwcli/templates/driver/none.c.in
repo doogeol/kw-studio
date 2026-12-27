@@ -3,11 +3,13 @@ A device without a class: other code calls the functions of its own header.
 #include <kw/device.h>
 == members
     struct kw_drv_wait wait;
-    kw_drv_mutex_t lock;            /* one call at a time */
+    kw_drv_mutex_t lock;            /* one call at a time / 한 번에 한 호출만 */
 == proto
 
 /* Writes a cell of the block and reads it back. KW_OK; KW_ENODEV: the device is not ready; KW_ETIMEOUT; KW_EISR: the caller
- * may not block. Thread or boot. */
+ * may not block. Thread or boot.
+ * 블록의 셀 하나에 쓰고 다시 읽는다. 성공하면 KW_OK, 장치가 준비되지 않았으면 KW_ENODEV, 시간 초과는 KW_ETIMEOUT, 호출자가
+ * 대기할 수 없으면 KW_EISR이다. 스레드 또는 부팅 중에 쓴다. */
 int @NAME@_exchange(const struct kw_device *dev, uint32_t cell, uint32_t *value);
 == run
 yes
@@ -22,7 +24,8 @@ int @NAME@_exchange(const struct kw_device *dev, uint32_t cell, uint32_t *value)
     r = kw_drv_mutex_lock(&d->lock);
     if (r != KW_OK)
         return r;
-    r = kw_dev_is_ready(dev) ? @NAME@_run(dev, @UP@_CMD_WRITE, cell, value) : KW_ENODEV;    /* it may have changed meanwhile */
+    r = kw_dev_is_ready(dev) ? @NAME@_run(dev, @UP@_CMD_WRITE, cell, value) : KW_ENODEV;    /* it may have changed meanwhile
+         * 그사이 바뀌었을 수 있다. */
     if (r == KW_OK)
         r = @NAME@_run(dev, @UP@_CMD_READ, cell, value);
     kw_drv_mutex_unlock(&d->lock);
@@ -35,7 +38,7 @@ int @NAME@_exchange(const struct kw_device *dev, uint32_t cell, uint32_t *value)
     return @NAME@_hw_init(dev);
 == suspend
     struct @NAME@_data *d = dev->data;
-    int r = kw_drv_mutex_lock(&d->lock);    /* waits for the call that runs */
+    int r = kw_drv_mutex_lock(&d->lock);    /* waits for the call that runs / 실행 중인 호출이 끝나기를 기다린다. */
 
     if (r != KW_OK)
         return r;

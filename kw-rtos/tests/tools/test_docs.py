@@ -23,6 +23,7 @@ STEP = re.compile(r'^<!-- walk(?: status=(\d+))? -->\n```sh\n(.*?)^```\n(?:\n```
 
 
 LIMIT = 3000                    # seconds of one step on a busy machine
+                                # 바쁜 머신에서 한 단계에 허용하는 시간(초)
 
 
 def shell(script, cwd, env):
@@ -93,6 +94,7 @@ class Evidence(ToolTest):
         r = kw('--root', self.path('root'), 'port', 'report', '-o', '../status.md', cwd=self.path('here'))
         self.assertNotIn('Traceback', r.stderr)
         self.assertEqual(r.returncode, 1, r.stderr)                             # the logs are of emu_m3
+            # emu_m3의 로그다.
         self.assertIn('it is a log of emu_m3, not of far_m3', r.stderr)
         with open(self.path('status.md'), encoding='utf-8') as f:
             row = next(line for line in f if line.startswith('| far_m3 '))
@@ -128,6 +130,7 @@ class Walk(ToolTest):
             shutil.copytree(ROOT, src, ignore=lambda folder, names: [
                 n for n in names if n in ('__pycache__', '.git') or n == 'build' and folder == ROOT])
             # The guide shows the names of Unix Makefiles, so the build must not find Ninja.
+            # 안내서에 Unix Makefiles의 이름을 보여 주므로 빌드에서 Ninja를 찾으면 안 된다.
             tools = os.path.join(os.path.realpath(scratch), 'bin')
             os.mkdir(tools)
             for tool in ('cmake', 'make', 'python3', 'git'):
@@ -143,6 +146,7 @@ class Walk(ToolTest):
                 self.assertNotIn('Traceback', out)
                 said.append(out)
                 for line in shown.splitlines():                                 # a path may be longer than the printed one
+                    # 실제 경로가 출력된 것보다 길 수 있다.
                     for part in re.split(r'\s{2,}', line.strip()):
                         self.assertIn(part, said[-1], script)
             self.assertEqual(self.files(src), before, 'the walk changed the tree')

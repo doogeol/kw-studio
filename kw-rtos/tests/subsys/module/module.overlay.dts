@@ -1,6 +1,6 @@
 /*
  * One device that waits for a driver from a module.
- */
+ * 모듈이 드라이버를 제공하기를 기다리는 장치 하나. */
 / {
 	mdev: mdev { compatible = "kw,sim-moddev"; };
 };

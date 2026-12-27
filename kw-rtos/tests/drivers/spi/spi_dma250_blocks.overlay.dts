@@ -1,6 +1,6 @@
 /*
  * Behind spi_dma250.overlay.dts: a request moves a block of several units.
- */
+ * spi_dma250.overlay.dts 뒤에 둔다. 요청마다 여러 단위로 된 블록을 옮긴다. */
 &dma0 {
 	kw,trigger-blocks;
 };

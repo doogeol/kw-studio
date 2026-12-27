@@ -60,14 +60,17 @@ class ImageFile(BuildSystem):
     def test_image_that_is_refused(self):
         self.assertIsNotNone(self.make())
         with self.edit('boards/emu_m0/budgets.conf', 'layout load=400\n'):         # by a gate
+            # 통과 조건 검사에서 처리한다.
             self.expect(self.build(self.at('emu_m0'), 'layout'), 1, r'budget 400')
             self.assertIsNone(self.file('.img'))
         self.expect(self.build(self.at('emu_m0'), 'layout'), 0)
         with self.edit(BOARD, append='set(KW_BOARD_BOOT_ALSO 0x4B01:0x10000)\n'):  # by kwimg.py
+            # kwimg.py가 처리한다.
             self.expect(self.build(self.at('emu_m0'), 'layout'), 1, r'0x4B01:0x10000: a chip id is 1\.\.0xfffe')
             self.assertIsNone(self.file('.img'))
         self.assertIsNotNone(self.make())
         with self.edit(SOC, swap=[('0x4B01', '0xFFFF')]):                           # by kwconf.py, before anything is built
+            # 빌드가 시작되기 전에 kwconf.py가 처리한다.
             self.refuse(r'soc emu_m0 in soc/emu_m0/soc\.cmake: a chip id is 1\.\.0xFFFE, not 0xFFFF', 'emu_m0')
 
     def test_other_chip(self):
@@ -77,6 +80,7 @@ class ImageFile(BuildSystem):
                 self.refuse(rf'KW_BOARD_BOOT_ALSO: an image is linked for the memory map and the cores of one chip: {bad} names another chip id',
                             'emu_m0')
                 self.expect(self.configure('emu_m0', '-DKW_CFG_BOOT_VERSION=0'), 0)         # no image file, no list
+                    # 이미지 파일이 없으면 목록도 없다.
 
     def numbers(self, folder, image='layout'):
         with open(self.at(f'{folder}/images/{image}/kw_autoconf.h'), encoding='utf-8') as f:
@@ -95,6 +99,7 @@ class ImageFile(BuildSystem):
         with self.edit(BOARD, append='set(KW_BOARD_BOOT_CPU_ACCEPT cortex-m0)\n'):
             self.refuse(r'board\.cmake sets no variable KW_BOARD_BOOT_CPU_ACCEPT', 'emu_m0')
         with self.edit(BOARD, swap=[(BOARD_LINE, '')]):                             # half an identity is none
+            # 식별 정보가 절반만 있으면 없는 것과 같다.
             self.expect(self.configure('emu_m0', '-DKW_CFG_BOOT_VERSION=0'), 0)
             self.assertEqual(self.numbers('emu_m0'), [])
         self.expect(self.cmake(self.at('host'), '-DKW_BOARD=sim'), 0)

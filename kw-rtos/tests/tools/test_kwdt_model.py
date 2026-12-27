@@ -28,8 +28,10 @@ BINDINGS = load_bindings(ROOTS, CLASSES, ROOT)
 HEAD = '/dts-v1/;\n'
 
 # A memory that /chosen does not name, with one property more.
+# /chosen에서 지정하지 않은 메모리에 속성 하나를 추가했다.
 RAM = 'm2: memory@30000000 { device_type = "memory"; reg = <0x30000000 0x1000>; %s };'
 # A small valid board: BOARD % (extra root text, uart text, extra soc text). Each case below is a change to it.
+# 작고 유효한 보드다. BOARD % (루트 추가 텍스트, uart 텍스트, soc 추가 텍스트) 형식이며 아래 사례들은 이를 변형한다.
 BOARD = """/ { #address-cells = <1>; #size-cells = <1>; kw,placeholder;
   osc: clock-1 { compatible = "fixed-clock"; #clock-cells = <0>; clock-frequency = <1000000>; };
   code: memory@10000000 { reg = <0x10000000 0x20000>; };
@@ -70,17 +72,21 @@ GPIO = ('gpio: gpio@4000c000 { compatible = "kw,test-gpio"; reg = <0x4000c000 0x
 CPUS = ('cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };'
         ' cpu@1 { compatible = "arm,cortex-m3"; reg = <1>; %s }; };')
 CTRL = 'compatible = "arm,v7m-nvic"; reg = <0xe000e100 0xc00>;'         # the controller of BOARD, for option swap
+    # swap 옵션에 쓸 BOARD의 컨트롤러
 BITS = 'arm,num-irq-priority-bits = <3>;'
 V7 = CTRL + '\n        interrupt-controller; #interrupt-cells = <2>; ' + BITS         # the whole of it, and two others in its place
+    # 전체를 바꾸고 그 자리에 다른 두 개를 넣는다.
 V6 = 'compatible = "arm,v6m-nvic"; reg = <0xe000e100 0xc00>; interrupt-controller; #interrupt-cells = <2>;'
 PLIC = V6.replace('arm,v6m-nvic', 'riscv,plic0') + ' riscv,ndev = <7>; riscv,max-priority = <7>;'
 A = 'partition@0 { label = "a"; kw,index = <7>; reg = <0 0x1000>; };'
 CARD = MMC % ('#address-cells = <1>; #size-cells = <0>; card@0 { compatible = "mmc-card"; reg = <0>; partitions {'
               ' compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; ' + A.replace('"a"', '"fs"') + ' }; };')
 # Bindings of a few cases below (option more).
+# 아래 일부 사례의 바인딩이다(more 옵션).
 NOR2 = {"compatible": "acme,nor", "driver": "acme_nor", "class": "flash", "on-bus": "spi", "partition-unit": 1,
         "fields": [{"name": "bus", "type": "dev", "parent": True, "class": "spi"}], "ignore": ["size", "spi-max-frequency"]}
 # An eMMC host that knows the size of its card in bytes, and the card with one partition: BIG % (area, size).
+# 카드 크기를 바이트 단위로 아는 eMMC 호스트와 파티션 하나를 둔 카드다. BIG % (영역, 크기) 형식이다.
 SIZED = {'mmc/acme_mmc': {"compatible": "acme,mmc", "driver": "acme_mmc", "class": "mmc", "partition-unit": 512, "ignore": ["size"]}}
 BIG = ('mmc@40006000 { compatible = "acme,mmc"; reg = <0x40006000 0x1000>; size = <1 0x1000>; #address-cells = <1>; #size-cells = <0>;'
        ' card@0 { compatible = "mmc-card"; reg = <0>; %s { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <2>;'
@@ -93,21 +99,25 @@ ODD = {'none/odd': {"compatible": "acme,odd", "driver": "odd", "fields": [
 MODE = {'none/mode': {"compatible": "acme,mode", "driver": "mode", "fields": [
     {"name": "mode", "type": "u8", "prop": "acme,mode", "map": [["slow", "SLOW"], ["fast", "FAST"]]}]}}
 # An eMMC host that finds its clocks by name.
+# 클록을 이름으로 찾는 eMMC 호스트다.
 HOST = 'mmc@40006000 { compatible = "acme,host"; reg = <0x40006000 0x1000>; %s };'
 NAMED = {'mmc/acme_host': {"compatible": "acme,host", "driver": "acme_host", "class": "mmc", "fields": [
     {"name": "res", "type": "res", "clock": "bus"}, {"name": "clk_core", "type": "clk", "clock": "core", "optional": True}]}}
 # A device that cannot do without its DMA channel, and an SPI controller with two channels that it may have.
+# DMA 채널이 필수인 장치와 채널 두 개를 선택적으로 쓸 수 있는 SPI 컨트롤러다.
 NEEDS_DMA = {'test/acme_dma': {"compatible": "acme,dma-user", "driver": "acme_dma", "class": "test", "isr": True, "fields": [
     {"name": "res", "type": "res", "clock": None}, {"name": "dma", "type": "dev", "phandles": "dmas", "entry": "rx-tx", "class": "dma"}]}}
 SPI_DMA = 's: spi@4000e000 { compatible = "kw,placeholder-spi"; reg = <0x4000e000 0x100>; clocks = <&clkc 4>; #address-cells = <1>; #size-cells = <0>; %s };'
 QSPI = ('q: spi@4000f000 { compatible = "kw,placeholder-qspi"; reg = <0x4000f000 0x100>; interrupts = <11 2>; clocks = <&clkc 4>;'
         ' #address-cells = <1>; #size-cells = <0>; %s };')
 # A device that is no eMMC on the bus of an eMMC host, and one at the address of a second host.
+# eMMC 호스트 버스에 있는 eMMC가 아닌 장치와 두 번째 호스트 주소에 있는 장치다.
 with open(os.path.join(ROOT, 'tests', 'drivers', 'mmc', 'bindings', 'mmc', 'mmcmod.json'), encoding='utf-8') as _f:
     LATE = {'mmc/mmcmod': json.load(_f)}
 WIFI = {'none/wifi': {"compatible": "acme,wifi", "driver": "wifi", "on-bus": "mmc"}}
 UART3 = 'tick@40006800 { compatible = "kw,placeholder-timer"; reg = <0x40006800 0x100>; interrupts = <9 2>; clocks = <&clkc 9>; };'
 # A flash and a device that is none on the bus of an SPI controller, and a controller whose binding knows chip selects on pins.
+# SPI 컨트롤러 버스의 플래시와 다른 종류의 장치, 핀을 통한 칩 선택을 바인딩에서 인식하는 컨트롤러다.
 FLASH = 'n%d: flash@%x { compatible = "jedec,spi-nor"; reg = <%d>; spi-max-frequency = <1000000>; %s };'
 OFF = 'status = "disabled";'
 SENSOR = {'none/sensor': {"compatible": "acme,sensor", "driver": "sensor", "on-bus": "spi", "spi-mem": True,
@@ -120,6 +130,8 @@ PINS_DMA = {'spi/acme_spi': dict(PINS['spi/acme_spi'], fields=PINS['spi/acme_spi
 DMA2 = DMA.replace('dma0:', 'dma1:').replace('40007000', '4000d000').replace('interrupts = <7 1>', 'interrupts = <13 1>')
 # (what is wrong, (root text, uart text, soc text), options of the generator; swap: (old, new) in the whole text;
 #  more: further binding files)
+# (잘못된 점, (루트 텍스트, uart 텍스트, soc 텍스트), 생성기 옵션) 순이다. swap은 전체 텍스트의 (기존 값, 새 값), more는 추가
+# 바인딩 파일이다.
 BOARD_ERRORS = [
     ('misspelled property', ('', 'curent-speed = <9600>;', ''), {}),
     ('value outside the allowed range', ('', 'current-speed = <5000000>;', ''), {}),
@@ -158,6 +170,7 @@ BOARD_ERRORS = [
     ('unknown driver in --modules', ('', '', ''), {'modules': ['xuartt']}),
     ('partitions on a device without a unit', ('', '', WDT % 'clocks = <&clkc 8>; partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; partition@0 { reg = <0 16>; }; };'), {}),
     # ---- exclusive groups, IPI, interrupt controller, facts ----
+    # ---- 배타 그룹, IPI, 인터럽트 컨트롤러, 하드웨어 정보
     ('both eMMC hosts enabled', ('', '', MMC % '' + SDHCI % ''), {}),
     ('IPI more urgent than a device', ('', '', IPI % 'interrupts = <31 1>;'), {}),
     ('node labelled ipi without interrupts', ('', '', IPI % ''), {}),
@@ -174,6 +187,7 @@ BOARD_ERRORS = [
         for i in range(17))), {}),
     ('partition with the name of a boot area', ('', '', 'm: ' + CARD.replace('"fs"', '"m-boot1"').replace('reg = <0 0x1000>;', 'reg = <0 0x1000>; kw,guarded;')), {}),
     # ---- arrays and rows ----
+    # ---- 배열과 행
     ('array property missing', ('', '', TAB % ''), {}),
     ('array element too large', ('', '', TAB % 'kw,weights = <1 65536>;'), {}),
     ('row missing, and no constant to tell an empty one', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; }; g@2 { reg = <2>; kw,bit = <1>; };'), {}),
@@ -184,6 +198,7 @@ BOARD_ERRORS = [
     ('rows with and without a number', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; }; h { kw,bit = <1>; };'), {}),
     ('row number that is an address', ('', '', SPARSE % 'g@40000000 { reg = <0x40000000>; kw,bit = <1>; };'), {}),
     # ---- nodes and properties that nobody would read ----
+    # ---- 읽는 곳이 없는 노드와 속성
     ('misspelled property of a fixed clock', ('', '', ''), {'swap': ('clock-frequency = <1000000>;', 'clock-frequency = <1000000>; clock-frequncy = <1>;')}),
     ('misspelled property of a bus', ('', '', ''), {'swap': ('ranges; interrupt-parent', 'ranges; rangess; interrupt-parent')}),
     ('misspelled property of a CPU', (CPUS % 'statsu = "disabled";', '', ''), {}),
@@ -199,6 +214,7 @@ BOARD_ERRORS = [
     ('placeholder hardware on a board that is none', ('', '', ''), {'swap': ('kw,placeholder;', '')}),
     ('labels that differ in case only', ('', '', 'UART0: serial@40002000 { compatible = "kw,placeholder-uart"; reg = <0x40002000 0x1000>; interrupts = <2 2>; clocks = <&clkc 2>; };'), {}),
     # ---- the interrupt controller of the CPU ----
+    # ---- CPU의 인터럽트 컨트롤러
     ('cascaded interrupt controller', ('', '', GPIO + I2C.replace('interrupts = <3 2>', 'interrupt-parent = <&gpio>; interrupts = <0 2>') % ''), {}),
     ('unknown property of the interrupt controller', ('', '', ''), {'swap': ('priority-bits', 'priority-bit')}),
     ('number of priorities missing', ('', '', ''), {'swap': (BITS, '')}),
@@ -212,9 +228,11 @@ BOARD_ERRORS = [
     ('interrupt controller that is off', ('', '', ''), {'swap': (BITS, BITS + ' status = "disabled";')}),
     ('--irq-prio-default out of range', ('', '', ''), {'irq_prio_default': 8}),
     # ---- disabled nodes that something uses ----
+    # ---- 다른 곳에서 사용하는 비활성 노드
     ('fixed clock that is disabled', ('', '', ''), {'swap': ('clock-frequency = <1000000>;', 'clock-frequency = <1000000>; status = "disabled";')}),
     ('memory region that is disabled', ('', '', ''), {'swap': ('code: memory@10000000 {', 'code: memory@10000000 { status = "disabled";')}),
     # ---- registers and lines, whoever uses them ----
+    # ---- 사용 주체와 무관한 레지스터와 라인
     ('device on the registers of the IPI', ('', '', (IPI % 'interrupts = <31 7>;').replace('4000b000', '40001000')), {}),
     ('device on the interrupt controller', ('', '', WDT.replace('40008000', 'e000e100') % 'clocks = <&clkc 8>;'), {}),
     ('registers of the IPI inside the data RAM', (DATA, '', (IPI % 'interrupts = <31 7>;').replace('4000b000', '20000100')), {}),
@@ -239,13 +257,16 @@ BOARD_ERRORS = [
     ('partition one unit behind the end of a card of more than 4 GiB', ('', '', BIG % ('partitions', '1 0x1200')), {'more': SIZED}),
     ('both eMMC hosts enabled, their drivers loadable', ('', '', MMC % '' + SDHCI % ''), {'modules': ['dw_mshc', 'dwcmshc']}),
     # ---- aliases that name aliases ----
+    # ---- 다른 별칭을 가리키는 별칭
     ('two aliases that name each other', ('aliases { a = "b"; b = "a"; };', '', ''), {}),
     ('alias that names itself, in /chosen', ('chosen { stdout-path = "zz"; }; aliases { zz = "zz"; };', '', ''), {}),
     # ---- classes and cells ----
+    # ---- 클래스와 셀
     ('stdout-path that is no serial device', ('chosen { stdout-path = &w; };', '', 'w: ' + WDT % 'clocks = <&clkc 8>;'), {}),
     ('system timer that is no timer', ('chosen { kw,system-timer = &uart0; };', '', ''), {}),
     ('system timer that a suspend stops', ('chosen { kw,system-timer = &t; };', '', TIMER % ''), {}),
     # ---- clocks that nobody takes, DMA channels, memories ----
+    # ---- 사용하지 않는 클록, DMA 채널, 메모리
     ('clock name that no field uses', ('', '', HOST % 'clocks = <&clkc 5>, <&clkc 6>; clock-names = "bus", "cores";'), {'more': NAMED}),
     ('clock names of another host', ('', '', HOST % 'clocks = <&clkc 5>, <&clkc 6>, <&osc>; clock-names = "bus", "biu", "ciu";'), {'more': NAMED}),
     ('name for a clock behind the one that a field takes', ('', 'clock-names = "a", "b";', ''), {'swap': ('clocks = <&clkc 1>;', 'clocks = <&clkc 1>, <&clkc 2>;')}),
@@ -264,6 +285,7 @@ BOARD_ERRORS = [
     ('second register block inside the code RAM', ('', '', WDT.replace('0x40008000 0x1000', '0x40008000 0x1000>, <0x1001ff00 0x100') % 'clocks = <&clkc 8>;'), {}),
     ('provider with another number of cells than its binding says', ('', '', (DMA % '').replace('#dma-cells = <2>', '#dma-cells = <1>')), {}),
     # ---- memory nodes and the system heap ----
+    # ---- 메모리 노드와 시스템 힙
     ('unknown property of a memory', (RAM % 'kw,no-dna;', '', ''), {}),
     ('property of a memory that nobody reads', (RAM % 'label = "x";', '', ''), {}),
     ('misspelled standard property of the data RAM', (DATA.replace('0x8000>;', '0x8000>; statsu = "disabled";'), '', ''), {}),
@@ -277,6 +299,7 @@ BOARD_ERRORS = [
     ('memories overlap, one is not in /chosen', ((RAM % '').replace('30000000', '1001ff00'), '', ''), {}),
     ('device inside a memory that /chosen does not name', ((RAM % '').replace('30000000', '40008000'), '', WDT % 'clocks = <&clkc 8>;'), {}),
     # ---- partition numbers ----
+    # ---- 파티션 번호
     ('partition without a number', ('', '', SPI % 'partition@0 { label = "fs"; reg = <0 0x1000>; };'), {}),
     ('partition number too large', ('', '', SPI % 'partition@0 { label = "fs"; kw,index = <255>; reg = <0 0x1000>; };'), {}),
     ('two partitions with one number', ('', '', SPI % (A + ' partition@1000 { label = "log"; kw,index = <7>; reg = <0x1000 0x1000>; };')), {}),
@@ -288,6 +311,7 @@ BOARD_ERRORS = [
     ('partition node with another name', ('', '', (SPI % A).replace('partitions {', 'parts {')), {}),
     ('partitions on a device with a loadable driver', ('', '', CARD), {'modules': ['dw_mshc']}),
     # ---- the chip select of a flash ----
+    # ---- 플래시의 칩 선택
     ('flash with a chip select that its controller does not have', ('', '', SPI_DMA % ('num-cs = <2>;' + FLASH % (2, 2, 2, ''))), {}),
     ('flash with a chip select above 0 without num-cs', ('', '', SPI_DMA % (FLASH % (1, 1, 1, ''))), {}),
     ('disabled flash with a chip select above 7', ('', '', 'p: spi@4000e000 { compatible = "acme,spi"; reg = <0x4000e000 0x100>; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (8, 8, 8, OFF))), {'more': PINS}),
@@ -311,6 +335,7 @@ BOARD_ERRORS = [
     ('flash by DMA through a data register behind the register block', ('', '', DMA % '' + (SPI_DMA % ('dmas = <&dma0 2 4>, <&dma0 3 5>; dma-names = "rx", "tx"; ' + FLASH % (0, 0, 0, ''))).replace('0x4000e000 0x100', '0x4000e000 0x8')), {}),
     ('flash on a bus with chip selects on pins', ('', '', 'p: spi@4000e000 { compatible = "acme,spi"; reg = <0x4000e000 0x100>; cs-gpios = <1>; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (0, 0, 0, OFF))), {'more': PINS}),
     # ---- entries, numbers and addresses that are missing or do not fit ----
+    # ---- 누락됐거나 맞지 않는 항목, 번호, 주소
     ('compatible in upper case', ('', '', WDT.replace('kw,placeholder-wdt', 'ACME,wdt') % ''), {}),
     ("'clocks' missing", ('', '', WDT % ''), {}),
     ('clock number with two cells', ('', '', I2C % '#clock-cells = <2>;' + WDT % 'clocks = <&i2c0 1 2>;'), {'more': {'clock/acme_clk': CLK2}, 'swap': ('kw,placeholder-i2c', 'acme,clk2')}),
@@ -335,11 +360,13 @@ BOARD_ERRORS = [
     ('partition that is no multiple of a block', ('', '', CARD.replace('reg = <0 0x1000>', 'reg = <0 0x1001>')), {}),
     ('partition above 32 bits of blocks', ('', '', CARD.replace('partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>;', 'partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <2>;').replace('reg = <0 0x1000>', 'reg = <0 0x200 0>')), {}),
     # ---- interrupts ----
+    # ---- 인터럽트
     ("'interrupts' without a controller above", ('x { compatible = "kw,test-any"; interrupts = <1>; };', '', ''), {}),
     ('interrupt parent that is no controller', ('', '', 'x { compatible = "kw,test-any"; interrupts = <5 1>; interrupt-parent = <&clkc>; };'), {}),
     ('number of interrupt cells', ('', '', 'x { compatible = "kw,test-any"; interrupts = <5 1 6>; };'), {}),
     ('clock entry without a reference', ('', '', WDT % 'clocks = <8>;'), {}),
     # ---- fields that only a few drivers have ----
+    # ---- 일부 드라이버에만 있는 필드
     ('address block missing', ('', '', 'x@50000000 { compatible = "acme,odd"; reg = <0x50000000 4>; };'), {'more': ODD}),
     ('reference missing', ('', '', 'x@50000000 { compatible = "acme,odd"; reg = <0x50000000 4>, <0x50001000 4>; };'), {'more': ODD}),
     ('entry of a list missing', ('', '', 'x@50000000 { compatible = "acme,odd"; reg = <0x50000000 4>, <0x50001000 4>; acme,ref = <&uart0>; };'), {'more': ODD}),
@@ -355,6 +382,7 @@ BOARD_ERRORS = [
 
 
 # Mistakes in binding files: (what is wrong, <class>/<driver> of the file, content).
+# 바인딩 파일 오류는 (잘못된 점, 파일의 <클래스>/<드라이버>, 내용) 순이다.
 def _b(**changes):
     b = {"compatible": "acme,thing", "driver": "thing", "class": "serial", "sources": [],
          "fields": [{"name": "res", "type": "res"}, {"name": "n", "type": "u8", "prop": "acme,n", "default": 1}]}
@@ -427,6 +455,7 @@ BAD_BINDINGS = [
     ('binding file outside of a class directory', 'thing', _b()),
     ('binding that is not UTF-8', 'serial/thing', b'{"doc": "\xff"}'),
     # ---- values of the wrong JSON type ----
+    # ---- JSON 타입이 잘못된 값
     ('sources that is no list', 'serial/thing', _b(sources="serial/thing.c")),
     ('compatible that is no string', 'serial/thing', _b(compatible=[1])),
     ('compatible without an entry', 'serial/thing', _b(compatible=[])),
@@ -463,6 +492,7 @@ BAD_BINDINGS = [
 
 
 # Mistakes in classes.json: (what is wrong, content; None: no file).
+# classes.json의 오류는 (잘못된 점, 내용) 순이다. None이면 파일이 없다.
 BAD_CLASSES = [
     ('no classes.json', None),
     ('classes that are no object', []),
@@ -571,6 +601,7 @@ class Errors(unittest.TestCase):
         gen.validate(); gen.find_controller(); gen.select(); gen.evaluate()
         a, b = gen.devices[0], gen.devices[1]
         a.deps.append(b)                       # clkc -> uart0 -> clkc
+                                               # clkc에서 uart0을 거쳐 다시 clkc로 이어진다.
         with self.assertRaises(DtError) as e:
             gen.order()
         self.assertIn('loop', str(e.exception))
@@ -589,9 +620,12 @@ class Boards(unittest.TestCase):
         self.assertIsNone(board_message(('', '', '')))
         self.assertIsNone(board_message(('', '', I2C % '')))
         self.assertIsNone(board_message(('', '', SPI % 'partition@0 { label = "a"; kw,index = <0>; reg = <0 0x100000>; };')))   # fills the chip
+            # 칩 전체를 채운다.
         self.assertIsNone(board_message(('', '', MMC % '' + SDHCI % 'status = "disabled";')))
         self.assertIsNone(board_message(('', '', IPI % 'interrupts = <31 2>;')))                                # equal is allowed
+            # 같아도 된다.
         # two clock controllers on one board are fine: a clock reference names its controller
+        # 클록 참조가 컨트롤러를 지정하므로 보드 하나에 클록 컨트롤러가 두 개 있어도 된다.
         two = ('clk2: clock-controller@40010000 { compatible = "kw,placeholder-clkc"; reg = <0x40010000 0x1000>;'
                ' #clock-cells = <1>; clocks = <&osc>; };' + WDT % 'clocks = <&clk2 1>;')
         self.assertIn('.clk = { &kw_dev_clk2, 1u }', generate(('', '', two))[1]['devicetree_generated.c'])
@@ -626,8 +660,10 @@ class Boards(unittest.TestCase):
         whole = CARD.replace('partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>;',
                              'partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <2>;')
         gen, _ = generate(('', '', whole.replace('reg = <0 0x1000>', 'reg = <0 0x1ff 0xfffffe00>')))        # 2 TiB less one block
+            # 2 TiB에서 한 블록을 뺀 크기
         self.assertEqual(gen.partitions[0]['count'], 0xFFFFFFFF)
         # 255 dependencies: uart0 has one, each table with a source has one
+        # 의존성 255개다. uart0에 하나, 소스가 있는 테이블마다 하나씩 있다.
         rows = ''.join('d%d { compatible = "kw,test-table"; kw,weights = <>; g { kw,bit = <1>; kw,source = <&uart0>; }; };' % i for i in range(200))
         more = {'none/two': {"compatible": "acme,two", "driver": "two", "fields": [
             {"name": "a", "type": "dev", "phandle": "a", "class": "serial"}, {"name": "b", "type": "dev", "phandle": "b", "class": "clock"}]}}
@@ -653,6 +689,7 @@ class Boards(unittest.TestCase):
         self.assertEqual(early(), ['clkc', 'dog'])
         self.assertEqual(early(modules=['xwdt']), [])
         self.assertEqual(early('\n&dog { status = "disabled"; };'), [])                 # a derived board without it
+            # 해당 항목이 없는 파생 보드
         self.assertEqual(early('\n/ { chosen { stdout-path = &uart0; }; };'), ['clkc', 'uart0', 'dog'])
 
     def test_only_early_devices(self):
@@ -675,6 +712,7 @@ class Boards(unittest.TestCase):
         gen, outs = generate(('', '', WDT % 'clocks = <&clkc 8>; kw,always-on;' + I2C % ''))
         self.assertEqual([d.ident for d in gen.devices if d.awake], ['clkc', 'w_40008000'])
         # and what those need in turn
+        # 이들이 다시 필요로 하는 것까지 포함한다.
         clk2 = 'clk2: c@40010000 { compatible = "kw,placeholder-clkc"; reg = <0x40010000 0x1000>; #clock-cells = <1>; clocks = <&clkc 1>; };'
         far, _ = generate(('', '', clk2 + WDT % 'clocks = <&clk2 8>; kw,always-on;'))
         self.assertEqual(sorted(d.ident for d in far.devices if d.awake), ['clk2', 'clkc', 'w_40008000'])
@@ -721,7 +759,9 @@ class Boards(unittest.TestCase):
         self.assertEqual(levels(timer, chosen='chosen { kw,system-timer = &t; };'), ['1'])
         self.assertEqual(levels(GPIO), ['1'])
         self.assertEqual(levels(GPIO.replace('<12 2>', '<12 4>')), ['2'])                       # hardware without a driver
+            # 드라이버가 없는 하드웨어
         self.assertEqual(levels(uart='status = "disabled";'), ['0'])                            # no line
+            # 라인이 없다.
 
     def test_partition_numbers(self):
         """kw,index is the number in every image, release and derived board, wherever the partition moves."""
@@ -744,6 +784,7 @@ class Boards(unittest.TestCase):
         over = '\n/delete-node/ &a;\n&nor0 { partitions { partition@4000 { label = "c"; kw,index = <1>; reg = <0x4000 0x1000>; }; }; };'
         self.assertEqual(numbers(over)[0], {'B': '0', 'FS': '7', 'C': '1'})
         moved = over.replace('"c"; kw,index = <1>', '"a"; kw,index = <4>')          # deleted and written again elsewhere
+            # 삭제한 뒤 다른 곳에 다시 썼다.
         self.assertEqual(numbers(moved)[0], {'A': '4', 'B': '0', 'FS': '7'})
 
     def test_memories_for_the_heap(self):
@@ -788,10 +829,12 @@ class Boards(unittest.TestCase):
         nor = part('two', 4, 0x90000, 0x70000)
         self.assertEqual(slots(SPI % nor), {'_UNIT': 1, '4_START': 0x90000, '4_COUNT': 0x70000, '4_HWPART': 0})
         # by number, not by place; a partition with another number is no slot and may lie elsewhere
+        # 위치가 아닌 번호로 구분한다. 다른 번호의 파티션은 slot이 아니므로 다른 곳에 있어도 된다.
         nor = part('x', 2, 0, 0x10000) + part('y', 1, 0x10000, 0x10000) + part('z', 5, 0x20000, 0x1000) + part('w', 0, 0x21000, 0x1000)
         self.assertEqual(slots(SPI % nor + CARD), {'_UNIT': 1, '1_START': 0x10000, '1_COUNT': 0x10000, '1_HWPART': 0,
                                                    '2_START': 0, '2_COUNT': 0x10000, '2_HWPART': 0})
         # eMMC: blocks of 512 bytes, in both boot areas or in the user area
+        # eMMC는 양쪽 부트 영역이나 사용자 영역에서 512바이트 블록을 쓴다.
         table = '%s { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; %s};'
         card = '#address-cells = <1>; #size-cells = <0>; card@0 { compatible = "mmc-card"; reg = <0>; %s };'
         areas = [table % ('partitions-boot%d' % n, part('bl%d' % n, n, 0, 0x10000) + part('fw%d' % n, n + 2, 0x10000, 0x70000)) for n in (1, 2)]
@@ -821,6 +864,7 @@ class Boards(unittest.TestCase):
             ('M_BOOT1', 0, 0xFFFFFFFF, '1', 'KW_GUARD_F_WHOLE', '0', 'm'), ('M_BOOT2', 0, 0xFFFFFFFF, '2', 'KW_GUARD_F_WHOLE', '0', 'm')])
         order = re.findall(r'^    &kw_dev_(\w+),', c[c.index('kw_devices[KW_DT_NUM_DEVICES] = {'):c.index('kw_dev_class[')], re.M)
         self.assertEqual([order[int(row[3])] for row in rows], [row[7] for row in rows])        # the index is the one of kw_devices[]
+            # kw_devices[]의 인덱스다.
         self.assertEqual(re.findall(r'^    KW_GUARD_ID_(\w+),$', h, re.M), [row[0] for row in rows])
         self.assertRegex(h, r'#define KW_DT_SLOT2_GUARD +0u\n')
         self.assertRegex(h, r'#define KW_DT_SLOT4_GUARD +3u\n')
@@ -831,6 +875,7 @@ class Boards(unittest.TestCase):
         facts = json.loads(outs['devicetree_generated.json'])
         self.assertEqual([(g['enum'], g['can_open']) for g in facts['guards']][:2], [('KW_GUARD_ID_TWO', True), ('KW_GUARD_ID_FACTS', False)])
         # an eMMC without partitions has boot areas all the same; a board with nothing to close has no table
+        # 파티션이 없는 eMMC에도 부트 영역은 있다. 접근을 막을 대상이 없는 보드에는 테이블이 없다.
         outs = generate(('', '', 'm: ' + MMC % ''))[1]
         self.assertRegex(outs['devicetree_generated.h'], r'#define KW_DT_NUM_GUARDS 2\n')
         outs = generate(('', '', SPI % A))[1]
@@ -844,6 +889,7 @@ class Boards(unittest.TestCase):
         c, h = outs['devicetree_generated.c'], outs['devicetree_generated.h']
         self.assertIn('extern const uint8_t kw_storage_class[KW_DT_NUM_STORAGE];', h)
         # macros, not enumerators: the partition layer asks for them with #if
+        # 파티션 계층이 #if로 확인하므로 열거 상수 대신 매크로를 쓴다.
         self.assertEqual(re.findall(r'#define KW_DT_NUM_(STORAGE|PARTITIONS) +(\d+)\n', h), [('STORAGE', '2'), ('PARTITIONS', '2')])
         self.assertEqual(re.findall(r'\[(KW_STORAGE_\w+)\] = &(\w+),', c), [('KW_STORAGE_NOR0', 'kw_dev_nor0'), ('KW_STORAGE_M', 'kw_dev_m')])
         self.assertEqual(re.findall(r'\[(KW_STORAGE_\w+)\] = (KW_CLASS_\w+),', c), [('KW_STORAGE_NOR0', 'KW_CLASS_FLASH'), ('KW_STORAGE_M', 'KW_CLASS_MMC')])
@@ -866,6 +912,7 @@ class Boards(unittest.TestCase):
         self.assertEqual([x.split(',')[0] for x in lines], ['NULL', '&kw_dev_uart0', 'NULL', 'NULL', 'NULL', '&kw_dev_g', 'NULL', 'NULL', 'NULL', '&kw_dev_sp'])
         self.assertRegex(c, r'{ KW_DT_COMPAT_XSPMI, &kw_dev_sp, 3, sizeof\(sp_data\) },')
         # a driver without data, of class none
+        # 데이터가 없는 none 클래스의 드라이버
         c = generate(('', '', tab), modules=['tst_table'])[1]['devicetree_generated.c']
         self.assertRegex(c, r'\nstruct kw_device kw_dev_tab = { kw_api_none, &tab_cfg, NULL, &tab_state, NULL };')
         self.assertRegex(c, r'{ KW_DT_COMPAT_TST_TABLE, &kw_dev_tab, 0, 0 },')
@@ -916,18 +963,22 @@ class Boards(unittest.TestCase):
         two = 's2: sparse2 { compatible = "kw,test-sparse"; #address-cells = <1>; #size-cells = <0>; %s };'
         row = 'g@%d { reg = <%d>; kw,bit = <1>; };'
         self.assertEqual(largest(SPARSE % (row % (1, 1)), two % (row % (4, 4)), TAB % 'kw,weights = <1 2 3>;'),     # empty rows count
+            # 빈 행도 센다.
                          {'kw/dtcfg/tst_sparse.h': [('TST_SPARSE_ROWS_MAX', '5')], 'kw/dtcfg/tst_table.h': [('TST_TABLE_ROWS_MAX', '1')]})
         self.assertEqual(largest(SPARSE % (row % (1, 1)), two % ('status = "disabled";' + row % (4, 4)))['kw/dtcfg/tst_sparse.h'],
                          [('TST_SPARSE_ROWS_MAX', '2')])
         self.assertEqual(largest(SPARSE % (row % (4, 4)), two % (row % (1, 1)))['kw/dtcfg/tst_sparse.h'], [('TST_SPARSE_ROWS_MAX', '5')])
         # no device: 1, so that the source still compiles. A loadable driver serves other images, too: it has no number
+        # 장치가 없으면 소스가 컴파일되도록 1을 쓴다. 로드 가능한 드라이버는 다른 이미지에서도 쓰므로 번호가 없다.
         self.assertEqual(largest(modules=['tst_table']), {'kw/dtcfg/tst_sparse.h': [('TST_SPARSE_ROWS_MAX', '1')]})
         # the file of the image is the common one and the number
+        # 이미지 파일은 공통 파일과 번호로 구성된다.
         common, own = emit_dtcfg(BINDINGS['kw,test-sparse']), generate(('', '', ''))[1]['kw/dtcfg/tst_sparse.h']
         self.assertNotIn('#define TST_SPARSE_ROWS_MAX', common)
         code = [[x for x in t.split('\n') if x and not x.startswith(('/*', ' *'))] for t in (common, own)]
         self.assertEqual(code[0], [x for x in code[1] if '_MAX' not in x])
         # it is no part of the layout: the id of a driver does not depend on a board
+        # 배치에 포함되지 않는다. 드라이버 ID는 보드에 따라 바뀌지 않는다.
         self.assertNotIn('MAX', id_text(BINDINGS['kw,test-sparse']))
 
     def test_optional_dma(self):
@@ -947,7 +998,9 @@ class Boards(unittest.TestCase):
                                                'dma_tx_chan': '3u', 'dma_tx_req': '5u'}, ['1'], False))
         self.assertEqual(run(DMA % 'status = "disabled";', two), (dict(none, dma_min='16u'), ['0'], True))
         self.assertEqual(run(DMA % '', two.replace('dmas', 'status = "disabled"; dmas'))[1], ['0'])         # nobody uses it
+            # 쓰는 곳이 없다.
         self.assertEqual(run(DMA % '', SPI_DMA % '', modules=['xspi'])[1], [])                              # a loadable driver has none
+            # 로드 가능한 드라이버에는 없다.
         self.assertNotIn('#define XSPI_ANY_DMA', emit_dtcfg(BINDINGS['kw,placeholder-spi']))
 
     def test_controller_for_memory_commands(self):
@@ -991,6 +1044,7 @@ class Boards(unittest.TestCase):
             want, soc = {}, ''
             for bus, form in (('s', SPI_DMA), ('q', QSPI), ('r', SPI_DMA.replace('s: spi@4000e000', 'r: spi@4000d000').replace('<0x4000e000', '<0x4000d000'))):
                 nodes, off = '', rnd.random() < 0.15                                    # a disabled controller closes nothing
+                    # 비활성 컨트롤러는 아무것도 차단하지 않는다.
                 for cs in range(8):
                     kind = rnd.choice(('flash', 'off', 'both', 'sensor', None, None, None))
                     n = 'sqr'.index(bus) * 32 + cs
@@ -1028,12 +1082,14 @@ class Boards(unittest.TestCase):
             self.assertEqual(re.findall(r'#define KW_DT_MMC_HOSTS (\d+)', h), [str(len(host))] if host else [])
             self.assertEqual([(r['host'], r['driver']) for r in facts['mmc_hosts']], host)
             # The driver of a host that is not there is no part of the image: an object with its path is somebody else's.
+            # 존재하지 않는 호스트의 드라이버는 이미지에 들어가지 않는다. 그 경로를 가진 오브젝트는 다른 곳의 것이다.
             stack = {'drivers/mmc/mmc_core.c', *('drivers/mmc/%s.c' % d for _, d in host), 'subsys/emmc/kw_emmc.c',
                      'subsys/emmc/kw_emmc_storage.c', 'subsys/emmc/kw_emmc_erase.c'} if host else set()
             self.assertEqual(stack, set(facts['mmc_sources']))
             report = outs['devicetree_report.txt']
             self.assertEqual('eMMC hosts: raw commands refused' in report, bool(host))
             self.assertEqual(facts['dma_closed'], [])           # no DMA controller
+                                                                # DMA 컨트롤러가 없다.
 
     def closed_to_dma(self, outs):
         """The closed register blocks as every reader of the generated files finds them, and the grants of the last three."""
@@ -1077,9 +1133,11 @@ class Boards(unittest.TestCase):
                     blocks.append((base, 0x1000))
                 else:
                     on[name] = None                             # there is no such node
+                                                                # 그런 노드가 없다.
             used = False
             for form, base in (MMC, 0x40005000), (SDHCI, 0x40006000):
                 kind = rnd.choice((OFF if used else '', OFF, None, None))       # one of the two can be enabled
+                    # 둘 중 하나만 활성화할 수 있다.
                 if kind is not None:
                     used |= kind == ''
                     soc += form % kind
@@ -1102,6 +1160,7 @@ class Boards(unittest.TestCase):
             outs = with_bindings(SENSOR, lambda roots: generate(('', '', soc), bindings=load_bindings(roots, CLASSES)))
             self.assertNotIsInstance(outs, str, outs)
             want = []                                           # merged where they touch
+                                                                # 맞닿은 곳에서 병합한다.
             for a, n in sorted(blocks):
                 if want and want[-1][1] + 1 == a:
                     want[-1] = want[-1][0], a + n - 1
@@ -1158,10 +1217,13 @@ class Boards(unittest.TestCase):
         self.assertEqual(slots(''), ['0'])
         self.assertEqual(slots('', DMA % '', mmc), ['3'])
         self.assertEqual(slots('dmas = <&dma0 6 2>, <&dma0 0 2>;', DMA % '', mmc), ['7'])      # one request line may serve two channels
+            # 요청 라인 하나로 채널 두 개를 처리할 수 있다.
         off = mmc.replace('dmas =', 'status = "disabled"; dmas =')
         self.assertEqual(slots('dmas = <&dma0 2 2>;', DMA % '', off), ['3'])                   # a disabled node is no user
+            # 비활성 노드는 사용자로 세지 않는다.
         second = (DMA % '').replace('dma0:', 'dma1:').replace('40007000', '4000d000').replace('interrupts = <7 1>', 'interrupts = <13 1>')
         self.assertEqual(slots('dmas = <&dma1 2 2>;', DMA % '', second, mmc), ['3'])           # the same number of another controller
+            # 다른 컨트롤러에 속한 같은 번호
 
     def test_system_timer(self):
         h = generate(('chosen { kw,system-timer = &t; };', '', TIMER % 'kw,always-on;'))[1]['devicetree_generated.h']
@@ -1176,6 +1238,7 @@ class Boards(unittest.TestCase):
         more = {'none/quiet': {"compatible": "acme,quiet", "driver": "quiet", "ignore": ["clock-names"], "fields": [{"name": "res", "type": "res"}]}}
         quiet = 'q@50000000 { compatible = "acme,quiet"; reg = <0x50000000 4>; clocks = <&clkc 1>, <&clkc 2>; clock-names = "a", "b"; };'
         self.assertIsNone(board_message(('', '', quiet), more=more))        # a binding can say that it knows of the others
+            # 바인딩이 다른 항목도 인식한다고 지정할 수 있다.
 
     def test_empty_rows(self):
         rows = 'g@2 { reg = <2>; kw,bit = <6>; clocks = <&clkc 9>; }; g@0 { reg = <0>; kw,bit = <5>; }; g@3 { reg = <3>; kw,bit = <7>; status = "disabled"; };'
@@ -1207,6 +1270,7 @@ class Boards(unittest.TestCase):
         def values(text):
             c = make(text)[1]['devicetree_generated.c']
             self.assertIn('    { "con", &kw_dev_uart0 },\n    { "zz", &kw_dev_uart0 },\n};', c)      # an alias may name another one
+                # 별칭이 다른 별칭을 가리킬 수 있다.
             return dict(re.findall(r'\.(\w+) = (.*?),(?: +/\*.*)?\n', c[c.index('many_cfg = {'):c.index('many_state')]))
         self.assertEqual(values(node % ('', '')), {
             'res': '{ .base = 0x50000000u, .clk = { NULL, 0u } }', 'fifo': '0u', 'irq_clk': '{ NULL, 0u }', 'base': '0x50000000u',
@@ -1233,6 +1297,7 @@ class Boards(unittest.TestCase):
         self.assertEqual(re.findall(r'\.channels = (\w+)', c), ['2u', '8u'])
         self.assertEqual(re.findall(r'\{ \.n = (\w+) }', c), ['0u'])
         pl08x['compatible'].append('acme,dma4')                     # a further variant is no other layout
+            # 변형이 하나 더 있어도 배치는 같다.
         pl08x['fields'][1]['by-compatible']['acme,dma4'] = 4
         pl08x['fields'][2]['fields'][0]['by-compatible']['acme,dma4'] = 0
         self.assertEqual(with_bindings({'dma/acme_dma': pl08x}, run)[1], number)
@@ -1249,6 +1314,7 @@ class Boards(unittest.TestCase):
             with self.subTest(new):
                 one = '= <1>' in new.replace('max-priority', '')
                 # a line without a priority: the least urgent level
+                # 우선순위가 없는 라인은 가장 낮은 우선순위를 쓴다.
                 gen, outs = generate(('', '', ''), swap=(old, new)) if not one else self.one_cell(old, new)
                 facts = dict(re.findall(r'#define KW_DT_IRQ_(\w+) +(\S+)', outs['devicetree_facts.h']))
                 self.assertEqual(facts.get('PRIO_BITS'), None if bits is None else str(bits))
@@ -1294,12 +1360,14 @@ class Boards(unittest.TestCase):
             h = generate(('chosen { stdout-path = &uart0; };', '', I2C % '' + DMA % ''), **kw)[1]['devicetree_generated.h']
             return dict(re.findall(r'#define KW_DT_CLASS_(\w+) +(\d+)', h))
         full = counts(modules=['pl080'])                                # a device that waits for its driver counts
+            # 드라이버를 기다리는 장치도 센다.
         self.assertEqual(sorted(full), sorted(c.upper() for c in CLASSES))
         self.assertEqual({k for k, v in full.items() if v == '1'}, {'CLOCK', 'SERIAL', 'I2C', 'DMA'})
         gen = Generator(parse_files([]), BINDINGS, CLASSES).run()
         h = emit(gen, 'no board file')['devicetree_generated.h']
         self.assertEqual(set(re.findall(r'#define KW_DT_CLASS_\w+ +(\d+)', h)), {'0'})
         # every number that a header or a class core asks for exists, and nothing names a device
+        # 헤더나 클래스 코어에서 요구하는 번호는 모두 있고 장치를 지정하는 것은 없다.
         self.assertEqual(set(re.findall(r'#define KW_DT_(NUM_\w+|DMA_SLOTS|HAS_DEV_CFLAGS) +(\d+)\n', h)), {
             (n, '0') for n in ('NUM_DEVICES', 'NUM_EARLY_DEVICES', 'NUM_DEPS', 'NUM_DEVNAMES', 'NUM_UNBOUND', 'NUM_PARTITIONS', 'NUM_GUARDS',
                                'NUM_STORAGE', 'DMA_SLOTS', 'HAS_DEV_CFLAGS')})
@@ -1335,7 +1403,9 @@ class Boards(unittest.TestCase):
 class Bindings(unittest.TestCase):
     def test_id_function(self):
         self.assertEqual(id32(b''), 0x42C4B0E3)         # SHA-256 of nothing: e3 b0 c4 42 ...
+                                                        # 빈 입력의 SHA-256은 e3 b0 c4 42 ...다.
         self.assertEqual(id32(b'abc'), 0xBF1678BA)      # ba 78 16 bf ... (FIPS 180-2 example)
+                                                        # ba 78 16 bf ... 값은 FIPS 180-2의 예제다.
         b = BINDINGS['snps,dw-mshc']
         self.assertEqual(b['_id'], id32(b'kwdev\0' + id_text(b).encode()))
 
@@ -1346,6 +1416,7 @@ class Bindings(unittest.TestCase):
                     [{"name": "a", "type": "u16", "const": 1}, {"name": "b", "type": "u8", "const": 2}], row("u8"), row("u16")]
         ids = [with_bindings({'serial/thing': _b(fields=f)}, lambda roots: load_bindings(roots, CLASSES)['acme,thing']['_id']) for f in variants]
         self.assertEqual(len(set(ids)), 5)      # member order, member type and the type of a row member each change the id
+                                                # 멤버 순서, 멤버 타입, 행 멤버의 타입은 각각 ID에 영향을 준다.
 
     def test_the_id_of_the_specification(self):
         """The text that the id is made of is binary interface: this binding has the id 0x2309b155 with text version kwdt2."""
@@ -1379,6 +1450,7 @@ class Bindings(unittest.TestCase):
             header = emit_dtcfg(b)
             self.assertIn('extern const struct kw_driver kw_drv_%s;\n' % b['driver'], header)
             table = re.findall(r'^extern const struct (\w+) (\w+_api);$', header, re.M)       # what a class none has not
+                # none 클래스에는 없는 항목
             self.assertEqual(table, [] if b['class'] == 'none' else [('kw_%s_ops' % b['class'], b['driver'] + '_api')])
 
     def test_output_is_deterministic(self):
@@ -1394,6 +1466,7 @@ class Bindings(unittest.TestCase):
             self.assertEqual(os.stat(p).st_mtime_ns, t)
             self.assertTrue(write_if_changed(p, 'b\n'))
             self.assertEqual(os.listdir(d), ['x.h'])    # no temporary file is left
+                                                        # 임시 파일이 남지 않는다.
         finally:
             shutil.rmtree(d)
 

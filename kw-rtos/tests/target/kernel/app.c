@@ -1,7 +1,11 @@
 /* The whole kernel as machine code, in three stages: (0) threads on every core with a semaphore, a mutex, an atomic word
  * and register contents across preemption, (1) cross-core calls, a work queue, blocking calls with interrupts masked,
  * (2) a device line that is enabled, disabled and synchronised from every core, (3) a thread that is removed after a CPU
- * fault. Exit code 0 = all right; every check has a code of its own. Runners: run_kernel.py, run_checks.py. */
+ * fault. Exit code 0 = all right; every check has a code of its own. Runners: run_kernel.py, run_checks.py.
+ * 전체 커널 기계어를 세 단계로 시험한다. (0) 모든 코어에서 스레드를 실행해 세마포어, mutex, 원자 워드, 선점 전후의 레지스터
+ * 내용을 확인한다. (1) 코어 간 호출, 작업 큐, 인터럽트가 마스킹된 상태의 블로킹 호출을 확인한다. (2) 각 코어에서 장치 라인을
+ * 활성화, 비활성화하고 동기화한다. (3) CPU 폴트 후 스레드를 제거한다. 정상 종료 코드는 0이며 검사마다 별도 코드가 있다.
+ * 실행기는 run_kernel.py와 run_checks.py다. */
 #include "test_image.h"
 #include <kw/kw_fault.h>
 #include <kw/kw_work.h>
@@ -9,7 +13,8 @@
 #define N KW_CFG_NUM_CORES
 #define ROUNDS 40u
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t started, stage, lines_seen;
 
 static volatile uint32_t cnt_a, cnt_b, shared, spin_done[N], spin_core_bad, line_core_bad, faults, reg_fail;
@@ -17,7 +22,8 @@ static kw_atomic_t atom, reg_done, called;
 static kw_sem_t sem;
 static kw_mutex_t mtx;
 static kw_thread_t ta, tb, tc, spin[N], treg[2], tbad;
-#define SMALL (KW_ARCH_STACK_MIN_WORDS + 24u > 96u ? KW_ARCH_STACK_MIN_WORDS + 24u : 96u)      /* words of a stack */
+#define SMALL (KW_ARCH_STACK_MIN_WORDS + 24u > 96u ? KW_ARCH_STACK_MIN_WORDS + 24u : 96u)      /* words of a stack
+     * 스택의 워드 수 */
 static uint32_t sa[SMALL] TEST_STACK, sb[SMALL] TEST_STACK, sc[256] TEST_STACK, sspin[N][SMALL] TEST_STACK, sreg[2][SMALL] TEST_STACK;
 static uint32_t sbad[SMALL] TEST_STACK;
 static kw_workq_t wq;
@@ -45,7 +51,8 @@ static void giver(void *arg)
     }
 }
 
-static void spinner(void *arg)          /* one per core, pinned: all of them contend for one mutex */
+static void spinner(void *arg)          /* one per core, pinned: all of them contend for one mutex
+                                         * 코어마다 하나씩 고정하며 모두 mutex 하나를 두고 경합한다 */
 {
     uint32_t core = (uint32_t)(uintptr_t)arg, i;
 
@@ -64,7 +71,9 @@ static void spinner(void *arg)          /* one per core, pinned: all of them con
 
 /* Fills r4-r11 with numbers that follow from `pattern`, turns `loops` times without a kernel call and returns 0 if all
  * eight still hold them. Two threads of one core run it, so only SysTick switches between them, every tick (the images
- * have a time slice of one tick). */
+ * have a time slice of one tick).
+ * `pattern`으로 정한 값을 r4~r11에 채우고 커널 호출 없이 `loops`번 돈 뒤 8개가 모두 그대로면 0을 반환한다. 같은 코어에서
+ * 스레드 두 개가 실행하므로 매 틱마다 SysTick만 이 둘을 전환한다. 이미지의 시간 할당량은 한 틱이다. */
 __attribute__((naked, noinline)) static uint32_t reg_spin(uint32_t pattern, uint32_t loops)
 {
     (void)pattern;
@@ -110,11 +119,12 @@ int kw_fault_hook(const kw_fault_info_t *f)
 static void bad_thread(void *arg)
 {
     (void)arg;
-    *(volatile uint32_t *)0x70000000u = 1u;             /* nothing is there */
+    *(volatile uint32_t *)0x70000000u = 1u;             /* nothing is there / 그곳에는 아무것도 없다 */
     finish(0xE010);
 }
 
-/* Whoever takes the line masks and counts it: the driver core, or the handler here. */
+/* Whoever takes the line masks and counts it: the driver core, or the handler here.
+ * 드라이버 코어나 여기의 핸들러 중 라인을 처리하는 쪽이 마스킹하고 횟수를 센다. */
 #if KW_CFG_DRIVER_MODEL
 #include <kw/device.h>
 static uint32_t line_runs(void) { return *(volatile uint32_t *)&kw_irq_spurious; }
@@ -133,7 +143,8 @@ void kw_irq_dispatch(uint32_t line)
 static void on_core(void *arg)
 {
     (void)arg;
-    if (KW_ARCH_KEY_UNMASKED(kw_arch_irq_save()))           /* a handler of a device could come in between */
+    if (KW_ARCH_KEY_UNMASKED(kw_arch_irq_save()))           /* a handler of a device could come in between
+                                                             * 장치 핸들러가 사이에 끼어들 수 있다 */
         finish(0xE015);
     (void)kw_atomic_or(&called, 1u << kw_arch_core_id());
 }
@@ -177,9 +188,10 @@ static void check_calls(void)
 
     if (kw_smp_call(0xFFFFFFFFu, on_core, NULL) != KW_OK || called != started)
         finish(0xE005);
-    if (kw_smp_call(~started, on_core, NULL) != KW_EINVAL)      /* only cores that are not there */
+    if (kw_smp_call(~started, on_core, NULL) != KW_EINVAL)      /* only cores that are not there / 존재하지 않는 코어들만 */
         finish(0xE006);
-    /* Completion objects on the stack, the worker on another core: nobody touches them after the wait. */
+    /* Completion objects on the stack, the worker on another core: nobody touches them after the wait.
+     * 완료 객체는 스택에 있고 작업 스레드는 다른 코어에 있다. 대기가 끝나면 아무도 객체를 건드리지 않는다. */
     if (kw_workq_start(&wq, "wq", swq, sizeof(swq), 4, KW_AFFINITY_ANY) != KW_OK)
         finish(0xE007);
     for (i = 0; i < 20; i++) {
@@ -204,11 +216,12 @@ static void check_calls(void)
     kw_irq_unlock(key);
 }
 
-/* In a thread no handler is active, so MSP is at the top: the call chain of the boot code is gone. */
+/* In a thread no handler is active, so MSP is at the top: the call chain of the boot code is gone.
+ * 스레드에서는 활성 핸들러가 없어 MSP가 맨 위에 있다. 부트 코드의 호출 체인은 사라졌다. */
 static int msp_at_top(void)
 {
     uint32_t msp, core;
-    kw_key_t key = kw_irq_lock();               /* stay on this core */
+    kw_key_t key = kw_irq_lock();               /* stay on this core / 이 코어에 계속 남는다 */
 
     __asm volatile("mrs %0, msp" : "=r"(msp));
     core = kw_arch_core_id();
@@ -228,11 +241,13 @@ static void check_lines(void)
 #if KW_CFG_NUM_CORES > 1
     if (kw_arch_irq_enable(KW_DT_IPI_IRQ, 1) != KW_EINVAL)
         finish(0xE00B);
-    /* The inter-processor interrupt must not preempt a device handler: kw_arch_irq_sync() relies on it. */
+    /* The inter-processor interrupt must not preempt a device handler: kw_arch_irq_sync() relies on it.
+     * 프로세서 간 인터럽트는 장치 핸들러를 선점하면 안 된다. kw_arch_irq_sync()가 이 조건에 의존한다. */
     if (kw_arch_irq_enable(TEST_LINE, KW_DT_IPI_IRQ_PRIO + 1u) != KW_EINVAL)
         finish(0xE013);
 #endif
-    if (KW_ARCH_NUM_IRQS <= TEST_LINE) {                /* one core, no device in the devicetree: no vector for it */
+    if (KW_ARCH_NUM_IRQS <= TEST_LINE) {                /* one core, no device in the devicetree: no vector for it
+                                                         * 단일 코어이며 devicetree에 장치가 없어 해당 벡터도 없다 */
         if (kw_arch_irq_enable(TEST_LINE, 1) != KW_EINVAL)
             finish(0xE00B);
         return;
@@ -264,7 +279,8 @@ static void check_lines(void)
         finish(0xE00E);
 }
 
-/* A write to an address where nothing answers. */
+/* A write to an address where nothing answers.
+ * 아무것도 응답하지 않는 주소에 쓴다. */
 #ifdef __ARM_ARCH_6M__
 #define VECTOR KW_FAULT_HARD
 #else
@@ -301,7 +317,8 @@ int main(void)
 {
     uint32_t c;
 
-    lines_seen = 0;                             /* the runner reads it also from an image that has no line */
+    lines_seen = 0;                             /* the runner reads it also from an image that has no line
+                                                 * 실행기는 라인이 없는 이미지에서도 이 값을 읽는다 */
     kw_kernel_init();
     kw_sem_init(&sem, 0, 0);
     kw_mutex_init(&mtx);

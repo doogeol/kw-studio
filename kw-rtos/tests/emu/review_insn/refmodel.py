@@ -36,6 +36,7 @@ class ImplementationDefined(Exception):
 
 
 # ---- A2.2, A6.4: arithmetic ------------------------------------------------------------------------------------
+# ---- A2.2, A6.4 산술 연산
 
 def SInt(x, n=32):
     return x - 2 ** n if x >= 2 ** (n - 1) else x
@@ -80,6 +81,7 @@ def Shift_C(value, shift_c, amount, carry_in):
 
 
 # ---- D5.1: encoding diagrams -----------------------------------------------------------------------------------
+# ---- D5.1 인코딩 도표
 
 class Diagram:
     """One encoding diagram: '010001110 Rm:4 (0)(0)(0)' has 9 obligatory bits, a 4-bit field and 3 should-be bits."""
@@ -127,6 +129,7 @@ def decode(code, width):
     if not found:
         raise Undefined(f"no encoding diagram matches {code:0{width // 4}x}")
     (diagram, fields), = found                        # D5.1 step 3: exactly one diagram must be left
+                                                      # D5.1의 3단계에서 도표가 정확히 하나 남아야 한다.
     if diagram.unpredictable and diagram.unpredictable(**fields):
         raise Unpredictable(f"{diagram.name}: operands")
     if code & diagram.should_mask != diagram.should_value:
@@ -135,6 +138,7 @@ def decode(code, width):
 
 
 # ---- B1: the core ----------------------------------------------------------------------------------------------
+# ---- B1 코어
 
 class Core:
     """The programmers' model.  mem has read(address, size) and write(address, size, value), which may raise MemFault,
@@ -142,6 +146,7 @@ class Core:
 
     def __init__(self, mem, extension=False, vectors=0):
         self.mem, self.extension, self.vectors = mem, extension, vectors      # Unprivileged/Privileged Extension
+            # 비특권/특권 확장
         self.r, self.SP_main, self.SP_process, self.LR, self.PC = [0] * 13, 0, 0, 0, 0
         self.N = self.Z = self.C = self.V = self.IPSR = self.PRIMASK = self.nPRIV = self.SPSEL = self.event = 0
         self.T, self.active, self.svc_pending, self.sleeping, self.name = 1, set(), False, None, None
@@ -173,6 +178,7 @@ class Core:
         return self.IPSR != 0 or self.nPRIV == 0
 
     # B2.3: every access is aligned or it faults
+    # B2.3에 따라 접근할 때마다 정렬이 맞지 않으면 결함이 발생한다.
     def load(self, address, size):
         address %= WORD
         if address % size:
@@ -193,6 +199,7 @@ class Core:
             return False
 
     # A2.3.1: writes to the PC
+    # A2.3.1의 PC 쓰기
     def BranchTo(self, address):
         self.next = address
 
@@ -211,8 +218,10 @@ class Core:
         self.BranchTo(address // 2 * 2)
 
     # B1.5: exceptions
+    # B1.5 예외
     def ExecutionPriority(self):
         fixed = {NMI: -2, HARDFAULT: -1}                       # the configurable priorities are 0 here
+                                                               # 여기서는 설정 가능한 우선순위가 0이다.
         return min([fixed.get(number, 0) for number in self.active] + [0 if self.PRIMASK else 4])
 
     def PushStack(self, return_address):
@@ -239,6 +248,9 @@ class Core:
             # itself.  The manual makes that depend on the priority of the preempted code: only if it was that of a
             # HardFault there is a lockup (see also table B1-7), and HardFault() has excluded this case already.  In
             # all others the HardFault handler runs, also without a frame.
+            # 파생 예외다(B1.5.11). 예전 모델은 원래 예외 자체가 HardFault라면 여기서 잠겼다. 매뉴얼에 따르면 선점된 코드의
+            # 우선순위가 HardFault와 같을 때만 잠긴다(표 B1-7도 참조). 이 경우는 HardFault()가 이미 제외했다. 다른 경우에는
+            # 프레임이 없어도 HardFault 핸들러가 실행된다.
             number = HARDFAULT
         self.LR = lr
         self.ExceptionTaken(number)
@@ -259,12 +271,15 @@ class Core:
         frameptr = self.R(13)
         if thread:
             self.IPSR = 0                                      # CurrentMode = Mode_Thread
+                                                               # CurrentMode가 Mode_Thread다.
         try:
             *regs, r12, lr, pc, psr = [self.load(frameptr + 4 * i, 4) for i in range(8)]
         except MemFault:
             if self.ExecutionPriority() < 0 or kind != 13 and not self.answers(frameptr + 0x1C):
                 raise Lockup("unstacking") from None           # B1.5.8, integrity checks on exception returns
+                                                               # B1.5.8의 예외 반환 시 무결성 검사
             if kind != 13:                                     # the xPSR can be read: HardFault or lockup (B1.5.12)
+                                                               # xPSR을 읽을 수 있다. HardFault 또는 잠금 상태다(B1.5.12).
                 raise ImplementationDefined from None
             self.LR = exc_return
             self.ExceptionTaken(HARDFAULT)
@@ -279,10 +294,12 @@ class Core:
         self.BranchTo(pc // 2 * 2)
 
     # execution
+    # 실행 단계
     def boundary(self):
         """What happens before the next instruction: a pending SVCall is taken, a clear T bit faults."""
         if self.svc_pending and self.ExecutionPriority() > 0:
             self.ExceptionEntry(SVCALL, self.PC)               # NextInstrAddr() of the SVC
+                                                               # SVC의 NextInstrAddr()
         while not self.T:
             self.HardFault(self.PC)
 
@@ -293,6 +310,7 @@ class Core:
         try:
             code, width = self.mem.fetch(this), 16
             if code >> 11 in (0b11101, 0b11110, 0b11111):      # A5.1
+                                                               # A5.1절 참조
                 code, width = code << 16 | self.mem.fetch(this + 2), 32
             self.name = 'undefined'
             self.name, operation, fields = decode(code, width)
@@ -300,11 +318,13 @@ class Core:
             operation(self, **fields)
             self.PC = self.next
         except (MemFault, Undefined):                          # abandoned: ThisInstrAddr(), registers restored (B1.5.10)
+                                                               # 중단한 경우 ThisInstrAddr()를 쓰고 레지스터를 복원한다(B1.5.10).
             self.r[:], self.SP_main, self.SP_process, self.LR = saved
             self.HardFault(this)
 
 
 # ---- A6.7, B4.2: instructions ----------------------------------------------------------------------------------
+# ---- A6.7, B4.2 명령어
 
 def arithmetic(c, d, x, y, carry_in):
     result, carry, overflow = AddWithCarry(x, y, carry_in)
@@ -646,6 +666,7 @@ def POP(c, P, register_list):
     for i, value in values:
         c.write(i, value)
     c.write(13, (sp + 4 * (len(values) + P)) % WORD)           # before LoadWritePC: an exception return uses the new SP
+                                                               # 예외 반환은 새 SP를 쓰므로 LoadWritePC 전에 처리한다.
     if P:
         c.BXWritePC(target)
 
@@ -698,6 +719,8 @@ def SBC(c, Rm, Rdn):
 def STM(c, Rn, register_list):
     address = c.R(Rn)
     for i in range(8):                                         # Rn in the list but not lowest: UNKNOWN, kept as it is
+                                                               # Rn이 목록에 있지만 번호가 가장 작지 않으면 UNKNOWN이다. 그대로
+                                                               # 유지한다.
         if register_list >> i & 1:
             c.store(address, 4, c.R(i))
             address += 4
@@ -764,7 +787,9 @@ def SVC(c, imm8):
     if c.ExecutionPriority() > 0:
         c.svc_pending = True
     else:                                                      # B1.5.4: a HardFault with the ReturnAddress() of the SVC,
+                                                               # B1.5.4에 따라 SVC의 ReturnAddress()를 쓰는 HardFault다.
         c.HardFault(c.next)                                    # B1.5.6: which is NextInstrAddr()
+                                                               # B1.5.6에 따르면 이 주소는 NextInstrAddr()다.
         c.next = c.PC
 
 
@@ -804,13 +829,17 @@ def UXTH(c, Rm, Rd):
 
 
 @encoding('10111111 opA:4 0000')                               # A5.2.5: unallocated hints execute as NOP
+                                                               # A5.2.5에 따라 할당되지 않은 힌트는 NOP처럼 실행한다.
 def hint(c, opA):
     if opA == 2:                                               # WFE
+                                                               # WFE 명령
         if c.event:
             c.event = 0
         else:
             c.sleeping = 'wfe'
     elif opA == 3:                                             # WFI; nothing can be pending in this model
+                                                               # WFI 명령이다. 이 모델에는 대기 중인 예외가 있을 수 없다.
         c.sleeping = 'wfi'
     elif opA == 4:                                             # SEV
+                                                               # SEV 명령
         c.event = 1

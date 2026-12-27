@@ -1,10 +1,13 @@
 /* The TLSF engine for test_heap_engines.c, whatever KW_CFG_HEAP_TLSF of the program is, with the assertions of the library.
- * Needs third_party/tlsf/libc in front of the headers of the C library. */
+ * Needs third_party/tlsf/libc in front of the headers of the C library.
+ * 프로그램의 KW_CFG_HEAP_TLSF와 관계없이 test_heap_engines.c에서 쓰는 TLSF 구현이다. 라이브러리의 단언문을 켠다. C 라이브러리
+ * 헤더보다 third_party/tlsf/libc가 앞에 와야 한다. */
 #include "heap_engines.h"
 #define tlsf_assert(condition) do { if (!(condition)) heap_assert_failed(__LINE__); } while (0)
 #include "kw_heap_tlsf.h"
 
-/* The checks of the library, and the number and the alignment of the blocks in its lists. */
+/* The checks of the library, and the number and the alignment of the blocks in its lists.
+ * 라이브러리 자체 검사와 목록의 블록 수 및 정렬을 확인한다. */
 static int engine_lists(const kw_heap_t *h, uint32_t free_blocks)
 {
     control_t *c = (control_t *)h->engine;

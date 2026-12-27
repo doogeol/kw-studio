@@ -1,4 +1,5 @@
-/* Host test of class watchdog and driver xwdt on the stand-in of the kernel: one host thread, virtual time. */
+/* Host test of class watchdog and driver xwdt on the stand-in of the kernel: one host thread, virtual time.
+ * 커널 대역에서 호스트 스레드 하나와 가상 시간으로 watchdog 클래스와 xwdt 드라이버를 테스트한다. */
 #include <stdio.h>
 #include <string.h>
 #include "kw_stub_kernel.h"
@@ -10,7 +11,8 @@
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-/* The chip starts and the devices are probed; the caller is a thread. */
+/* The chip starts and the devices are probed; the caller is a thread.
+ * 칩이 시작되고 장치를 probe한다. 호출자는 스레드다. */
 static int world(int stoppable, uint32_t boot_ms)
 {
     kw_sim_bus_reset();
@@ -18,7 +20,8 @@ static int world(int stoppable, uint32_t boot_ms)
     chip_reset(stoppable, boot_ms);
     devices_reset();
     help_feeds = help_refused = help_sleep = 0;
-    CHECK(kw_dev_init(0) == 0 && kw_dev_is_ready(WDT));         /* every watchdog is an early device */
+    CHECK(kw_dev_init(0) == 0 && kw_dev_is_ready(WDT));         /* every watchdog is an early device
+                                                                 * 모든 watchdog은 초기 단계에 준비되는 장치다. */
     kw_stub_start();
     return kw_dev_init(1);
 }
@@ -63,14 +66,16 @@ static void test_feed(void)
         CHECK(kw_wdt_time_left(WDT) == 1000u && kw_wdt_feed(WDT) == KW_OK && kw_wdt_time_left(WDT) == 5000u);
     }
     seconds(4);
-    CHECK(kw_wdt_start(WDT) == KW_OK && kw_wdt_time_left(WDT) == 5000u);        /* it runs: only fed */
+    CHECK(kw_wdt_start(WDT) == KW_OK && kw_wdt_time_left(WDT) == 5000u);        /* it runs: only fed
+         * 이미 실행 중이어서 갱신만 한다. */
     kw_sim_time_advance(4999999);
     CHECK(hw.expired == 0u);
     kw_sim_time_advance(1);
     CHECK(hw.expired == 1u);
     seconds(20);
     CHECK(hw.expired == 1u);
-    /* The chip has been reset: the next firmware sees why. */
+    /* The chip has been reset: the next firmware sees why.
+     * 칩이 리셋되면 다음 펌웨어가 그 이유를 확인한다. */
     xwdt_model_reboot(&hw);
     clk_reg_model_set(&clk, 0x10u, 0u);
     devices_reset();
@@ -86,7 +91,7 @@ static void test_stop(void)
     CHECK(world(0, 0) == 0);
     CHECK(kw_wdt_stop(WDT) == KW_OK && kw_wdt_start(WDT) == KW_OK && kw_sim_violations == 0u);
     CHECK(kw_wdt_stop(WDT) == KW_ENOTSUP && kw_wdt_status(WDT) == KW_WDT_ST_RUNNING);
-    CHECK(hw.refused == 1u && kw_sim_violations == 1u);         /* the attempt */
+    CHECK(hw.refused == 1u && kw_sim_violations == 1u);         /* the attempt / 시도 횟수 */
     kw_sim_violations = 0;
 }
 
@@ -99,7 +104,8 @@ static void test_running_at_boot(void)
 
 static void feed_soon(void *arg) { (void)arg; kw_sim_irq_raise(KW_DT_HELP0_IRQ); }
 
-/* A handler feeds after every register access of a stop: the two writes that stop the watchdog stay together. */
+/* A handler feeds after every register access of a stop: the two writes that stop the watchdog stay together.
+ * 정지 절차에서 레지스터에 접근할 때마다 핸들러가 watchdog을 갱신한다. watchdog을 멈추는 두 쓰기는 연달아 실행돼야 한다. */
 static void test_feed_in_handler(void)
 {
     uint32_t n;
@@ -124,7 +130,8 @@ static void test_suspend(void)
     uint32_t i;
 
     CHECK(world(1, 0) == 0);
-    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && kw_wdt_status(WDT) == 0u);     /* did not run: does not run */
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && kw_wdt_status(WDT) == 0u);     /* did not run: does not run
+         * 실행 중이 아니었고 지금도 실행되지 않는다. */
     CHECK(kw_wdt_set_timeout(WDT, 2000) == KW_OK && kw_wdt_start(WDT) == KW_OK);
     for (i = 0; i < 2u; i++) {
         CHECK(kw_pm_suspend() == KW_OK && (REG(XWDT_CTRL) & XWDT_CTRL_EN) == 0u);
@@ -144,7 +151,8 @@ static void test_suspend(void)
     kw_sim_violations = 0;
 }
 
-/* For KW_CFG_WDT_NOWAYOUT = 1. A pointer reaches the real function, the one that a module calls. */
+/* For KW_CFG_WDT_NOWAYOUT = 1. A pointer reaches the real function, the one that a module calls.
+ * KW_CFG_WDT_NOWAYOUT = 1일 때 사용한다. 포인터로 모듈이 호출하는 실제 함수에 접근한다. */
 static void test_nowayout(void)
 {
     int (*real)(const struct kw_device *dev) = kw_wdt_stop;
@@ -155,7 +163,8 @@ static void test_nowayout(void)
     CHECK(kw_wdt_status(WDT) == KW_WDT_ST_RUNNING);
 }
 
-/* The deadline of a trial start: 10 s in the hardware, 5 s in the devicetree. */
+/* The deadline of a trial start: 10 s in the hardware, 5 s in the devicetree.
+ * 시험 부팅 시작 시한은 하드웨어에서 10 s, devicetree에서 5 s다. */
 static void test_trial(void)
 {
     uint64_t before;
@@ -165,19 +174,21 @@ static void test_trial(void)
     boot_info.flags = KW_BOOT_F_WDT;
     CHECK(world(1, 10000) == 0 && kw_wdt_trial_hold() == 1);
     CHECK(REG(XWDT_LOAD) == 1250u && hw.feeds == 0u && kw_wdt_status(WDT) == KW_WDT_ST_RUNNING);
-    CHECK(kw_wdt_get_timeout(WDT) == 5000u);                    /* what the start will put in force */
+    CHECK(kw_wdt_get_timeout(WDT) == 5000u);                    /* what the start will put in force / 시작할 때 적용할 값 */
     before = kw_sim_access_count();
     CHECK(kw_pm_suspend() == KW_EBUSY && kw_sim_access_count() == before && kw_dev_is_ready(WDT));
     seconds(4);
-    trial = 0;                                                  /* confirmed: the application feeds from now on */
+    trial = 0;                                                  /* confirmed: the application feeds from now on
+                                                                 * 확정했다. 이제 애플리케이션에서 갱신한다. */
     CHECK(kw_wdt_trial_hold() == 0 && kw_wdt_start(WDT) == KW_OK && REG(XWDT_LOAD) == 625u && kw_wdt_time_left(WDT) == 5000u);
     trial = 1;
-    CHECK(world(1, 10000) == 0);                                /* nobody confirms */
+    CHECK(world(1, 10000) == 0);                                /* nobody confirms / 아무도 확정하지 않는다. */
     seconds(9);
     CHECK(hw.expired == 0u);
     seconds(1);
     CHECK(hw.expired == 1u);
-    CHECK(world(1, 0) == 0 && REG(XWDT_LOAD) == 625u);          /* the hardware does not run whatever the block says */
+    CHECK(world(1, 0) == 0 && REG(XWDT_LOAD) == 625u);          /* the hardware does not run whatever the block says
+                                                                 * 블록에 적힌 내용과 관계없이 하드웨어는 실행되지 않는다. */
     boot_info.flags = 0;
     CHECK(world(1, 10000) == 0 && kw_wdt_trial_hold() == 0 && REG(XWDT_LOAD) == 625u && hw.feeds == 1u);
     boot_info.flags = KW_BOOT_F_WDT;
@@ -185,7 +196,7 @@ static void test_trial(void)
     CHECK(world(1, 10000) == 0 && kw_wdt_trial_hold() == 0 && kw_wdt_time_left(WDT) == 5000u);
     boot_info.version = 0;
     trial = 1;
-    CHECK(kw_wdt_trial_hold() == 0);                            /* no block */
+    CHECK(kw_wdt_trial_hold() == 0);                            /* no block / 블록 없음 */
     trial = 0;
 }
 
@@ -194,8 +205,10 @@ static void test_remove(void)
     CHECK(world(1, 0) == 0 && kw_wdt_start(WDT) == KW_OK);
     kw_drv_xwdt.remove(WDT);
     kw_drv_xwdt.remove(WDT);
-    CHECK(COUNT_OF_CLOCK == 0u && xwdt_model_left(&hw) == 5000u);       /* nobody stops it by the way */
-    /* suspend() has given the clock back already: the enable that is left belongs to somebody else */
+    CHECK(COUNT_OF_CLOCK == 0u && xwdt_model_left(&hw) == 5000u);       /* nobody stops it by the way
+         * 도중에 아무도 정지시키지 않는다. */
+    /* suspend() has given the clock back already: the enable that is left belongs to somebody else
+     * suspend()에서 이미 클록을 반납했다. 남은 활성화 참조는 다른 사용자 것이다. */
     CHECK(world(1, 0) == 0 && kw_drv_xwdt.suspend(WDT) == KW_OK && COUNT_OF_CLOCK == 0u);
     CHECK(kw_clkdev_enable(&kw_dev_clkc, 2) == KW_OK);
     kw_drv_xwdt.remove(WDT);
@@ -238,7 +251,8 @@ static void test_loadable_driver(void)
 
     CHECK(world(1, 0) == 0);
     CHECK(kw_dev_get(mod) == KW_ENODEV && kw_wdt_start(mod) == KW_ENODEV && kw_wdt_set_timeout(mod, 5) == KW_ENODEV);
-    CHECK(kw_watchdog_driver_register(&mod_half, KW_DT_COMPAT_WDMOD) == KW_EINVAL);         /* set_timeout is mandatory */
+    CHECK(kw_watchdog_driver_register(&mod_half, KW_DT_COMPAT_WDMOD) == KW_EINVAL);         /* set_timeout is mandatory
+         * set_timeout은 필수다. */
     CHECK(kw_watchdog_driver_register(&mod_drv, KW_DT_COMPAT_WDMOD) == KW_OK && kw_wdt_feed(mod) == KW_OK);
     CHECK(kw_wdt_stop(mod) == KW_ENOTSUP && kw_wdt_get_timeout(mod) == 0u && kw_wdt_time_left(mod) == 0u && kw_wdt_status(mod) == 0u);
     CHECK(kw_driver_unregister(&mod_drv) == KW_OK && kw_wdt_feed(mod) == KW_ENODEV);
@@ -246,7 +260,8 @@ static void test_loadable_driver(void)
 
 int main(void)
 {
-    /* bit 0: with a watchdog that may be stopped, bit 1: with KW_CFG_WDT_NOWAYOUT */
+    /* bit 0: with a watchdog that may be stopped, bit 1: with KW_CFG_WDT_NOWAYOUT
+     * 비트 0은 정지 가능한 watchdog, 비트 1은 KW_CFG_WDT_NOWAYOUT을 쓴 경우다. */
     static const struct { const char *name; void (*fn)(void); uint32_t builds; } tests[] = {
 #define T(fn, builds) { #fn, fn, builds }
         T(test_probe, 3), T(test_timeout, 3), T(test_feed, 3), T(test_stop, 1), T(test_running_at_boot, 3),

@@ -1,4 +1,5 @@
-/* Structures by value and by pointer, unaligned access through memcpy(), byte and halfword arrays, copies of every size. */
+/* Structures by value and by pointer, unaligned access through memcpy(), byte and halfword arrays, copies of every size.
+ * 값과 포인터로 전달하는 구조체, memcpy()를 통한 비정렬 접근, 바이트와 하프워드 배열, 모든 크기의 복사를 다룬다. */
 #include "out.h"
 #include <string.h>
 

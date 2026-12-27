@@ -1,5 +1,7 @@
 /* RV32: exceptions go through mtvec, so BL1 needs no relay word. A chip derived from one without a vector base register
- * deletes kw,vector-relay of its base. */
+ * deletes kw,vector-relay of its base.
+ * RV32에서는 예외가 mtvec를 거치므로 BL1에 중계 워드가 필요 없다. 벡터 기준 주소 레지스터가 없는 칩에서 파생된 칩은 기반 칩의
+ * kw,vector-relay를 지운다. */
 / {
     cpus: cpus { };
 };

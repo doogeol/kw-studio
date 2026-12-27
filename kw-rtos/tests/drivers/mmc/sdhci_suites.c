@@ -1,5 +1,7 @@
 /* The host of sdhci.overlay.dts, or of a board derived from it, for the suites of the eMMC subsystem: see mmc_fixture.h. Where the
- * controller is and what it has comes from the configuration of the device, so this file fits every board. */
+ * controller is and what it has comes from the configuration of the device, so this file fits every board.
+ * eMMC 서브시스템 테스트 모음에서 쓰는 sdhci.overlay.dts 또는 파생 보드의 호스트다. mmc_fixture.h를 참조한다. 컨트롤러의
+ * 위치와 구성은 장치 설정에서 가져오므로 모든 보드에 이 파일을 쓴다. */
 #include "clk_reg_model.h"
 #include "clock/clk_reg.h"
 #include "dwcmshc_model.h"
@@ -10,7 +12,7 @@
 #include "mmc_shell.h"
 
 #ifndef BOARD_SDHCI_SOC
-#define BOARD_SDHCI_SOC 0                     /* 1: the chip of sdhci_soc.overlay.dts */
+#define BOARD_SDHCI_SOC 0                     /* 1: the chip of sdhci_soc.overlay.dts / 1이면 sdhci_soc.overlay.dts의 칩이다. */
 #endif
 #define OSC_HZ 200000000u
 
@@ -18,7 +20,8 @@ static struct dwcmshc_model hw;
 static struct clk_reg_model clk;
 static const struct dwcmshc_cfg *cfg(void) { return HOST->cfg; }
 
-/* The clock controller: the input / (field + 1), one gate for each of the two clocks. */
+/* The clock controller: the input / (field + 1), one gate for each of the two clocks.
+ * 클록 컨트롤러는 입력 / (필드 + 1)로 분주하며 두 클록에 게이트를 하나씩 둔다. */
 static uint32_t core_hz(void *arg) { return OSC_HZ / ((clk_reg_model_get(arg, 0x04) & 0x3FFu) + 1u); }
 static int clocked(void *arg) { return ((clk_reg_model_get(arg, 0x10) | !mmc_hw_gated()) & 3u) == 3u; }
 int mmc_hw_gated(void) { return cfg()->res.clk.dev != NULL; }

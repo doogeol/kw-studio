@@ -1,6 +1,8 @@
 # @NAME@, a loadable module of kw-rtos outside its tree. It needs the SDK of the firmware that will load it, a directory
 # build/<board>/images/<image>/sdk of an image with EXPORTS ("kw build <board> -t <image>.sdk"), and a compiler:
 #   cmake -S . -B build -DKW_SDK=<that directory>
+# EXPORTS를 쓰는 이미지의 build/<board>/images/<image>/sdk("kw build <board> -t <image>.sdk")와 컴파일러가 필요하다. cmake -S . -B
+# build -DKW_SDK=<해당 디렉터리>로 설정한다.
 #   cmake --build build                                   build/@NAME@.kwm
 cmake_minimum_required(VERSION 3.21)
 set(KW_SDK sdk CACHE PATH "SDK of the firmware")

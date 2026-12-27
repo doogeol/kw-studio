@@ -1,4 +1,5 @@
 # Two threads that share a flash chip and a console. For boards with a partition "nor-data", derived ones included.
+# 플래시 칩과 콘솔을 공유하는 스레드 두 개다. 파생 보드를 포함해 "nor-data" 파티션이 있는 보드용이다.
 set(has_partition OFF)
 foreach(dir ${KW_BOARD_DIRS})
   if(EXISTS ${dir}/board.dts)

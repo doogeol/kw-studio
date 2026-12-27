@@ -1,4 +1,5 @@
-/* A board derived from the base: a second port, of a kind that has another driver. */
+/* A board derived from the base: a second port, of a kind that has another driver.
+ * 기본 보드에서 파생된 보드다. 드라이버가 다른 종류의 포트가 하나 더 있다. */
 / {
 	aliases { uart1 = &uart1; };
 };

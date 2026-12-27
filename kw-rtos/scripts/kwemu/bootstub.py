@@ -12,7 +12,9 @@ instead (tests/target/kernel/stub.S), which has a relay for exceptions and gates
 import zlib
 
 POWER_ON, WATCHDOG, SOFTWARE = 1, 3, 4                          # KW_BOOT_RESET_*
+                                                                # KW_BOOT_RESET_* 값
 INFO, INFO_SIZE, REQUEST = 4, 32, 36                            # offsets in the block
+                                                                # 블록 안의 오프셋
 # name: (offset in the information block, size)
 FIELDS = {'version': (0, 4), 'rom': (4, 4), 'medium': (8, 1), 'reset': (9, 1), 'cores': (10, 1), 'flags': (11, 1),
           'bl1_slot': (12, 1), 'bl1_how': (13, 1), 'fw_slot': (14, 1), 'fw_how': (15, 1), 'reject': (16, 4),
@@ -46,11 +48,14 @@ def take_request(machine, share, power_on):
     """The request as the ROM leaves it. True if it had bits for the ROM."""
     magic, cmd, check = (machine.read32(share + REQUEST + i) for i in (0, 4, 8))
     if power_on:                                                # RAM has lost it; what is there is not a request
+                                                                # RAM에서 사라졌다. 지금 든 값은 요청이 아니다.
         machine.write_bytes(share + REQUEST, bytes(12))
     elif magic != REQUEST_MAGIC or check != cmd ^ 0xFFFFFFFF:
         machine.write32(share + REQUEST, 0)
     else:
         machine.write32(share + REQUEST + 4, cmd & ~0xFF)       # these bits act in one start; the seconds stay for a loader
+                                                                # 이 비트는 한 번 기동할 때만 적용한다. 초 단위 값은 로더에 남겨
+                                                                # 둔다.
         machine.write32(share + REQUEST + 8, ~(cmd & ~0xFF))
         return cmd & 0xFF != 0
     return False
@@ -62,6 +67,7 @@ def prepare(machine, cores, reason, chip_id=0x4B7F, rom_version=1):
     as the run before has left it."""
     share = share_of(machine)
     machine.write32(share, 0)                                   # relay word: no table yet
+                                                                # 중계 워드에 아직 테이블이 없다.
     asked = take_request(machine, share, reason == POWER_ON)
     write_info(machine, share, version=1, rom=chip_id << 16 | rom_version, medium=MEDIUM_STREAM, reset=reason, cores=cores,
                flags=F_REQ if asked else 0, fw_how=HOW_STREAM)

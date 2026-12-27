@@ -1,4 +1,5 @@
-/* What the models of host/drv.overlay.dts offer the driver items, as a board says it in its port_fixture.h. */
+/* What the models of host/drv.overlay.dts offer the driver items, as a board says it in its port_fixture.h.
+ * host/drv.overlay.dts의 모델이 드라이버 항목에 제공하는 정보를 보드의 port_fixture.h 형식으로 적었다. */
 #define PORT_FIX_UART_LOOPBACK  (&kw_dev_uart0)
 #define PORT_FIX_I2C_BUS        (&kw_dev_i2c0)
 #define PORT_FIX_I2C_ADDR       0x50u

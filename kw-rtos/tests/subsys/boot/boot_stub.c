@@ -1,4 +1,5 @@
-/* See boot_stub.h. */
+/* See boot_stub.h.
+ * boot_stub.h 참조. */
 #include <stddef.h>
 #include "boot_stub.h"
 #include <kw/crc.h>
@@ -28,7 +29,8 @@ uint32_t boot_stub_reset(const struct kw_boot_info *info)
     KW_BOOT_SHARE->vectors = 0;
     if (rq->magic == KW_BOOT_REQ_MAGIC && rq->check == ~rq->cmd) {
         cmd = rq->cmd;
-        rq->cmd &= ~0xFFu;              /* these bits act in one start; the seconds stay for a loader */
+        rq->cmd &= ~0xFFu;              /* these bits act in one start; the seconds stay for a loader
+                                         * 이 비트는 한 번 기동할 때만 적용한다. 초 단위 값은 로더에 남겨 둔다. */
         rq->check = ~rq->cmd;
     } else {
         rq->magic = 0;

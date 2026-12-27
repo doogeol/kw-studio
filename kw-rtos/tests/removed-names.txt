@@ -1,12 +1,17 @@
 # Names that no source, header, script, test or document of kw-rtos uses any more: scripts/kwcheck.py sources --rule
 # removed-names. A line that comes back would bring back what its name stood for.
+# kw-rtos의 소스, 헤더, 스크립트, 테스트, 문서에서 더 이상 쓰지 않는 이름이다. scripts/kwcheck.py sources --rule removed-names로
+# 검사한다. 이름을 다시 쓰면 그 이름이 뜻하던 기능도 돌아온다.
 #
 # <regular expression for a whole word> TAB <what to use instead>
 # file:<pattern of file names> TAB <what to use instead>
+# <단어 전체 정규식> TAB <대신 쓸 것> 또는 file:<파일 이름 패턴> TAB <대신 쓸 것> 형식이다.
 #
 # Not looked at: this file and the inventory of the checks (tests/check-inventory.*), which keeps old conditions.
+# 이 파일과 이전 조건을 보관하는 검사 목록(tests/check-inventory.*)은 검사하지 않는다.
 
 # ---- one jump through the table of the device: no common open, read, write, ioctl
+# ---- 장치 테이블을 통해 한 번만 점프한다. 공통 open, read, write, ioctl은 없다.
 kw_ofile	a device is used by the functions of its class; kw_dev_get() and kw_dev_put() hold it
 KW_IOC(_\w+)?|KW_IO|KW_IO[RW]|KW_IOWR|kw_ioc_\w+	a function of the class
 KW_[A-Z0-9]+_IOC_\w+|kw_[a-z0-9]+_ioc_\w+	a function of the class
@@ -21,11 +26,13 @@ kw_drv_mutex_init_once	kw_drv_class_part()
 kw_irq_dev|KW_IRQ_NO_DEVICE	kw_irq_devs[]: the device of a line, or NULL
 
 # ---- layers that other parts lose
+# ---- 다른 부분에서 제거하는 계층
 kw_storage_ops|kw_[a-z0-9]+_storage_ops	a branch on kw_storage_class[]
 tx_hold|tx_held	nothing: a write takes the lock once for up to 16 bytes
 kw_shell_strerror	kw_err_text() of kw/kw_err.h
 
 # ---- no POSIX layer and no isolated programs: a program calls the kw_* functions
+# ---- POSIX 계층과 격리된 프로그램이 없다. 프로그램이 kw_* 함수를 호출한다.
 KW_CFG_POSIX(_\w+)?|KW_CFG_USERSPACE	nothing: there is no such layer
 kw_posix_\w+|kw_px_\w+|KW_PX_\w+|KW_O_\w+|KW_XG_posix|posix_headers	the kw_* functions
 kw/posix\.h|posix_abi|kw/user\.h|lib/posix	kw/kw.h; C headers: lib/libc/include
@@ -37,10 +44,12 @@ file:*.gates	nothing: KW_EXPORT() alone makes a function callable from a module
 file:kwgate.py	nothing
 
 # ---- nobody but the eMMC subsystem sends a command to an eMMC
+# ---- eMMC 하위 시스템만 eMMC에 명령을 보낸다.
 kw_mmc_(request|set_ios|card_busy|hw_reset)	kw/emmc.h; in subsys/emmc the door of drivers/mmc/mmc_owner.h: kw_mmc_owner_request() and its companions
 kw_mmc_driver_register|KW_XG_mmc_drv|mmc_drv	nothing: the driver of an eMMC host is a part of the firmware
 
 # ---- build
+# ---- 빌드
 EXPORTS_IF	EXPORTS with the names of groups
 kw_i2c_target_(event|cb_t)|kw_i2c_bus_has_target|KW_I2C_(CAP_TARGET|TARGET_(READ|WRITE|STOP)\w*)|XI2C_OWNADDR	the four events of kw_i2c_target_fn, kw_i2c_target_init(), kw_i2c_target_suspend(), XI2C_OWN(n)
 kw_i2c_(line|dline|acc|map|act_\w+|check_\w+|map_(bind|unbind|event|add|remove|reply|held|get|set|bind_target|data))|KW_I2C_(L|OP|MAP)_\w+|KW_CFG_I2C_MAP_SUB_MAX	struct kw_i2c_cmd, struct kw_i2c_unit, kw_i2c_port_*(), kw_i2c_frame_*(), kw_i2c_val_*(), kw_i2c_do_*()

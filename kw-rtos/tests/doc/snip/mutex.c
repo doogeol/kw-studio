@@ -1,4 +1,5 @@
-/* doc/kernel/mutex.md: mutual exclusion, priority inheritance, waiting for a condition. */
+/* doc/kernel/mutex.md: mutual exclusion, priority inheritance, waiting for a condition.
+ * doc/kernel/mutex.md의 예제다. 상호 배제, 우선순위 상속, 조건 대기를 다룬다. */
 #include "doc_snip.h"
 
 /* doc:begin basic */
@@ -7,11 +8,12 @@ static uint32_t transfers;
 
 static int transfer(void)
 {
-    int r = kw_mutex_lock(&bus_lock, KW_MS(100));   /* waits at most 100 ms */
+    int r = kw_mutex_lock(&bus_lock, KW_MS(100));   /* waits at most 100 ms / 최대 100 ms 기다린다. */
 
     if (r != KW_OK)
-        return r;                                   /* KW_ETIMEOUT: the lock is NOT ours */
-    transfers++;                                    /* only the owner is here */
+        return r;                                   /* KW_ETIMEOUT: the lock is NOT ours
+                                                     * KW_ETIMEOUT이면 잠금을 획득하지 못했다. */
+    transfers++;                                    /* only the owner is here / 잠금 소유자만 여기에 도달한다. */
     return kw_mutex_unlock(&bus_lock);
 }
 /* doc:end basic */
@@ -21,16 +23,18 @@ static uint32_t stacks[2][192] __attribute__((aligned(8)));
 static kw_sem_t owned, go;
 
 /* doc:begin inherit */
-static void low_main(void *arg)                     /* priority 5: owns the lock for a while */
+static void low_main(void *arg)                     /* priority 5: owns the lock for a while
+                                                     * 우선순위 5로 잠시 잠금을 소유한다. */
 {
     (void)arg;
     (void)kw_mutex_lock(&bus_lock, KW_FOREVER);
     (void)kw_sem_give(&owned);
     (void)kw_sem_take(&go, KW_FOREVER);
-    (void)kw_mutex_unlock(&bus_lock);               /* goes straight to the most urgent waiter */
+    (void)kw_mutex_unlock(&bus_lock);               /* goes straight to the most urgent waiter
+                                                     * 우선순위가 가장 높은 대기자에게 바로 넘어간다. */
 }
 
-static void high_main(void *arg)                    /* priority 1 */
+static void high_main(void *arg)                    /* priority 1 / 우선순위 1 */
 {
     (void)arg;
     (void)transfer();
@@ -55,13 +59,15 @@ static void inherit(void)
 
 /* doc:begin cond */
 static kw_cond_t changed;
-static uint32_t level;                              /* protected by bus_lock */
+static uint32_t level;                              /* protected by bus_lock / bus_lock으로 보호한다. */
 
 static void wait_for_level(uint32_t want)
 {
     (void)kw_mutex_lock(&bus_lock, KW_FOREVER);
-    while (level < want)                            /* always a loop: another thread may have been faster */
-        (void)kw_cond_wait(&changed, &bus_lock, KW_FOREVER);    /* gives the lock up while it sleeps */
+    while (level < want)                            /* always a loop: another thread may have been faster
+                                                     * 다른 스레드가 먼저 처리했을 수 있으므로 항상 루프를 쓴다. */
+        (void)kw_cond_wait(&changed, &bus_lock, KW_FOREVER);    /* gives the lock up while it sleeps
+                                                                 * 잠든 동안 잠금을 내놓는다. */
     doc_print("level %u\n", level);
     (void)kw_mutex_unlock(&bus_lock);
 }

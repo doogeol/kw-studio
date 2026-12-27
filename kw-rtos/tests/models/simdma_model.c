@@ -1,8 +1,9 @@
-/* See simdma_model.h. */
+/* See simdma_model.h.
+ * simdma_model.h를 참고한다. */
 #include <string.h>
 #include "simdma_model.h"
 
-#define STEP 64u                    /* units per channel and tick at the most */
+#define STEP 64u                    /* units per channel and tick at the most / 채널마다 한 틱에 처리하는 최대 단위 수 */
 
 static void violation(struct simdma_model *m, const char *what, uint32_t a, uint32_t b)
 {
@@ -25,7 +26,8 @@ static void update_irq(struct simdma_model *m)
     m->env->irq_set(m->env->host, m->irq, (m->conf & SIMDMA_CONF_ON) != 0u && (m->done | m->err) != 0u);
 }
 
-/* One unit between the FIFO and the bus. Memory in one access, the register of a peripheral with the width of the unit. */
+/* One unit between the FIFO and the bus. Memory in one access, the register of a peripheral with the width of the unit.
+ * FIFO와 버스 사이에서 한 단위를 옮긴다. 메모리는 한 번에 접근하고 주변 장치 레지스터는 단위 폭으로 접근한다. */
 static int bus_read(struct simdma_model *m, uint32_t addr, uint8_t *unit, uint32_t width, int peripheral)
 {
     uint32_t i, v;
@@ -58,7 +60,9 @@ static void end_channel(struct simdma_chan *c)
 }
 
 /* Units of the next burst, 0: the peripheral asks for nothing. A burst request moves a whole burst; what is left at the end
- * goes by single requests. */
+ * goes by single requests.
+ * 다음 버스트의 단위 수다. 0이면 주변 장치가 요청한 것이 없다. 버스트 요청은 버스트 전체를 옮기고 끝에 남는 양은 단일 요청으로
+ * 처리한다. */
 static uint32_t next_burst(struct simdma_model *m, const struct simdma_chan *c)
 {
     uint32_t burst = (c->ctrl & SIMDMA_CTRL_BURST) >> 8;
@@ -71,7 +75,8 @@ static uint32_t next_burst(struct simdma_model *m, const struct simdma_chan *c)
     return m->env->req_get(m->env->host, line + 1u) ? 1u : 0u;
 }
 
-/* At most one unit of one channel. 1: something has moved. A channel whose abort is not confirmed goes on. */
+/* At most one unit of one channel. 1: something has moved. A channel whose abort is not confirmed goes on.
+ * 한 채널에서 최대 한 단위를 옮긴다. 1이면 데이터를 옮겼다. 중단을 확인하지 않은 채널은 계속 동작한다. */
 static int move(struct simdma_model *m, uint32_t n)
 {
     struct simdma_chan *c = &m->ch[n];

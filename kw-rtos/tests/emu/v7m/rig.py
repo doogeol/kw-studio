@@ -9,14 +9,17 @@ from . import world
 from .world import EmuError, harness
 
 PORT = 0x40001000                                   # +0 a mark, +4 the start of a record, +8 its values, +12 the normal end
+                                                    # +0은 표시, +4는 레코드 시작, +8은 레코드 값, +12는 정상 종료다.
 FIELDS = {'ipsr': None, 'lr': None, 'msp': None, 'psp': None, 'control': None, 'cfsr': 0xE000ED28, 'hfsr': 0xE000ED2C, 'dfsr': 0xE000ED30,
           'mmfar': 0xE000ED34, 'bfar': 0xE000ED38, 'shcsr': 0xE000ED24, 'icsr': 0xE000ED04}
 SHCSR, CCR, AIRCR, VTOR, ICSR, CFSR, SHPR = 0xE000ED24, 0xE000ED14, 0xE000ED0C, 0xE000ED08, 0xE000ED04, 0xE000ED28, 0xE000ED14
 ISER, ISPR, IPR, STIR = 0xE000E100, 0xE000E200, 0xE000E400, 0xE000EF00
 FAULTS = 0x00070000                                 # SHCSR: UsageFault, BusFault, MemManage enabled
+                                                    # SHCSR에서 UsageFault, BusFault, MemManage를 활성화한다.
 MSP, PSP, AREA = 0x20004000, 0x20003000, 0x20008000
 RAM_END = world.RAM + world.RAM_SIZE
 BAD = 0x30000000                                    # no memory, but not execute-never either
+                                                    # 메모리가 없지만 실행 금지로 설정된 곳도 아니다.
 EXCEPTIONS = {2: 'NMI', 3: 'HardFault', 4: 'MemManage', 5: 'BusFault', 6: 'UsageFault', 11: 'SVCall', 14: 'PendSV', 15: 'SysTick'}
 
 HEAD = f"""
@@ -143,6 +146,7 @@ class Rig:
         """Runs from `label` in Thread mode up to the first record.  `control` 2: on the process stack."""
         cpu = self.cpu
         cpu.control = 0                             # regs[13] is the main stack pointer now
+                                                    # 이제 regs[13]이 메인 스택 포인터다.
         cpu.regs = [0x1111 * i for i in range(13)] + [MSP, 0xFFFFFFFF, self.address(label) if isinstance(label, str) else label]
         for number, value in dict(registers).items():
             cpu.regs[number] = value

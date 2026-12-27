@@ -1,11 +1,14 @@
 /* T1: the byte vectors of contract section 10. The ROM must read the example images, write the example information blocks
- * and treat the example requests exactly as printed there. Only for the chip of the examples (contract 9.3). */
+ * and treat the example requests exactly as printed there. Only for the chip of the examples (contract 9.3).
+ * T1에서 규약 10절의 바이트 벡터를 검사한다. ROM은 거기에 적힌 그대로 예제 이미지를 읽고 예제 정보 블록을 쓰며 예제 요청을
+ * 처리해야 한다. 예제의 칩에서만 시험한다(규약 9.3). */
 #include "harness.h"
 #include "tests.h"
 #include "mkimg.h"
 #include "vectors.h"
 
-/* Any medium that this ROM has. */
+/* Any medium that this ROM has.
+ * 이 ROM이 지원하는 매체 중 하나다. */
 #define MEDIUM (KW_DT_BOOT_NOR ? 3u : (uint32_t)KW_DT_BOOT_EMMC)
 
 static void put_vector(uint32_t medium, uint32_t slot, const uint8_t *hdr, const uint8_t *state, uint32_t state_len,
@@ -20,7 +23,8 @@ static void put_vector(uint32_t medium, uint32_t slot, const uint8_t *hdr, const
     memcpy(p + 0x1000, payload, 16);
 }
 
-/* One example image alone on a medium. how 0: it must be refused with that code. */
+/* One example image alone on a medium. how 0: it must be refused with that code.
+ * 매체에 예제 이미지를 하나만 둔다. how가 0이면 해당 코드로 거부해야 한다. */
 static void image(const char *name, uint32_t slot, uint32_t cmd, uint32_t how, uint32_t code)
 {
     t_case("%s request %02x", name, cmd);
@@ -42,14 +46,16 @@ static void images(void)
     put_vector(MEDIUM, 3, E1_hdr, E1_state, sizeof(E1_state), FW_payload);
     image("E1", 3, 0, 1, 0);
     CHECK(run.table == 0x10000000u, "E1 starts at %08x", run.table);
-    image("E1", 3, 0x04, 1, 0);                         /* confirmed: how 1 also when the request names it */
+    image("E1", 3, 0x04, 1, 0);                         /* confirmed: how 1 also when the request names it
+                                                         * 확정된 이미지는 요청에서 지정해도 how가 1이다 */
 
     world_new();
     put_vector(MEDIUM, 1, E2_hdr, 0, 0, BL1_payload);
     image("E2", 1, 0, 3, 0);
     CHECK(run.table == 0x1001C000u, "E2 starts at %08x", run.table);
     image("E2", 1, 0x01, 2, 0);
-    put32(slot_at(MEDIUM, 1) + 0x200, 0x4642D909u);     /* "Confirmed, word 0 reads 09 D9 42 46" */
+    put32(slot_at(MEDIUM, 1) + 0x200, 0x4642D909u);     /* "Confirmed, word 0 reads 09 D9 42 46"
+                                                         * "확정 상태에서 워드 0을 읽으면 09 D9 42 46이다" */
     image("E2 confirmed", 1, 0, 1, 0);
 
     world_new();
@@ -77,13 +83,15 @@ static void images(void)
 
     world_new();
     put_vector(MEDIUM, 3, E7_hdr, 0, 0, FW_payload);
-    image("E7", 3, 0, 0, 0x18);                         /* that no payload byte was loaded is checked by boot() */
+    image("E7", 3, 0, 0, 0x18);                         /* that no payload byte was loaded is checked by boot()
+                                                         * 페이로드를 한 바이트도 적재하지 않았는지 boot()가 확인한다 */
 
     world_new();
     put_vector(MEDIUM, 3, E8_hdr, 0, 0, FW_payload);
     image("E8", 3, 0, 0, 0x1A);
 #ifdef KW_TEST_ENV
-    start.board = 1;                                    /* identity is checked before min_bl1 */
+    start.board = 1;                                    /* identity is checked before min_bl1
+                                                         * min_bl1보다 식별 정보를 먼저 검사한다 */
     image("E8 on board 1", 3, 0, 0, 0x17);
     start.board = 2;
     image("E8 on board 2", 3, 0, 0, 0x1A);
@@ -95,7 +103,8 @@ static void images(void)
     image("E1 on board 2", 3, 0, 0, 0x17);
 #endif
 
-    world_new();                                        /* the trial word belongs to a BL1: nothing for a ROM */
+    world_new();                                        /* the trial word belongs to a BL1: nothing for a ROM
+                                                         * 시험 워드는 BL1이 처리한다. ROM이 할 일은 없다 */
     put_vector(MEDIUM, 3, E1_hdr, E9_state, sizeof(E9_state), FW_payload);
     image("E9", 3, 0, 3, 0);
     image("E9", 3, 0x04, 2, 0);
@@ -123,7 +132,8 @@ static void crc(void)
 }
 
 #ifdef KW_TEST_ENV
-/* Compares the information block with an example, except the bytes that a BL1 changed afterwards (contract 5.2, "B"). */
+/* Compares the information block with an example, except the bytes that a BL1 changed afterwards (contract 5.2, "B").
+ * 정보 블록을 예제와 비교한다. 이후 BL1이 바꾼 바이트는 제외한다(규약 5.2의 "B"). */
 static void info(const uint8_t *want, int bl1_followed)
 {
     const uint8_t *got = data_ram + 4;

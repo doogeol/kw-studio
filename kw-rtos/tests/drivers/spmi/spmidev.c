@@ -1,5 +1,7 @@
 /* A device on an SPMI bus: it knows its bus, its number and the version of the bus that it speaks from the devicetree. Its
- * probe() writes register 0x10 and reads it back. */
+ * probe() writes register 0x10 and reads it back.
+ * SPMI 버스에 연결된 장치다. 버스, 자체 번호, 지원하는 버스 버전을 devicetree에서 가져온다. probe()가 레지스터 0x10에 쓰고
+ * 다시 읽는다. */
 #include <kw/drivers/spmi.h>
 #include <kw/dtcfg/spmidev.h>
 

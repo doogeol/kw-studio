@@ -10,6 +10,7 @@ from .world import RAM, Machine, Report
 
 ENTRY, SLOT, SIZE = 0x200, 8, 0x1000
 UNSPECIFIED = ('SVC', 'BKPT', 'UDF_T1', 'UDF_T2')  # "depends on core and debug configuration", or no instruction
+                                                   # "코어 및 디버그 설정에 따라 다름"이거나 명령이 없다.
 WIDE = [(0xF000, 0xF800), (0xF3BF, 0x8F4F), (0xF3BF, 0x8F5F), (0xF3BF, 0x8F6F),
         *((0xF3EF, 0x8000 | sysm) for sysm in (0, 5, 8, 9, 16, 20)), *((0xF380, 0x8800 | sysm) for sysm in (0, 5, 8, 9, 16))]
 
@@ -44,6 +45,7 @@ def run(out, quick, seed=1):
     codes = [(hw,) for hw in range(0xE800)] + WIDE
     image = b''.join(struct.pack(f'<{len(code)}H', *code).ljust(SLOT, b'\0') for code in codes)
     data = struct.pack('<I', ENTRY | 1) * (SIZE // 4)                     # what POP finds: a good return address
+        # POP이 읽을 올바른 반환 주소
     for m0plus in (False, True):
         machine = Machine(1, vtor=m0plus, schedule='cycles')
         machine.map_rom(0, struct.pack('<4I', RAM, 0x101, 0x101, 0x101).ljust(ENTRY, b'\0') + image)
@@ -62,10 +64,13 @@ def run(out, quick, seed=1):
                     machine.write_bytes(RAM, data)
                 cpu.regs[:13] = [ENTRY | 1 if name in ('BX', 'BLX') else RAM + 0x400] * 13
                 if name.startswith(('LDR', 'STR')) and 'Rm' in fields:     # the sum of two registers is the address
+                    # 두 레지스터 값의 합이 주소다.
                     cpu.regs[fields['Rm']] = 0 if fields['Rm'] != fields['Rn'] else RAM + 0x400 >> 1
                 cpu.sp, cpu.lr, cpu.pc, cpu.xpsr = RAM + 0x800, ENTRY | 1, ENTRY + SLOT * i, nzcv << 28 | 1 << 24
                 if name == 'hint':                                        # WFI and WFE must not wait: a masked interrupt
+                    # 마스킹된 인터럽트가 있어 WFI와 WFE가 기다리면 안 된다.
                     cpu.primask, cpu.event = 1, True                      # is pending, and the event register is set
+                        # 인터럽트가 대기 상태이고 이벤트 레지스터도 설정돼 있다.
                     cpu.set_pending(-2)
                 before, cycles = cpu.steps, 0
                 while cpu.steps < before + 2:

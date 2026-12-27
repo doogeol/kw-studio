@@ -16,7 +16,9 @@ from tooltest import SCRIPTS
 FOLDER = 'tests/target/xmod'
 PARTS = 'kernel work arch arch_kernel arch_common soc board boot libc libgcc crc'
 HOST = 'CONFIG KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1'          # an image that takes modules says so
+    # 모듈을 받는 이미지는 그 사실을 표시한다.
 # A firmware whose main() looks a key up, so that the linker keeps the table. private.h decides an #if around a line.
+# 링커가 테이블을 남기도록 main()에서 키를 조회하는 펌웨어다. private.h에 따라 한 줄을 감싸는 #if가 결정된다.
 FILES = {
     'CMakeLists.txt': f'''kw_component(xapi SOURCES fw.c INCLUDES .)
 kw_add_image(xfw COMPONENTS xapi {PARTS} SOURCES main.c {HOST} EXPORTS ALL EXPORTS_FOR xone xtwo)
@@ -157,6 +159,7 @@ class Built(Exports):
         everything = dict(exports=1, table=1, module=2, link=1)
         self.again('first build: the modules come before the table of their firmware', held=two, **everything)
         self.assertEqual({'fw_mul', 'memcpy', '__aeabi_lmul'} - self.keys('xfw', 't').keys(), set())     # the SDK has every key
+            # SDK에는 모든 키가 있다.
         self.again('nothing changed')
         self.change('main.c', 'uint32_t i = 0;', 'uint32_t i = 0;     /* changed */')
         self.again('a source', held=two, exports=1, table=1, link=1)
@@ -167,6 +170,7 @@ class Built(Exports):
         self.again('a private header that switches a line off', "undefined reference to `fw_mul'", status=1)
         self.change('one.c', 'fw_mul(argc, 3) + ', '')
         self.expect(self.build(self.at('t'), 'xtwo'), 0)                # the build that failed may have been here already
+            # 실패한 빌드도 여기까지는 진행했을 수 있다.
         self.again('and the module without it', held=two, table=1, module=1, link=1)
         self.change('fw.c', '#endif', '#endif\nKW_EXPORT(app, fw_add);')
         self.again('a line twice', r'fw\.c:\d+: fw_add is exported already \(\S*fw\.c:6\)', status=1)
@@ -176,6 +180,7 @@ class Built(Exports):
         self.again('repaired', held=two, exports=1, table=1, link=1)
         old = self.keys('xfw', 't')
         released = os.path.join(self.src, 'boards/emu_m0/abi/xfw.keys')     # the keys of a firmware in the field
+            # 현장에서 사용 중인 펌웨어의 키
         self.put(released, self.read('t/images/xfw/sdk/exports.keys'))
         for name in ('xfw.h', 'fw.c'):
             self.change(name, 'fw_sub(int a, int b)', 'fw_sub(int a, short b)')
@@ -183,6 +188,7 @@ class Built(Exports):
         self.tick()
         shutil.rmtree(os.path.dirname(released))
         self.expect(self.build(self.at('t'), 'xtwo', 'xone'), 0)            # the failing step may have changed the keys only
+            # 실패한 단계가 키만 바꿨을 수 있다.
         self.again('without the gate', held=two, table=1, link=1)
         self.assertEqual([n for n, key in self.keys('xfw', 't').items() if key != old[n]], ['fw_sub'])
         self.again('nothing changed since')
@@ -194,8 +200,10 @@ class Built(Exports):
         self.expect(r, 0, r'Exports of xfw \(cortex-m0\): 4 of the \d+ that the image has', r'\bapp the application of the firmware 3 24 ',
                     r'What only these functions call: \d+ bytes more', r'app: fw_add \d+, fw_mul \d+, fw_sub \d+')
         own = r.text[r.text.index('Exports of xfw '):]          # the tree has images of its own with exports
+                                                                # 트리에는 내보내기 항목이 있는 자체 이미지도 있다.
         numbers = re.search(r'(?m)^all +(\d+) +(\d+) +(\d+) +(\d+)$', own).groups()
         self.assertEqual((numbers[0], numbers[1], numbers[2]), ('4', '32', numbers[3]))         # nothing else calls one of them
+            # 그중 하나를 호출하는 다른 곳은 없다.
         larger = int(re.search(r'The load image is (\d+) bytes larger', own)[1])
         self.assertGreaterEqual(larger, 24 + int(numbers[3]))
 
@@ -216,9 +224,11 @@ class Built(Exports):
         with open(os.path.join(out, 'xtwo.kwm'), 'rb') as a, open(self.at('t', FOLDER, 'xtwo.kwm'), 'rb') as b:
             self.assertEqual(a.read(), b.read())
         # An SDK that is renewed in place: its flags are read while CMake configures, so the build configures again.
+        # SDK를 같은 위치에서 갱신한다. CMake 구성 단계에서 플래그를 읽으므로 빌드가 구성을 다시 진행한다.
         with open(os.path.join(sdk, 'cflags.txt'), encoding='utf-8') as f:
             flags = f.read()
         # The time stamp is that of now: with one in the future Ninja configures again and again, and gives up.
+        # 시각은 지금 시각을 쓴다: 미래 시각이면 Ninja가 configure를 되풀이하다가 포기한다.
         self.put(os.path.join(sdk, 'cflags.txt'), flags.replace('-Os\n', '-O1\n'))
         self.expect(self.build(out), 0, 'Configuring done')
         with open(os.path.join(out, 'build.ninja' if self.generator == base.NINJA else 'CMakeFiles/xtwo.obj.dir/flags.make'),
@@ -227,7 +237,9 @@ class Built(Exports):
         r = self.build(out)
         self.expect(r, 0)
         self.assertNotIn('Configuring done', r.text)            # once is enough
+                                                                # 한 번이면 충분하다
         # A priority that the firmware does not have is refused by the build, not by the board.
+        # 펌웨어에 없는 우선순위는 보드에 올리기 전 빌드 단계에서 거부한다.
         self.write_file(self.at('elsewhere/plain.c'), 'int main(void) { return 0; }\n')
         with open(self.at('elsewhere/CMakeLists.txt'), 'a', encoding='utf-8') as f:
             f.write('kw_add_module(low SDK sdk SOURCES plain.c KIND app STACK 256 PRIO 200)\n')
@@ -355,13 +367,17 @@ kw_add_module(heap FIRMWARE l SOURCES heap.c KIND app STACK 512)
             r = self.build(self.at('l'), 'l', 'ends', 'heap')
             self.expect(r, 0)
         self.assertNotIn('abi-', r.text)                                    # the lines of the loader answer every note
+            # 로더의 출력 줄이 모든 알림에 응답한다.
         self.assertLess({'kw_app_exit', 'kw_mod_ref', 'kw_mod_list', 'kw_shell_register', 'kw_fs_open', 'kw_dev_get_from',
                          'kw_dev_is_ready'}, self.table('l', 'l'))
         # no thread of a module may be inside the loader, and kw_dev_get() of a module is another function
+        # 어떤 모듈 스레드도 로더 안에 있어서는 안 된다. 모듈의 kw_dev_get()은 다른 함수다.
         self.assertFalse({'kw_dev_get', *(f'kw_mod_{n}' for n in ('init', 'load', 'load_begin', 'load_write', 'load_end', 'unload', 'wait',
                                                                   'reap', 'base', 'exit', 'shell_init'))} & self.table('l', 'l'))
         self.assertNotIn('exit', self.table('l', 'l'))                      # a program ends with kw_app_exit()
+            # 프로그램은 kw_app_exit()로 끝난다.
         # kw_dev_get() of a module passes the start of the module, so it may be the last thing that a function does
+        # 모듈의 kw_dev_get()은 모듈 시작 주소를 전달하므로 함수의 마지막 동작이 될 수 있다.
         r = run(['arm-none-eabi-nm', self.at('l', folder, 'ends.elf')])
         self.assertRegex(r.text, r'(?m)^00000000 \w __kwm_self$')
         kwmod = os.path.join(SCRIPTS, 'kwmod.py')

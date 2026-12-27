@@ -2,7 +2,8 @@ Byte k of every message goes to, or comes from, cell address + k.
 == include
 #include <kw/drivers/i2c.h>
 == part
-    struct kw_i2c_bus bus;          /* first member: the class finds it at dev->data */
+    struct kw_i2c_bus bus;          /* first member: the class finds it at dev->data
+                                     * 첫 멤버다. 클래스가 dev->data에서 찾는다. */
 == members
     struct kw_drv_wait wait;
 == run
@@ -56,7 +57,7 @@ struct kw_i2c_ops
 
     return r == KW_OK ? @NAME@_set_speed(dev, d->bus.hz) : r;
 == suspend
-    int r = kw_i2c_bus_lock(dev);           /* waits for the transfer that runs */
+    int r = kw_i2c_bus_lock(dev);           /* waits for the transfer that runs / 진행 중인 전송이 끝나기를 기다린다. */
 
     if (r != KW_OK)
         return r;

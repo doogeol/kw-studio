@@ -1,4 +1,5 @@
-/* The identity of the image and the $KV line of the command version, field by field. */
+/* The identity of the image and the $KV line of the command version, field by field.
+ * 이미지 식별 정보와 version 명령의 $KV 줄을 필드별로 확인한다. */
 #include <stdio.h>
 #include <kw/cpu_kind.h>
 #include <kw/crc.h>
@@ -52,7 +53,8 @@ static void test_version(void)
                  (unsigned)info->flags, (unsigned)info->chip_id << 16 | info->board_id, (unsigned)KW_CFG_TICK_HZ);
     n += snprintf(want + n, sizeof(want) - (size_t)n, "*%04x\n", (unsigned)(kw_crc32(0, want + 1, (uint32_t)n - 1u) & 0xFFFFu));
     CHECK(strcmp(out, want) == 0);
-    CHECK(writes == 1 && out_len == (uint32_t)n);           /* one piece, without a carriage return */
+    CHECK(writes == 1 && out_len == (uint32_t)n);           /* one piece, without a carriage return
+                                                             * 캐리지 리턴 없이 한 덩어리로 보낸다 */
 }
 
 KW_TESTS_BEGIN

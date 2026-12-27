@@ -1,5 +1,7 @@
 # Two ways to a flash that only its driver may go: a DMA channel, and the life cycle of its driver. With each DMA controller and without,
 # with an xspi on all buses and with an xqspi on spi0 and spi3.
+# 플래시 드라이버만 사용할 수 있는 두 경로인 DMA 채널과 드라이버 수명 주기 연산을 검사한다. 각 DMA 컨트롤러를 쓸 때와 DMA가 없을
+# 때, 모든 버스에 xspi를 쓸 때와 spi0 및 spi3에 xqspi를 쓸 때 각각 검사한다.
 include(${KW_ROOT}/tests/harness/guard_controls.inc)
 include(${KW_ROOT}/tests/drivers/planted.inc)
 set(spi ${KW_ROOT}/tests/drivers/spi)
@@ -14,6 +16,7 @@ foreach(row "doors NONE" "doors_dma 80" "doors_dma250 250" "doors_dma330 330" "d
 endforeach()
 
 # Behind kw_add_host_test(): the controllers of the area `like`, for the sources of the test alone.
+# kw_add_host_test() 뒤에서 like 영역의 컨트롤러를 테스트 소스에만 지정한다.
 function(kw_flash_doors_area area like)
   target_include_directories(t_${area}_c01 PRIVATE ${spi})
   target_compile_definitions(t_${area}_c01 PRIVATE ${${like}_def})
@@ -24,6 +27,7 @@ foreach(area doors doors_dma doors_dma250 doors_dma330 doors_q_dma doors_q_dma33
 endforeach()
 
 # Without the question of the door the driver of the DMA controller still stops everything; without both, a register is written.
+# 진입 허가를 확인하지 않아도 DMA 컨트롤러 드라이버가 모두 막는다. 두 검사를 모두 빼면 레지스터에 쓰기가 발생한다.
 kw_guard_controls(drivers_flash_doors_dma LAYERS DMA_OWNER PATH DMA_OWNER DMA_ISSUE TEST ${drivers_flash_doors_dma})
 foreach(control no_dma_owner blind)
   kw_flash_doors_area(drivers_flash_doors_dma_${control}_control drivers_flash_doors_dma)
@@ -32,12 +36,14 @@ kw_guard_controls(drivers_flash_doors ALONE SPI_LIFE TEST ${drivers_flash_doors}
 kw_flash_doors_area(drivers_flash_doors_no_spi_life_control drivers_flash_doors)
 
 # kw_flash_doors_defect(<name> <like> <source> <good> <bad>): the area <like>, with <bad> in the place of <good>.
+# kw_flash_doors_defect(<name> <like> <source> <good> <bad>)는 <like> 영역에서 <good> 대신 <bad>를 쓴다.
 function(kw_flash_doors_defect name like source good bad)
   set(area drivers_flash_doors_${name}_control)
   kw_add_host_test(${area} ${${like}} EXPECT FAIL)
   kw_flash_doors_area(${area} ${like})
   kw_planted_defect(host_${area}_c01 ${source} "${good}" "${bad}")
   target_include_directories(host_${area}_c01.normal PRIVATE ${KW_ROOT}/drivers/flash)          # spi_nor_cmd.h stands beside the source
+      # spi_nor_cmd.h는 소스와 같은 디렉터리에 있다.
 endfunction()
 set(core drivers/dma/dma_core.c)
 set(like drivers_flash_doors_dma)

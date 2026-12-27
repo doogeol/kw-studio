@@ -1,4 +1,6 @@
 # Size budgets in bytes, checked by every build (scripts/kwsize.py). A line that names an image overrides the line for all.
 # These are the limits of the chip: put lines for your images below, about a quarter above what they take.
+# 빌드할 때마다 scripts/kwsize.py가 검사하는 바이트 단위 크기 한도다. 이미지 이름을 지정한 행이 공통 행보다 우선한다. 여기는 칩
+# 한도다. 아래에 이미지별로 실제 크기보다 약 25% 크게 잡아 행을 추가한다.
 image:*        load=@LOAD@ ram=@RAM@
 module:*       file=16384  ram=16384

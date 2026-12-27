@@ -1,4 +1,5 @@
-/* See doc_snip.h. */
+/* See doc_snip.h.
+ * doc_snip.h를 본다. */
 #include <stdarg.h>
 #include "doc_snip.h"
 #include <kw/fmt.h>
@@ -11,7 +12,7 @@
 #include "kw_sim.h"
 static void put(char c) { putchar(c); }
 static void leave(void) { fflush(stdout); exit(0); }
-#else                                                   /* scripts/kwemu or QEMU */
+#else                                                   /* scripts/kwemu or QEMU / scripts/kwemu 또는 QEMU */
 #include "../target/test_host.h"
 static void put(char c) { test_putc(c); }
 static void leave(void) { test_exit(0u); }

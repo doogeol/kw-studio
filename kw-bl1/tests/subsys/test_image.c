@@ -1,9 +1,11 @@
-/* kw-bl1 host tests T1, T2, T6: is the right image accepted, chosen and started? */
+/* kw-bl1 host tests T1, T2, T6: is the right image accepted, chosen and started?
+ * kw-bl1 호스트 테스트 T1, T2, T6에서 올바른 이미지를 받아들이고 선택해 시작하는지 확인한다. */
 #include <stdio.h>
 #include "host.h"
 #include "vectors.h"
 
-/* ---- T1: the examples of the contract give the verdicts printed there, blocks byte for byte ---- */
+/* ---- T1: the examples of the contract give the verdicts printed there, blocks byte for byte ----
+ * T1은 규약의 예제가 명시된 판정을 내리는지 확인하고 블록을 바이트 단위로 대조한다. */
 static void put_vector(uint32_t medium, uint32_t slot, const struct vec_hdr *v)
 {
     uint8_t *p = slot_ptr(medium, slot);
@@ -16,7 +18,8 @@ static void put_vector(uint32_t medium, uint32_t slot, const struct vec_hdr *v)
     memcpy(p + 0x1000, vec_payload, sizeof(vec_payload));
 }
 
-/* Information block of a ROM on the chip of the examples (contract 9.3). */
+/* Information block of a ROM on the chip of the examples (contract 9.3).
+ * 예제 칩에 있는 ROM의 정보 블록(규약 9.3) */
 static void example_block(uint32_t medium)
 {
     rom_block(medium, 1, 1, 0);
@@ -25,7 +28,9 @@ static void example_block(uint32_t medium)
 }
 
 /* One vector alone in slot 3, then alone in slot 4, with some bytes changed (4 of the state record, else 1).
- * how = 0: refused with the code. */
+ * how = 0: refused with the code.
+ * 벡터 하나만 slot 3에 넣고 다음에는 slot 4에만 넣는다. 일부 바이트를 바꾼다(상태 기록은 4바이트, 그 외는 1바이트). how =
+ * 0이면 해당 코드로 거부된다. */
 static void verdict(const char *name, const struct vec_hdr *v, uint32_t at, const uint8_t *bytes, uint32_t how,
                     uint32_t code)
 {
@@ -65,7 +70,8 @@ static void crc_vectors(void)
 }
 
 #ifndef T_SHIPPED
-/* I1 and I3: the block of the ROM goes in, the printed block comes out. */
+/* I1 and I3: the block of the ROM goes in, the printed block comes out.
+ * I1과 I3에서는 ROM 블록을 넣어 규약에 실린 블록이 나와야 한다. */
 static void block_vectors(void)
 {
     t_case("I1: both confirmed, clock 48 MHz");
@@ -74,7 +80,8 @@ static void block_vectors(void)
     put_vector(1, 4, &vec_e1);
     rom_block(1, 1, 1, 0);
     memcpy(data_ram + 4, vec_i1, 28);
-    data_ram[15] = data_ram[18] = data_ram[19] = data_ram[22] = data_ram[23] = 0;       /* fields BL1 has to fill */
+    data_ram[15] = data_ram[18] = data_ram[19] = data_ram[22] = data_ram[23] = 0;       /* fields BL1 has to fill
+         * BL1이 채워야 하는 필드 */
     put32(data_ram + 28, 8000000);
     seal_block();
     t_opt.pll = 1;
@@ -138,7 +145,8 @@ void t1_vectors(void)
 
     crc_vectors();
     recovery_vector();
-    if (KW_DT_BOARD_ID != 1) {                                     /* the examples were built for board 0x0001 */
+    if (KW_DT_BOARD_ID != 1) {                                     /* the examples were built for board 0x0001
+         * 예제는 보드 0x0001용으로 빌드되었다. */
         verdict("E8, board 2, BL1 1", &vec_e8, 0x200, 0, 0, 0x1A);
         verdict("E1, board 2", &vec_e1, 0x200, 0, 0, 0x17);
         return;
@@ -183,7 +191,8 @@ void t1_vectors(void)
 #endif
 }
 
-/* ---- T2: every pair of slot states against a reference written from contract 4.1 ---- */
+/* ---- T2: every pair of slot states against a reference written from contract 4.1 ----
+ * T2는 모든 slot 상태 쌍을 규약 4.1로 작성한 참조 구현과 비교한다. */
 enum { S_FF, S_00, S_TORN, S_BAD_CONF, S_BAD_TRIAL, S_NEW, S_TRIAL, S_TRIED1, S_TRIED2, S_TRIED3, S_TRIED4, S_CONFIRMED,
        S_ACCEPTED, S_STALE, S_LOST_1, S_LOST_2, S_COUNT };
 static const char *const state_name[S_COUNT] = { "0xFF", "0x00", "torn header", "confirmed, bad payload", "trial, bad payload",
@@ -202,16 +211,17 @@ static void put_state(uint32_t medium, uint32_t slot, int state, uint32_t versio
     if (state == S_FF || state == S_00)
         memset(p, state == S_FF ? 0xFF : 0, 1024);
     if (state == S_TORN)
-        memset(p + 60, 0xFF, 68);                               /* a page program that was cut */
+        memset(p + 60, 0xFF, 68);                               /* a page program that was cut / 도중에 끊긴 페이지 프로그램 */
     if (state == S_BAD_CONF || state == S_BAD_TRIAL)
         p[0x1000 + im.size - 1] ^= 1;
-    if (state == S_STALE) {                                     /* the record of an image that was here before */
+    if (state == S_STALE) {                                     /* the record of an image that was here before
+                                                                 * 이곳에 전에 있던 이미지의 기록 */
         uint32_t w;
 
         for (w = 0; w < 6; w++)
             put32(p + 512 + 16 * w, 0x12345678u ^ (w == 0 ? 0x4B4F4B4Fu : w == 1 ? 0x4C495254u : 0x44495254u));
     }
-    if (state == S_LOST_1 || state == S_LOST_2) {               /* a word that decayed to 0xFF */
+    if (state == S_LOST_1 || state == S_LOST_2) {               /* a word that decayed to 0xFF / 손상되어 0xFF가 된 워드 */
         set_state(p, 0, 1, state == S_LOST_1 ? 2 : 3);
         put32(p + 512 + (state == S_LOST_1 ? 32 : 48), 0xFFFFFFFFu);
     }
@@ -220,15 +230,20 @@ static void put_state(uint32_t medium, uint32_t slot, int state, uint32_t versio
 }
 
 /* What contract 4.1 says about a pair, from the bytes of the slots alone. The images fit chip and board, so "usable" is
- * magic and header CRC here (T6 has the other checks). */
+ * magic and header CRC here (T6 has the other checks).
+ * slot의 바이트만으로 한 쌍을 규약 4.1에 따라 판정한다. 이미지는 칩과 보드에 맞으므로 여기서는 매직 값과 헤더 CRC로 사용 가능
+ * 여부를 정한다. 나머지는 T6에서 검사한다. */
 struct verdict {
-    uint32_t slot, how, reject[2], marks[2];                    /* slot 0 = nothing starts; marks = tried words written */
+    uint32_t slot, how, reject[2], marks[2];                    /* slot 0 = nothing starts; marks = tried words written
+                                                                 * slot 0이면 아무것도 시작하지 않는다. marks는 기록한 시도
+                                                                 * 표시 워드 수다. */
 };
 
 static struct verdict contract_4_1(uint32_t medium, uint32_t trials)
 {
     struct verdict v = { 0, 0, { 0, 0 }, { 0, 0 } };
-    uint32_t cls[2], version[2], hdr_crc, i, n, round;          /* class: 0 unusable, 1 U, 2 C, 3 T */
+    uint32_t cls[2], version[2], hdr_crc, i, n, round;          /* class: 0 unusable, 1 U, 2 C, 3 T
+                                                                 * 분류값은 0 사용 불가, 1 U, 2 C, 3 T다. */
     const uint8_t *p;
 
     for (i = 0; i < 2; i++) {
@@ -239,7 +254,8 @@ static struct verdict contract_4_1(uint32_t medium, uint32_t trials)
         cls[i] = v.reject[i] == 0x02;
         if (!cls[i])
             continue;
-        n = tried_words(medium, 3 + i);                         /* "fewer than N tried words set": all of them count */
+        n = tried_words(medium, 3 + i);                         /* "fewer than N tried words set": all of them count
+                                                                 * "설정된 시도 표시 워드가 N개 미만"인지 볼 때 모두 센다. */
         if (le32(p + 512) == (hdr_crc ^ 0x4B4F4B4Fu))
             cls[i] = 2;
         else if (le32(p + 512 + 16) == (hdr_crc ^ 0x4C495254u) && n < trials)
@@ -250,7 +266,8 @@ static struct verdict contract_4_1(uint32_t medium, uint32_t trials)
             break;
         i = cls[1] > cls[0] || (cls[1] == cls[0] && version[1] > version[0]);
         p = slot_ptr(medium, 3 + i);
-        v.marks[i] = cls[i] == 3;                               /* before the image is loaded, whatever it is worth */
+        v.marks[i] = cls[i] == 3;                               /* before the image is loaded, whatever it is worth
+                                                                 * 이미지의 가치와 관계없이 적재 전에 처리한다. */
         if (crc(p + 0x1000, le32(p + 12)) == le32(p + 44)) {
             v.slot = 3 + i;
             v.how = cls[i] == 2 ? 1 : cls[i] == 3 ? 2 : 3;
@@ -267,8 +284,9 @@ void t2_selection(void)
 {
     static const uint32_t trials[3] = { 1, 2, 4 };
     static const uint32_t version[7][2] = {
-        { 5, 4 }, { 5, 5 }, { 5, 6 },                           /* with every pair of states */
-        { 0x7FFFFFFF, 0x80000000 }, { 0x80000000, 0x7FFFFFFF }, /* with equal states: compared as unsigned numbers */
+        { 5, 4 }, { 5, 5 }, { 5, 6 },                           /* with every pair of states / 모든 상태 쌍으로 시험한다. */
+        { 0x7FFFFFFF, 0x80000000 }, { 0x80000000, 0x7FFFFFFF }, /* with equal states: compared as unsigned numbers
+                                                                 * 상태가 같을 때는 부호 없는 수로 비교한다. */
         { 1, 0xFFFFFFFF }, { 0xFFFFFFFF, 1 }
     };
     uint32_t t, m, ver, i, tried[2];
@@ -288,7 +306,8 @@ void t2_selection(void)
                         for (i = 0; i < 2; i++)
                             tried[i] = tried_words(m, 3 + i);
                         rom_block(m, 1, 1, 0);
-                        run_.max_rounds = 1;                    /* one pass: a second one would count further trials */
+                        run_.max_rounds = 1;                    /* one pass: a second one would count further trials
+                                                                 * 두 번 돌면 시험 횟수가 더 늘어나므로 한 번만 돈다. */
                         run();
                         if (v.slot)
                             expect_start(v.slot, v.how);
@@ -302,12 +321,15 @@ void t2_selection(void)
                     }
 }
 
-/* ---- T6: every limit of contract 2.3 on both sides ---- */
+/* ---- T6: every limit of contract 2.3 on both sides ----
+ * T6은 규약 2.3의 모든 한도 양쪽을 검사한다. */
 struct edit {
-    uint32_t off, size, value;                                  /* header field that differs from a good image */
+    uint32_t off, size, value;                                  /* header field that differs from a good image
+                                                                 * 정상 이미지와 다른 헤더 필드 */
 };
 
-/* Slot 3 holds a good image with the edits, slot 4 nothing. code 0 = it starts. */
+/* Slot 3 holds a good image with the edits, slot 4 nothing. code 0 = it starts.
+ * slot 3에는 정상 이미지에 변경을 적용한 것을 넣고 slot 4는 비워 둔다. 코드가 0이면 시작한다. */
 static void limit(const char *what, const struct edit *e, uint32_t n, uint32_t code)
 {
     struct img im = good_image(9);
@@ -337,7 +359,8 @@ static void limit(const char *what, const struct edit *e, uint32_t n, uint32_t c
         rom_block(KW_DT_BOOT_EMMC ? KW_DT_BOOT_EMMC : 3, 1, 1, 0); \
         limit(w_, e_, sizeof(e_) / sizeof(e_[0]), code); } while (0)
 
-/* Fields of the header (contract 2.2) */
+/* Fields of the header (contract 2.2)
+ * 헤더 필드(규약 2.2) */
 #define F_HDR_VERSION(v) { 4, 1, v }
 #define F_TYPE(v)        { 5, 1, v }
 #define F_CPU(v)         { 6, 1, v }
@@ -381,7 +404,8 @@ static void header_fields(void)
     LIMIT("min_bl1 = version + 1", 0x1A, F_MIN_BL1(KW_CFG_BL1_VERSION + 1));
 }
 
-/* Sizes, load address and entry against the window [code RAM, BL1). */
+/* Sizes, load address and entry against the window [code RAM, BL1).
+ * 크기, 적재 주소와 진입점을 [코드 RAM, BL1) 구간과 대조한다. */
 static void ranges(void)
 {
     const uint32_t base = KW_DT_CODE_RAM_BASE, end = KW_BL1_BASE, room = end - base;
@@ -413,7 +437,8 @@ static void ranges(void)
     LIMIT("entry: table passes the end", 0x18, F_SIZE(256), F_ENTRY(base + 252));
 }
 
-/* Two defects at once: the code is that of the check that comes first in contract 2.3. */
+/* Two defects at once: the code is that of the check that comes first in contract 2.3.
+ * 결함이 두 개면 규약 2.3에서 먼저 나오는 검사의 코드가 나와야 한다. */
 static void order_of_checks(void)
 {
     static const struct { uint32_t code; struct edit e; } d[] = {
@@ -427,7 +452,8 @@ static void order_of_checks(void)
 
     for (i = 0; i < n; i++)
         for (k = i + 1; k < n; k++) {
-            int crc_first = d[i].code == 0x13;                  /* limit() wants the edit of the CRC as the last one */
+            int crc_first = d[i].code == 0x13;                  /* limit() wants the edit of the CRC as the last one
+                                                                 * limit()은 CRC를 마지막에 수정해야 한다. */
             struct edit e[2] = { d[crc_first ? k : i].e, d[crc_first ? i : k].e };
 
             snprintf(what, sizeof(what), "defects %02X and %02X at once", d[i].code, d[k].code);
@@ -437,7 +463,8 @@ static void order_of_checks(void)
 }
 
 #ifndef T_SHIPPED
-static uint32_t hook_len, hook_size;                            /* what t_sig_check() has to find */
+static uint32_t hook_len, hook_size;                            /* what t_sig_check() has to find
+                                                                 * t_sig_check()가 찾아야 하는 값 */
 
 int t_sig_check(const struct kw_img_hdr *h, const uint8_t *payload, const uint8_t *sig)
 {
@@ -491,7 +518,8 @@ static void identities(void)
     uint32_t i, k, r;
     struct edit e;
 
-    for (i = 0; i < 3; i++)                                     /* board id of the build x of the image */
+    for (i = 0; i < 3; i++)                                     /* board id of the build x of the image
+                                                                 * 빌드의 보드 ID와 이미지의 보드 ID 조합 */
         for (k = 0; k < 3; k++) {
             t_opt.board_id = boards[i];
             e = (struct edit)F_ID(0, KW_DT_CHIP_ID, boards[k]);
@@ -499,7 +527,8 @@ static void identities(void)
             limit("board id of the build and of the image", &e, 1, !boards[i] || !boards[k] || i == k ? 0 : 0x17);
         }
     opt_default();
-    for (i = 0; i < 2; i++) {                                   /* one BL1 for two chips: the ROM says which one */
+    for (i = 0; i < 2; i++) {                                   /* one BL1 for two chips: the ROM says which one
+                                                                 * 칩 두 개에 BL1 하나를 쓴다. ROM이 어느 칩인지 알려 준다. */
         e = (struct edit)F_ID(0, i ? 0x4B66 : KW_DT_CHIP_ID, 0);
         rom_block(1, 1, 1, 0);
         put32(data_ram + 8, 0x4B66u << 16 | 1u);
@@ -507,10 +536,12 @@ static void identities(void)
         limit("chip id from the information block", &e, 1, i ? 0 : 0x17);
     }
     rom_block(1, 1, 1, 0);
-    data_ram[33] ^= 1;                                          /* no valid block: the chip id of the build */
+    data_ram[33] ^= 1;                                          /* no valid block: the chip id of the build
+                                                                 * 유효한 블록이 없으면 빌드의 칩 ID를 쓴다. */
     e = (struct edit)F_ID(0, KW_DT_CHIP_ID, 0);
     limit("chip id of the build", &e, 1, 0);
-    for (r = 0; r < 6; r++)                                     /* ROM version 0 = unknown: not compared */
+    for (r = 0; r < 6; r++)                                     /* ROM version 0 = unknown: not compared
+                                                                 * ROM 버전 0은 알 수 없다는 뜻이므로 비교하지 않는다. */
         for (k = 0; k < 6; k++) {
             e = (struct edit)F_MIN_ROM(roms[k]);
             rom_block(1, 1, 1, 0);
@@ -534,11 +565,14 @@ void t6_limits(void)
     LIMIT("rollback level below the floor", 0x1B, F_ROLLBACK(4));
     LIMIT("rollback comes last", 0x1A, F_ROLLBACK(4), F_MIN_BL1(99));
     t_opt.floor = 0;
-    t_opt.code_base = 0;                                        /* "address - base" must not count on a base above 0 */
+    t_opt.code_base = 0;                                        /* "address - base" must not count on a base above 0
+                                                                 * "주소 - 기준 주소" 계산에서 기준 주소가 0보다 크다고
+                                                                 * 가정하면 안 된다. */
     ranges();
     t_opt.code_base = 0x10000000;
 #else
-    {                                                           /* no hook in the shipped configuration */
+    {                                                           /* no hook in the shipped configuration
+                                                                 * 배포 설정에는 훅이 없다. */
         uint32_t m = KW_DT_BOOT_EMMC ? KW_DT_BOOT_EMMC : 3;
         struct img im = good_image(1);
 

@@ -1,4 +1,5 @@
-/* A program with the KW_APP() form: reports the running sum of the characters of its arguments. */
+/* A program with the KW_APP() form: reports the running sum of the characters of its arguments.
+ * KW_APP() 형식의 프로그램이다. 인수로 받은 문자 값의 누적 합을 보고한다. */
 #include <kw/kw.h>
 #include <kw/kw_module.h>
 #include "fwapi.h"

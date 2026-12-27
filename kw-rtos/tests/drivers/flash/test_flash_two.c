@@ -3,7 +3,11 @@
  * killed, and somebody else who sees the end. With spi_dma.overlay.dts also long reads by DMA at the same time.
  *
  * One thread on the interrupt core is the hardware: it lets the time of the bus go on. An erase that is held ends only when
- * the test says so, so nothing here depends on how fast the threads are. */
+ * the test says so, so nothing here depends on how fast the threads are.
+ * 실제 커널의 호스트 테스트다. 제조사가 다른 플래시 칩 여러 개 중 두 개는 한 버스에, 나머지는 각자 전용 컨트롤러에 연결하고
+ * 옆에 느린 장치도 둔다. 지우기 중에는 해당 칩만 사용 중이다. 지우기 스레드가 강제로 종료되면 다른 호출자가 완료를 확인할 수
+ * 있다. spi_dma.overlay.dts를 쓰면 DMA로 긴 읽기도 동시에 한다. 인터럽트 코어의 스레드 하나가 하드웨어 역할을 맡아 버스 시간을
+ * 진행한다. 보류한 지우기는 테스트에서 지시해야만 끝나므로 스레드 실행 속도에 의존하지 않는다. */
 #include <sched.h>
 #include "kw_test_pool.h"
 #include <kw/guard.h>
@@ -19,17 +23,19 @@ _Static_assert(NCORES > 1 && KW_CFG_IRQ_CORE == 0, "the interrupt core and anoth
 #define LAST KW_CORE(NCORES - 1)
 
 const void *kw_mod_base(const void *addr);
-const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
+     * 모든 호출자가 펌웨어다. */
 
 static int  get(const int *p)  { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
 static void set(int *p, int v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
 
-/* ---- the hardware -------------------------------------------------------------------------------------- */
+/* ---- the hardware --------------------------------------------------------------------------------------
+ * 하드웨어 */
 enum { WINBOND, PUYA, MACRONIX, GIGA, CHIPS };
 static struct nor_chip hw[CHIPS];
 static uint8_t array[CHIPS][1 << 23];
 static const struct { const char *part; uint32_t bus, cs; const struct kw_device *dev; } fitted[CHIPS] = {
-    { "W25Q32JV", 0, 0, &kw_dev_nor0 }, { "PY25Q32HB", 0, 1, &kw_dev_nor1 },            /* one bus */
+    { "W25Q32JV", 0, 0, &kw_dev_nor0 }, { "PY25Q32HB", 0, 1, &kw_dev_nor1 },            /* one bus / 버스 하나 */
     { "MX25L3233F", 1, 0, &kw_dev_nor2 }, { "GD25Q64H", 3, 0, &kw_dev_nor3 },
 };
 static struct spi_slave slow_dev;
@@ -38,7 +44,7 @@ static void slow_select(struct spi_slave *s, int on, uint32_t mode, uint32_t hz)
 static uint32_t slow_clock(struct spi_slave *s, uint32_t out, uint32_t driven)
 {
     (void)s; (void)out; (void)driven;
-    return ++slow_clocks & 1u ? 0xFu : 0xDu;                /* AAh all the time */
+    return ++slow_clocks & 1u ? 0xFu : 0xDu;                /* AAh all the time / 항상 AAh */
 }
 
 static int hw_stop;
@@ -47,7 +53,8 @@ static void hardware(void *arg)
     (void)arg;
     while (!get(&hw_stop)) {
         kw_sim_time_advance(5u);
-        (void)sched_yield();                                /* of the host: the other cores want the bus, too */
+        (void)sched_yield();                                /* of the host: the other cores want the bus, too
+                                                             * 호스트 쪽이다. 다른 코어도 버스를 쓰려 한다. */
         kw_thread_yield();
     }
     (void)kw_sem_give(&done);
@@ -58,7 +65,7 @@ static void times(uint32_t chip, uint32_t us)
     hw[chip].t_64k = us;
     hw[chip].t_4k = us / 2u;
 }
-#define HELD 0x7FFFFFFFu                                    /* an erase that does not end by itself */
+#define HELD 0x7FFFFFFFu                                    /* an erase that does not end by itself / 스스로 끝나지 않는 지우기 */
 static void end_now(void *arg) { ((struct nor_chip *)arg)->busy_until = 0; }
 static void release(uint32_t chip) { kw_sim_bus_call(end_now, &hw[chip]); }
 
@@ -66,7 +73,9 @@ void kw_test_boot(void)
 {
     uint32_t i;
 
-    kw_guard_all_open = 1;                      /* boot slots are closed for writing: tests/subsys/storage/test_storage_guard.c */
+    kw_guard_all_open = 1;                      /* boot slots are closed for writing: tests/subsys/storage/test_storage_guard.c
+                                                 * 부팅 slot은 쓰기가 금지된다. tests/subsys/storage/test_storage_guard.c를
+                                                 * 참고한다. */
     kw_sim_bus_reset();
     spi_world_map(&kw_sim_host_env);
     for (i = 0; i < CHIPS; i++) {
@@ -79,7 +88,8 @@ void kw_test_boot(void)
     }
     slow_dev = (struct spi_slave){ slow_select, slow_clock };
     spi_world_attach(0, 2, &slow_dev);
-    spi_world_attach(3, 1, &slow_dev);          /* on that controller it stands for a memory without a driver */
+    spi_world_attach(3, 1, &slow_dev);          /* on that controller it stands for a memory without a driver
+                                                 * 해당 컨트롤러에서는 드라이버 없는 메모리 역할을 한다. */
     CHECK(kw_dev_init(0) == 0);
 }
 
@@ -107,7 +117,8 @@ static void test_probe(void)
     CLEAN();
 }
 
-/* ---- threads ---------------------------------------------------------------------------------------------- */
+/* ---- threads ----------------------------------------------------------------------------------------------
+ * 스레드 */
 struct work {
     uint32_t chip, off, len;
     int result, running, ended;
@@ -135,7 +146,8 @@ static void reader(void *arg)
     set(&w->ended, 1);
     kw_sem_give(&done);
 }
-/* Starts an erase and returns when the chip works on it and its thread has left the bus. */
+/* Starts an erase and returns when the chip works on it and its thread has left the bus.
+ * 지우기를 시작한다. 칩이 작업 중이고 지우기 스레드가 버스를 놓으면 반환한다. */
 static void begin(struct work *w, uint32_t chip, uint32_t off, uint32_t len)
 {
     uint32_t left = 20000;
@@ -148,7 +160,8 @@ static void begin(struct work *w, uint32_t chip, uint32_t off, uint32_t len)
         (void)kw_thread_sleep(1);
     CHECK(nor_chip_busy(&hw[chip]));
 }
-/* The end of what begin() has started. The state byte has neither NOR_ST_BUSY (2) nor NOR_ST_ERASE (8) afterwards. */
+/* The end of what begin() has started. The state byte has neither NOR_ST_BUSY (2) nor NOR_ST_ERASE (8) afterwards.
+ * begin()에서 시작한 작업을 끝낸다. 이후 상태 바이트에는 NOR_ST_BUSY(2)와 NOR_ST_ERASE(8)가 모두 없어야 한다. */
 static void finish(struct work *w, int want)
 {
     uint32_t left = 20000;
@@ -164,8 +177,9 @@ static void finish(struct work *w, int want)
     CHECK(data(w->chip)->begun == data(w->chip)->ended && (data(w->chip)->state & 0x0Au) == 0u);
 }
 
-/* ---- an erase and the rest of the board ---------------------------------------------------------------------- */
-static void use(uint32_t chip, uint32_t how)                /* read, erase, program, protect */
+/* ---- an erase and the rest of the board ----------------------------------------------------------------------
+ * 지우기와 보드의 나머지 장치 */
+static void use(uint32_t chip, uint32_t how)                /* read, erase, program, protect / 읽기, 지우기, 프로그램, 보호 */
 {
     const struct kw_device *dev = fitted[chip].dev;
     struct kw_flash_range r = { 0u, 0u };
@@ -207,15 +221,19 @@ static void test_others_go_on(void)
             use(free_chip, KW_FLASH_PROT_STORED);
             use_slow_device();
         }
-        CHECK(kw_flash_uid(&kw_dev_nor2, (uint8_t[16]){ 0 }, 16u) == KW_ENOTSUP);               /* a third controller */
-        CHECK(nor_chip_busy(&hw[at_work]) && !get(&w.ended));                                    /* the same erase all the time */
+        CHECK(kw_flash_uid(&kw_dev_nor2, (uint8_t[16]){ 0 }, 16u) == KW_ENOTSUP);               /* a third controller
+             * 세 번째 컨트롤러 */
+        CHECK(nor_chip_busy(&hw[at_work]) && !get(&w.ended));                                    /* the same erase all the time
+             * 계속 같은 지우기다. */
         finish(&w, KW_OK);
         CLEAN();
     }
 }
 
 /* While one chip is erased, two threads on two cores use the other one at the same time, each its own sectors, with buffers on
- * and off the grid of DMA, and a third one reads a chip on another controller. One more waits for the chip that is erased. */
+ * and off the grid of DMA, and a third one reads a chip on another controller. One more waits for the chip that is erased.
+ * 한 칩을 지우는 동안 코어 두 개의 스레드 두 개가 다른 칩을 동시에 사용한다. 각자 전용 섹터를 쓰고 DMA 정렬을 맞춘 버퍼와
+ * 맞추지 않은 버퍼를 쓴다. 세 번째 스레드는 다른 컨트롤러의 칩을 읽는다. 한 스레드는 지우는 중인 칩을 기다린다. */
 #define USER_LEN 5000u
 struct user { uint32_t chip, off, rounds; int bad, ended; uint8_t w[USER_LEN + 8u], b[USER_LEN + 8u]; };
 static void user(void *arg)
@@ -225,7 +243,7 @@ static void user(void *arg)
     uint32_t k, i, at;
 
     for (k = 0; k < u->rounds; k++) {
-        at = (k + u->off / 0x10000u) % 8u;                  /* 0 and 4: DMA can take them */
+        at = (k + u->off / 0x10000u) % 8u;                  /* 0 and 4: DMA can take them / 0과 4는 DMA로 처리할 수 있다. */
         for (i = 0; i < USER_LEN; i++)
             u->w[at + i] = (uint8_t)(i * 5u + (i >> 8) + k * 31u + u->off / 0x10000u);
         memset(u->b, 0, sizeof u->b);
@@ -260,15 +278,17 @@ static void test_two_users(void)
         wait_done(3);
         for (i = 0; i < 3u; i++)
             CHECK(u[i].bad == 0 && get(&u[i].ended) == 1);
-        CHECK(nor_chip_busy(&hw[at_work]) && !get(&e.ended) && !get(&r.ended));      /* nobody has waited for that erase */
+        CHECK(nor_chip_busy(&hw[at_work]) && !get(&e.ended) && !get(&r.ended));      /* nobody has waited for that erase
+             * 아무도 그 지우기를 기다리지 않았다. */
         finish(&e, KW_OK);
-        wait_done(1);                                       /* the reader, too */
+        wait_done(1);                                       /* the reader, too / 읽기 스레드도 마찬가지다. */
         CHECK(get(&r.result) == KW_OK && memcmp(b, &array[at_work][0x2000], sizeof b) == 0);
         CLEAN();
     }
 }
 
-/* Another thread that wants the same chip waits, without the bus, and comes before the next piece. */
+/* Another thread that wants the same chip waits, without the bus, and comes before the next piece.
+ * 같은 칩을 사용하려는 다른 스레드는 버스를 잡지 않은 채 기다리다가 다음 조각보다 먼저 처리된다. */
 static void test_same_chip(void)
 {
     static uint8_t b[64];
@@ -285,7 +305,9 @@ static void test_same_chip(void)
     CHECK(!get(&r.ended));
     use(PUYA, KW_FLASH_PROT_STORED);
     while (!get(&r.ended) && left-- != 0u) {
-        release(WINBOND);                                   /* one piece after the other, each as long as it takes to look */
+        release(WINBOND);                                   /* one piece after the other, each as long as it takes to look
+                                                             * 조각을 연달아 처리한다. 조각마다 확인하는 데 걸리는 만큼 시간이
+                                                             * 든다. */
         (void)kw_thread_sleep(5);
     }
     CHECK(get(&r.result) == KW_OK && memcmp(b, &array[WINBOND][0x2000], sizeof b) == 0 && !get(&e.ended));
@@ -294,7 +316,8 @@ static void test_same_chip(void)
     CLEAN();
 }
 
-/* The thread of the erase is killed. It holds no lock; the next user of the chip sees the end. */
+/* The thread of the erase is killed. It holds no lock; the next user of the chip sees the end.
+ * 지우기 스레드를 강제로 종료한다. 잠금을 하나도 보유하지 않으며 다음 칩 사용자가 완료를 확인한다. */
 static void test_killed(void)
 {
     static uint8_t b[16];
@@ -305,14 +328,15 @@ static void test_killed(void)
     for (n = 0; n < 3u; n++) {
         begin(&e, WINBOND, 0x200000u, 4u * 0x10000u);
         t = &threads[nthreads - 1u];
-        CHECK(kw_spi_lock(&kw_dev_spi0) == KW_OK);          /* so it sleeps, or it waits for the bus */
+        CHECK(kw_spi_lock(&kw_dev_spi0) == KW_OK);          /* so it sleeps, or it waits for the bus
+                                                             * 그러므로 잠들어 있거나 버스를 기다린다. */
         CHECK(kw_thread_abort(t) == KW_OK);
         kw_spi_unlock(&kw_dev_spi0);
         use(PUYA, KW_FLASH_PROT_STORED);
         use_slow_device();
         CHECK(data(WINBOND)->begun != data(WINBOND)->ended && nor_chip_busy(&hw[WINBOND]));
         times(WINBOND, 2000u);
-        if (n == 0u) {                                      /* a reader waits for the end */
+        if (n == 0u) {                                      /* a reader waits for the end / 읽기 스레드가 완료를 기다린다. */
             r = (struct work){ .chip = WINBOND, .off = 0x2000u, .len = sizeof b, .buf = b, .result = 1 };
             spawn("reader", reader, &r, 9, KW_AFFINITY_ANY);
             (void)kw_thread_sleep(10);
@@ -320,10 +344,11 @@ static void test_killed(void)
             release(WINBOND);
             wait_done(1);
             CHECK(get(&r.result) == KW_OK && b[0] == 1u);
-        } else if (n == 1u) {                               /* or a writer, */
+        } else if (n == 1u) {                               /* or a writer, / 또는 쓰기 스레드가 기다린다. */
             release(WINBOND);
             use(WINBOND, KW_FLASH_PROT_VOLATILE);
-        } else {                                            /* or the system goes to sleep */
+        } else {                                            /* or the system goes to sleep
+                                                             * 또는 시스템이 절전 상태에 들어간다. */
             release(WINBOND);
             CHECK(kw_pm_suspend() == KW_OK && !nor_chip_busy(&hw[WINBOND]) && kw_pm_resume() == 0);
         }
@@ -349,7 +374,8 @@ static void test_suspend(void)
     (void)kw_thread_sleep(20);
     CHECK(get(&suspended) == 0 && nor_chip_busy(&hw[WINBOND]));
     release(WINBOND);
-    wait_done(2);                                           /* the suspend, and the erase, which finds no device */
+    wait_done(2);                                           /* the suspend, and the erase, which finds no device
+                                                             * 일시 중단과 장치를 찾지 못한 지우기 */
     CHECK(get(&suspended) == 1 && get(&e.result) == KW_ENODEV && array[WINBOND][0x210000] == 0x55u);
     CHECK(kw_pm_resume() == 0 && data(WINBOND)->begun == data(WINBOND)->ended);
     times(WINBOND, 2000u);
@@ -357,7 +383,8 @@ static void test_suspend(void)
     CLEAN();
 }
 
-/* Whoever sees the end, the thread that has begun the erase gets its result. */
+/* Whoever sees the end, the thread that has begun the erase gets its result.
+ * 누가 완료를 확인하든 지우기를 시작한 스레드가 결과를 받는다. */
 static void test_failure(void)
 {
     static struct work a, b;
@@ -365,7 +392,8 @@ static void test_failure(void)
 
     for (i = 0; i < 12u; i++) {
         times(PUYA, 200u + 400u * (i % 4u));
-        hw[PUYA].fail_next = 1;                             /* the first of the two erases that comes to the chip */
+        hw[PUYA].fail_next = 1;                             /* the first of the two erases that comes to the chip
+                                                             * 두 지우기 중 칩에 먼저 도달하는 작업 */
         a = (struct work){ .chip = PUYA, .off = 0x100000u, .len = 0x10000u, .result = 1 };
         b = (struct work){ .chip = PUYA, .off = 0x110000u, .len = 0x10000u, .result = 1 };
         memset(array[PUYA] + 0x100000u, 0x55, 0x20000u);
@@ -380,7 +408,8 @@ static void test_failure(void)
     CLEAN();
 }
 
-/* ---- long reads at the same time ------------------------------------------------------------------------------ */
+/* ---- long reads at the same time ------------------------------------------------------------------------------
+ * 동시에 실행하는 긴 읽기 */
 #define LONG 70000u
 static uint8_t bufs[4][LONG] __attribute__((aligned(32)));
 static void fill(uint32_t chip)
@@ -411,7 +440,8 @@ static void test_reads(void)
         CLEAN();
     }
 }
-/* The system goes to sleep in the middle of a read: the read ends first. */
+/* The system goes to sleep in the middle of a read: the read ends first.
+ * 읽기 도중 시스템이 절전 상태로 들어가려 하면 읽기가 먼저 끝난다. */
 static void test_suspend_read(void)
 {
     static struct work w;
@@ -431,7 +461,9 @@ static void test_suspend_read(void)
 }
 
 /* A thread that uses a controller without a flash driver between them: nobody but the controller waits for its transfer when the
- * system goes to sleep. It reads the device without a driver, on two controllers of different kinds. */
+ * system goes to sleep. It reads the device without a driver, on two controllers of different kinds.
+ * 플래시 드라이버를 거치지 않고 컨트롤러를 사용하는 스레드다. 시스템이 절전 상태에 들어갈 때 컨트롤러만 이 스레드의 전송을
+ * 기다린다. 서로 다른 두 종류의 컨트롤러에서 드라이버 없는 장치를 읽는다. */
 static void talker(void *arg)
 {
     static const struct kw_spi_config slow = { 10000000u, KW_SPI_MODE_0, 8u, 2u, 0u }, fast = { 25000000u, KW_SPI_MODE_0, 8u, 1u, 0u };
@@ -459,7 +491,8 @@ static void test_suspend_transfer(void)
         spawn("talker", talker, &w, 8, LAST);
         sleep_until(&w.running, 2);
         CHECK(kw_pm_suspend() == KW_OK);
-        wait_done(1);                                       /* all of them were right but the one that was refused */
+        wait_done(1);                                       /* all of them were right but the one that was refused
+                                                             * 거부된 하나를 제외하고 모두 올바르게 처리됐다. */
         CHECK(w.result == KW_ENODEV && w.off == (uint32_t)w.running - 1u);
         CHECK(kw_pm_resume() == 0);
         CLEAN();
@@ -467,7 +500,9 @@ static void test_suspend_transfer(void)
 }
 
 #if KW_DT_CLASS_DMA > 0
-/* A request line of one controller stops: one transfer fails there and none on the others, and everything goes on. */
+/* A request line of one controller stops: one transfer fails there and none on the others, and everything goes on.
+ * 한 컨트롤러의 요청 라인이 멈춘다. 그 컨트롤러에서만 전송 하나가 실패하고 나머지에서는 실패가 없으며 이후에도 모두 계속
+ * 동작한다. */
 static void fault_of(uint32_t bus, uint32_t *served, uint32_t *stop_after)
 {
     static const uint8_t from[4] = { WINBOND, PUYA, GIGA, MACRONIX };
@@ -494,7 +529,8 @@ static void fault_of(uint32_t bus, uint32_t *served, uint32_t *stop_after)
 }
 static void test_fault_of_one(void)
 {
-    CHECK(spi_world_count[SPI_DMA_RX_REG] > 12u * 65536u);              /* it was the DMA controller that has read */
+    CHECK(spi_world_count[SPI_DMA_RX_REG] > 12u * 65536u);              /* it was the DMA controller that has read
+         * 실제로 읽은 쪽은 DMA 컨트롤러다. */
     fault_of(0u, &spi_hw[0].served[0], &spi_hw[0].stop_after[0]);
     CHECK(spi_world_dma(3)->min == 128u);
     fault_of(3u, &spi_hw3.served[0], &spi_hw3.stop_after[0]);

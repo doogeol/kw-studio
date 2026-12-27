@@ -15,7 +15,20 @@
  *   test_stale_cancel, _run       a job that is with nobody any more leads no walk out of the bundle
  *   test_stale_single             a bundle of one job is refused like any other after another call has used the job
  *   test_add_after_post           an add behind a job that another call has posted leaves the line whole
- *   test_bundle_again             what must still work: a commit after a refused one, and jobs of a bundle that was left */
+ *   test_bundle_again             what must still work: a commit after a refused one, and jobs of a bundle that was left
+ * 트리거(kw/kw_trig.h)의 메모리를 언제 해제할 수 있는지, 작업의 링크가 누구 소유인지, 꺼진 그룹이 무엇을 유지하는지 시험한다.
+ * test_destroy_ready_waiter는 깨어났지만 아직 실행되지 않은 스레드가 kw_trig_wait() 안에 있으므로 KW_EBUSY다.
+ * test_destroy_blocked_waiter는 프레임이 오지 않는 대기자가 시간 초과로 빠져나갈 때까지 같은 결과인지 확인한다.
+ * test_destroy_job_waiter는 호출자가 트리거를 지정하지 않는 kw_trig_job_wait()에서 같은 검사를 한다. test_destroy_twice는 동시
+ * 호출 두 개 중 하나가 해당 트리거만 등록부에서 제거하는지 본다. test_destroy_cancel_before는 kw_trig_cancel()이 소유자를 아직
+ * 조회하지 않아 소유자가 없음을 확인하고 메모리를 그대로 두는 경우다. test_destroy_cancel_held는 이미 소유자를 확인해
+ * 붙잡았으므로 작업이 끝날 때까지 트리거가 유지되는지 검사한다. test_group_overrun은 유실된 프레임 일부에서 그룹이 꺼진 경우의
+ * `count`와 `missed`를 본다. test_group_last_run은 그룹이 꺼져도 마지막 실행이 남는지 확인한다. test_group_changes_twice는
+ * 마지막 유실 프레임의 목록이 전체에 적용되는지 본다. test_links_at_free는 허용되는 즉시 다른 코어가 작업의 링크를 가져간다.
+ * test_bundle_over_end는 작업 함수가 자신을 묶음에 넣었을 때 링크가 유지되는지 본다. test_stale_cancel과 _run은 더 이상
+ * 소유자가 없는 작업을 따라 묶음 밖으로 나가지 않는지 검사한다. test_stale_single은 작업 하나인 묶음도 다른 호출이 작업을 쓰면
+ * 똑같이 거부되는지 본다. test_add_after_post는 다른 호출이 등록한 작업 뒤에 항목을 추가해도 대기열이 온전한지 본다.
+ * test_bundle_again은 거부 후 재커밋과 버려진 묶음의 작업이 계속 동작하는지 검사한다. */
 #include "kw_test.h"
 #include <kw/kw_trig.h>
 #include <kw/kw_arch.h>
@@ -24,7 +37,8 @@
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
 #define PUT(x, v) __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)
 #define AWAIT_TICKS 20000u
-/* Gives up, so that a defect fails and does not only run into the time limit. */
+/* Gives up, so that a defect fails and does not only run into the time limit.
+ * 결함이 시간 초과 대신 검사 실패로 드러나도록 도중에 포기한다. */
 #define AWAIT(cond) do { \
         uint32_t left_ = AWAIT_TICKS; \
         int met_; \
@@ -34,7 +48,8 @@
     } while (0)
 
 extern uint32_t kw_trig_walked;
-uint32_t kw_trig_walked;                /* jobs that the trigger has visited with its lock held */
+uint32_t kw_trig_walked;                /* jobs that the trigger has visited with its lock held
+                                         * 트리거가 잠금을 잡은 채 방문한 작업들 */
 
 static kw_trig_t trig;
 static kw_thread_t th;
@@ -58,7 +73,8 @@ static void begin(void)
     runs = nest = 0;
 }
 
-/* One frame from its interrupt, and those that start in it. */
+/* One frame from its interrupt, and those that start in it.
+ * 해당 인터럽트가 시작한 프레임 하나와 그 안에서 시작하는 프레임들. */
 static void frame(void)
 {
     uint32_t n = kw_trig_frame(&trig) + 1u;
@@ -75,7 +91,8 @@ static void count_run(const kw_trig_ctx_t *c, void *arg)
     runs++;
 }
 
-/* Lets `nest` frames start while it runs. */
+/* Lets `nest` frames start while it runs.
+ * 실행되는 동안 프레임 `nest`개가 시작되게 한다. */
 static void overrun(const kw_trig_ctx_t *c, void *arg)
 {
     (void)arg;
@@ -93,12 +110,14 @@ static void make(kw_trig_job_t *j, void (*fn)(const kw_trig_ctx_t *, void *), ui
     kw_trig_job_init(j, &e, period, count);
 }
 
-/* ---- the memory of the trigger ------------------------------------------- */
+/* ---- the memory of the trigger -------------------------------------------
+ * 트리거 메모리 */
 #define POISON 0x5A
 static uint32_t returned;
 static int result;
 
-/* The memory is somebody else's after KW_OK: nothing may write to it. */
+/* The memory is somebody else's after KW_OK: nothing may write to it.
+ * KW_OK 이후에는 다른 쪽의 메모리이므로 아무도 쓰면 안 된다. */
 static void give_away(void) { memset(&trig, POISON, sizeof(trig)); }
 static int untouched(void)
 {
@@ -119,7 +138,8 @@ static void start(void (*fn)(void *), void *arg, uint8_t prio, uint32_t cores)
     CHECK(kw_thread_create(&th, "t", fn, arg, stack, sizeof(stack), prio, cores) == KW_OK);
 }
 
-/* A thread is in a call that waits on the trigger, and is not going to run: destroy refuses until it has left. */
+/* A thread is in a call that waits on the trigger, and is not going to run: destroy refuses until it has left.
+ * 스레드가 트리거를 기다리는 호출 안에 있고 실행될 예정이 없다. 해당 호출에서 빠져나올 때까지 destroy가 거부한다. */
 static void refused_until_left(int waiter_gets)
 {
     int r = kw_trig_destroy(&trig);
@@ -144,7 +164,8 @@ static void wait_main(void *arg)
 static void test_destroy_ready_waiter(void)
 {
     begin();
-    start(wait_main, (void *)(uintptr_t)AWAIT_TICKS, 20, KW_AFFINITY_ANY);      /* less urgent than this thread */
+    start(wait_main, (void *)(uintptr_t)AWAIT_TICKS, 20, KW_AFFINITY_ANY);      /* less urgent than this thread
+         * 이 스레드보다 우선순위가 낮다 */
     AWAIT(GET(trig.evt.nwait) == 1u);
     kw_arch_irq_pend(KW_DT_SOURCE_IRQ);
     while (kw_trig_done(&trig) != 1u)
@@ -177,7 +198,9 @@ static void hold(const kw_trig_ctx_t *c, void *arg)
 }
 
 /* The function of `held` runs on the core of the interrupts until held_go; this thread has another core. No thread can sleep
- * then, if that core has the tick. */
+ * then, if that core has the tick.
+ * `held`의 함수는 held_go까지 인터럽트 코어에서 실행되고 이 스레드는 다른 코어를 쓴다. 인터럽트 코어가 틱을 담당하면 그동안
+ * 어떤 스레드도 잠들 수 없다. */
 static void hold_begin(void)
 {
     CHECK(kw_thread_set_affinity(kw_thread_self(), CORE_OF(1)) == KW_OK);
@@ -193,7 +216,8 @@ static void hold_begin(void)
 static void hold_end(void)
 {
     PUT(held_go, 1u);
-    while (kw_trig_done(&trig) != 1u)               /* keeps the core, so that no other thread gets it */
+    while (kw_trig_done(&trig) != 1u)               /* keeps the core, so that no other thread gets it
+                                                     * 다른 스레드가 얻지 못하도록 코어를 계속 점유한다 */
         kw_arch_cpu_relax();
 }
 
@@ -260,7 +284,8 @@ static void test_destroy_twice(void)
     CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
 }
 
-/* kw_trig_cancel() stops at the place seam_at. */
+/* kw_trig_cancel() stops at the place seam_at.
+ * kw_trig_cancel()이 seam_at 위치에서 멈춘다. */
 #define SPINS 20000u
 void kw_trig_seam_owner(int place);
 static uint32_t seam_at = 2, seam_in, seam_go, seam_met, seam_left;
@@ -277,7 +302,8 @@ void kw_trig_seam_owner(int place)
             kw_arch_cpu_relax();
         return;
     }
-    /* A lock is held here, which may stop those who are waited for: both waits end by themselves. */
+    /* A lock is held here, which may stop those who are waited for: both waits end by themselves.
+     * 여기서 잡은 잠금이 기다리는 상대의 진행을 막을 수 있으므로 두 대기 모두 스스로 끝난다. */
     for (left = SPINS; GET(seam_go) == 0u && left != 0u; left--)
         kw_arch_cpu_relax();
     PUT(seam_met, GET(seam_go));
@@ -310,7 +336,8 @@ static void cancel_end(void)
 {
     AWAIT(GET(returned) == 1u);
     CHECK(result == KW_TRIG_IDLE && untouched());
-    memset(&trig, 0, sizeof(trig));                 /* one that waits for the lock in there gets it */
+    memset(&trig, 0, sizeof(trig));                 /* one that waits for the lock in there gets it
+                                                     * 그 안에서 잠금을 기다리던 쪽이 잠금을 얻는다 */
     CHECK(kw_thread_join(&th, AWAIT_TICKS) == KW_OK);
     CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
 }
@@ -337,7 +364,9 @@ static void test_destroy_cancel_held(void)
         r = kw_trig_destroy(&trig);
         left = GET(seam_left);
         PUT(seam_go, 2u);
-        CHECK(r == KW_OK && left == 1u);            /* else the memory was free while kw_trig_cancel() was about to use it */
+        CHECK(r == KW_OK && left == 1u);            /* else the memory was free while kw_trig_cancel() was about to use it
+                                                     * 그렇지 않다면 kw_trig_cancel()이 사용하려 할 때 메모리가 이미 해제된
+                                                     * 것이다 */
         while (GET(seam_left) == 0u)
             kw_arch_cpu_relax();
         met += GET(seam_met);
@@ -345,16 +374,19 @@ static void test_destroy_cancel_held(void)
         give_away();
         cancel_end();
     }
-    CHECK(met != 0u);                               /* the two have met */
+    CHECK(met != 0u);                               /* the two have met / 둘이 만났다 */
 }
 #endif
 
-/* ---- groups and lost frames ---------------------------------------------- */
+/* ---- groups and lost frames ----------------------------------------------
+ * 그룹과 유실된 프레임 */
 static const kw_trig_set_t off = { NULL, 0, 0, 0 }, on = { NULL, 0, 0, 1u << 1 };
 static kw_trig_job_t long_job, group_job;
 
 /* Frame 1 has the list `first` and lasts until `lost` more have started, the first of them with the list `second`. In it the
- * job runs, of group 1 and with period 1; with `itself` its function is what takes so long. */
+ * job runs, of group 1 and with period 1; with `itself` its function is what takes so long.
+ * 프레임 1은 `first` 목록을 쓰고 `lost`개의 프레임이 더 시작할 때까지 이어진다. 추가 프레임의 첫 번째는 `second` 목록을 쓴다.
+ * 프레임 1에서 그룹 1, 주기 1인 작업이 실행된다. `itself`를 쓰면 작업 함수 자체가 그렇게 오래 걸린다. */
 static void group_frames(const kw_trig_set_t *first, const kw_trig_set_t *second, uint32_t lost, uint16_t count, int itself)
 {
     kw_trig_txn_t x;
@@ -396,9 +428,11 @@ static void test_group_overrun(void)
         uint8_t lost, itself, count, missed;
     } c[] = {
         { &off, &off, 0, 0, 5, 0 }, { &off, &off, 1, 0, 5, 0 }, { &off, &off, 3, 0, 5, 0 },
-        { &on, &off, 1, 1, 4, 0 },                  /* it runs in frame 1, and is off in the frame that is lost */
+        { &on, &off, 1, 1, 4, 0 },                  /* it runs in frame 1, and is off in the frame that is lost
+                                                     * 프레임 1에서는 실행되고 유실된 프레임에서는 꺼진다 */
         { &off, &on, 1, 0, 4, 1 }, { &off, &on, 3, 0, 2, 3 },
-        { &on, &on, 1, 0, 3, 2 }, { &on, &on, 3, 0, 1, 4 },     /* on throughout: dropped in frame 1, too */
+        { &on, &on, 1, 0, 3, 2 }, { &on, &on, 3, 0, 1, 4 },     /* on throughout: dropped in frame 1, too
+                                                                 * 계속 켜진 상태라 프레임 1에서도 버려진다 */
     };
     uint32_t i;
 
@@ -435,7 +469,7 @@ static void test_group_changes_twice(void)
 {
     kw_trig_job_t swapper;
 
-    group_frames(&off, &on, 2, 5, 0);               /* frame 2: on, frame 3: off */
+    group_frames(&off, &on, 2, 5, 0);               /* frame 2: on, frame 3: off / 프레임 2에서는 켜고 프레임 3에서는 끈다 */
     make(&swapper, swap_to, KW_TRIG_ISR, 0, 0, 0);
     CHECK(kw_trig_post(&trig, &swapper, 2, NULL) == KW_OK);
     frame();
@@ -443,12 +477,14 @@ static void test_group_changes_twice(void)
     group_end();
 }
 
-/* ---- the links of a job -------------------------------------------------- */
+/* ---- the links of a job --------------------------------------------------
+ * 작업의 링크 */
 static kw_trig_txn_t taken;
 static kw_trig_job_t link_job[3], *seam_want;
 static int seam_r[2];
 
-/* The kernel calls this with the lock of the trigger held, right behind the store that gives the links back. */
+/* The kernel calls this with the lock of the trigger held, right behind the store that gives the links back.
+ * 커널이 트리거 잠금을 잡은 상태에서 링크를 돌려주는 저장 연산 직후에 호출한다. */
 void kw_trig_seam_free(kw_trig_job_t *j);
 void kw_trig_seam_free(kw_trig_job_t *j)
 {
@@ -461,7 +497,7 @@ void kw_trig_seam_free(kw_trig_job_t *j)
 
 static void links_at_free(uint8_t mode, uint32_t flags, int by_cancel)
 {
-    uint32_t i, n = by_cancel ? 1u : 2u;            /* runs before the bundle */
+    uint32_t i, n = by_cancel ? 1u : 2u;            /* runs before the bundle / 묶음보다 먼저 실행된다 */
     kw_trig_job_t *want = &link_job[by_cancel ? 0 : 1];
 
     begin();
@@ -515,7 +551,8 @@ static void test_bundle_over_end(void)
     CHECK(kw_trig_destroy(&trig) == KW_OK);
 }
 
-/* ---- bundles whose jobs another call has used ---------------------------- */
+/* ---- bundles whose jobs another call has used ----------------------------
+ * 다른 호출이 작업을 사용한 묶음 */
 static kw_trig_job_t j1, j2, k;
 
 static void begin_bundle(kw_trig_txn_t *x)
@@ -528,7 +565,8 @@ static void begin_bundle(kw_trig_txn_t *x)
     CHECK(kw_trig_txn_add(x, &j1) == KW_OK);
 }
 
-/* k stood behind j1 in the line. It is no job of the bundle, and its memory may be gone. */
+/* k stood behind j1 in the line. It is no job of the bundle, and its memory may be gone.
+ * 대기열에서 k는 j1 뒤에 있었다. 묶음 소속 작업이 아니므로 메모리가 이미 사라졌을 수 있다. */
 static void stale(int by_run)
 {
     kw_trig_txn_t x;
@@ -544,7 +582,7 @@ static void stale(int by_run)
     CHECK(j1.trig == NULL && k.trig == NULL && j1.next == NULL);
     walked = kw_trig_walked;
     CHECK(kw_trig_txn_commit(&x, kw_trig_frame(&trig) + 1u, NULL) == KW_EBUSY);
-    CHECK(kw_trig_walked - walked == 1u && trig.n_jobs == 0u);      /* j1 only */
+    CHECK(kw_trig_walked - walked == 1u && trig.n_jobs == 0u);      /* j1 only / j1만 해당한다 */
     CHECK(kw_trig_destroy(&trig) == KW_OK);
 }
 static void test_stale_cancel(void) { stale(0); }
@@ -566,7 +604,7 @@ static void test_stale_single(void)
     CHECK(kw_trig_destroy(&trig) == KW_OK);
 
     begin_bundle(&x);
-    make(&j1, count_run, KW_TRIG_ISR, 0, 0, 0);                     /* prepared again */
+    make(&j1, count_run, KW_TRIG_ISR, 0, 0, 0);                     /* prepared again / 다시 준비했다 */
     CHECK(kw_trig_txn_commit(&x, 1, NULL) == KW_EBUSY && trig.n_jobs == 0u);
     CHECK(kw_trig_destroy(&trig) == KW_OK);
 }
@@ -579,7 +617,8 @@ static void test_add_after_post(void)
     CHECK(kw_trig_attach(&trig, &j1, NULL) == KW_OK && kw_trig_attach(&trig, &k, NULL) == KW_OK);
     CHECK(kw_trig_txn_add(&x, &j2) == KW_EBUSY && kw_trig_txn_commit(&x, 1, NULL) == KW_EBUSY);
     CHECK(trig.head == &j1 && j1.prev == NULL && j1.next == &k && k.prev == &j1 && k.next == NULL && trig.tail == &k);
-    j1.next = &k;                                   /* a defect ends here, and not in the next frame */
+    j1.next = &k;                                   /* a defect ends here, and not in the next frame
+                                                     * 결함이 있으면 다음 프레임까지 가지 않고 여기서 끝난다 */
     frame();
     CHECK(runs == 2u && trig.n_jobs == 0u);
     CHECK(kw_trig_destroy(&trig) == KW_OK);
@@ -591,7 +630,7 @@ static void test_bundle_again(void)
 
     begin_bundle(&x);
     frame();
-    CHECK(kw_trig_txn_commit(&x, 1, NULL) == KW_ELATE);             /* that frame has started */
+    CHECK(kw_trig_txn_commit(&x, 1, NULL) == KW_ELATE);             /* that frame has started / 그 프레임은 이미 시작됐다 */
     CHECK(kw_trig_txn_commit(&x, 2, NULL) == KW_OK);
     frame();
     CHECK(runs == 1u);
@@ -599,7 +638,8 @@ static void test_bundle_again(void)
     CHECK(kw_trig_txn_commit(&x, 2, NULL) == KW_ELATE && kw_trig_txn_commit(&x, 3, NULL) == KW_OK);
     frame();
     CHECK(runs == 3u);
-    /* This bundle is just left; its jobs go another way. */
+    /* This bundle is just left; its jobs go another way.
+     * 이 묶음은 그냥 버리고 작업들은 다른 경로로 처리한다. */
     CHECK(kw_trig_txn_add(&x, &j1) == KW_OK && kw_trig_txn_add(&x, &j2) == KW_OK);
     CHECK(kw_trig_attach(&trig, &j1, NULL) == KW_OK);
     frame();

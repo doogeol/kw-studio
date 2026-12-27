@@ -1,4 +1,5 @@
-/* An SPI bus that is a program (ramspi.h), with a flash chip and a device without a driver. */
+/* An SPI bus that is a program (ramspi.h), with a flash chip and a device without a driver.
+ * 프로그램으로 구현한 SPI 버스(ramspi.h)에 플래시 칩과 드라이버 없는 장치를 둔다. */
 / {
 	spi0: spi {
 		compatible = "test,ram-spi";

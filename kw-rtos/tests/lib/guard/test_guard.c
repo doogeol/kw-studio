@@ -1,4 +1,5 @@
-/* The record of a storage guard (kw/guard.h): what a trip leaves behind, the hook, the latch, trips on several cores. */
+/* The record of a storage guard (kw/guard.h): what a trip leaves behind, the hook, the latch, trips on several cores.
+ * 저장장치 보호 기록(kw/guard.h)에서 작동 후 남는 내용, 훅, 래치, 여러 코어의 동시 작동을 확인한다. */
 #include <kw/guard.h>
 #include "kw_test.h"
 #include <kw/kw_atomic.h>
@@ -30,7 +31,8 @@ static void test_trip(void)
     CHECK(t.trips == 1 && t.site == KW_GUARD_SITE_SPINOR && t.start == 0x00FFF000u && t.count == 4096);
     CHECK(t.latched == KW_CFG_STORAGE_GUARD_LATCH && kw_guard_latched() == KW_CFG_STORAGE_GUARD_LATCH);
     CHECK(kw_atomic_get(&hooks) == 1 && memcmp(&told, &t, sizeof t) == 0);
-    CHECK(kw_guard_trip(KW_GUARD_SITE_SEAL, 7, 8) == KW_EGUARD);            /* counted; the first one stays */
+    CHECK(kw_guard_trip(KW_GUARD_SITE_SEAL, 7, 8) == KW_EGUARD);            /* counted; the first one stays
+         * 횟수를 세고 첫 기록은 남긴다. */
     kw_guard_get(&t);
     CHECK(t.trips == 2 && t.site == KW_GUARD_SITE_SPINOR && t.start == 0x00FFF000u && kw_atomic_get(&hooks) == 2);
 #else
@@ -53,7 +55,8 @@ static void test_saturates(void)
     CHECK(!kw_guard_latched());
 }
 
-/* Several cores trip at once: one of them is the first, and its three numbers belong together. */
+/* Several cores trip at once: one of them is the first, and its three numbers belong together.
+ * 여러 코어가 한꺼번에 보호 기능을 작동시킨다. 그중 하나가 최초이며 기록된 세 숫자가 모두 그 코어의 것이어야 한다. */
 #define TRIPPERS 4u
 #define TIMES    500u
 static kw_thread_t threads[TRIPPERS];
@@ -84,7 +87,8 @@ static void test_cores(void)
 }
 #endif
 
-/* A check with a layer is its condition; the host counts the refusals. */
+/* A check with a layer is its condition; the host counts the refusals.
+ * 계층이 있는 검사의 결과는 해당 조건의 값이다. 호스트는 거부 횟수를 센다. */
 static void test_check(void)
 {
     memset(kw_guard_seen, 0, sizeof kw_guard_seen);
@@ -92,7 +96,8 @@ static void test_check(void)
     CHECK(kw_guard_seen[KW_GUARD_FS_L3] == 2 && kw_guard_seen[KW_GUARD_SEAL] == 0);
 }
 
-/* The buffer of a read, against the code and against the end of the address space. */
+/* The buffer of a read, against the code and against the end of the address space.
+ * 읽기 버퍼를 코드 영역과 주소 공간 끝에 대조한다. */
 static void test_dest(void)
 {
     uint8_t *const code = (uint8_t *)0x20001000u, *const last = (uint8_t *)UINTPTR_MAX;

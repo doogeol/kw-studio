@@ -1,4 +1,5 @@
-/* Peripherals inside every ARMv6-M core (Cortex-M0, M0+). */
+/* Peripherals inside every ARMv6-M core (Cortex-M0, M0+).
+ * 모든 ARMv6-M 코어(Cortex-M0, M0+)에 내장된 주변 장치 */
 / {
 	soc {
 		interrupt-parent = <&nvic>;
@@ -7,8 +8,9 @@
 			compatible = "arm,v6m-nvic";
 			reg = <0xe000e100 0xc00>;
 			interrupt-controller;
-			#interrupt-cells = <2>;			/* line, priority (0 = most urgent) */
-			arm,num-irq-priority-bits = <2>;	/* fixed by the architecture */
+			#interrupt-cells = <2>;			/* line, priority (0 = most urgent)
+                                                                 * 라인, 우선순위(0이 가장 긴급) */
+			arm,num-irq-priority-bits = <2>;	/* fixed by the architecture / 아키텍처에서 고정한 값 */
 		};
 	};
 };

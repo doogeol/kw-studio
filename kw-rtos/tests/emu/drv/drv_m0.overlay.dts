@@ -1,10 +1,11 @@
 /*
  * Devices of the Cortex-M0 program of the driver core: an overlay of boards/emu_m0/board.dts. tests/emu/test_drv_m0.py
  * attaches the C models at these addresses.
- */
+ * 드라이버 코어의 Cortex-M0 프로그램용 장치들이다. boards/emu_m0/board.dts의 오버레이로, tests/emu/test_drv_m0.py가 이
+ * 주소들에 C 모델을 붙인다. */
 / {
 	chosen {
-		stdout-path = &rt0;		/* makes rt0 an early device */
+		stdout-path = &rt0;		/* makes rt0 an early device / rt0을 조기 초기화 장치로 만든다. */
 	};
 
 	soc {
@@ -14,7 +15,8 @@
 			interrupts = <4 1>;
 		};
 
-		/* Hardware without a driver that owns a line: the program serves it in kw_soc_irq(). */
+		/* Hardware without a driver that owns a line: the program serves it in kw_soc_irq().
+		 * 드라이버 없이 라인을 소유하는 하드웨어다. 프로그램이 kw_soc_irq()에서 처리한다. */
 		bm0: busmaster@40020000 {
 			compatible = "kw,sim-busmaster";
 			reg = <0x40020000 0x20>;

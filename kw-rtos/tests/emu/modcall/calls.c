@@ -1,5 +1,7 @@
 /* Calls of a module into its firmware, one kind per function. The firmware contains this file, too: there every call is
- * a BL, so the difference in cycles is the price of the import. */
+ * a BL, so the difference in cycles is the price of the import.
+ * 모듈이 펌웨어를 호출한다. 함수마다 호출 방식을 하나씩 쓴다. 펌웨어에도 이 파일이 들어가며 그곳에서는 모두 BL로 호출하므로
+ * 사이클 수 차이가 가져오기 비용이다. */
 #include "fw.h"
 
 int call1(int a) { return fw_1(a) + 1; }
@@ -20,7 +22,8 @@ int (*address_of(void))(int a) { return fw_1; }
 
 int weak_calls(int a) { return (fw_some ? fw_some(a) : 1000) + (fw_none ? fw_none(a) : 70000); }
 
-/* Helpers of the compiler on ARMv6-M, imports as well. */
+/* Helpers of the compiler on ARMv6-M, imports as well.
+ * ARMv6-M의 컴파일러 도우미도 가져오는 항목이다. */
 unsigned divide(unsigned a, unsigned b) { return a / b; }
 
 int pick(unsigned v)

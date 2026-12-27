@@ -1,4 +1,5 @@
-/* A derived chip with the DW MSHC at another place: address, interrupt line and clocks. */
+/* A derived chip with the DW MSHC at another place: address, interrupt line and clocks.
+ * DW MSHC의 주소, 인터럽트 선과 클록이 다른 파생 칩 */
 /delete-node/ &emmc;
 
 &bus {

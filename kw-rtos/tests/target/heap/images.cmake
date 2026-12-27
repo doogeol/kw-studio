@@ -1,6 +1,9 @@
 # The heap as firmware: the tests of the host with each engine; both engines side by side, two million operations (a TLSF
 # block has 8k + 4 bytes on a 32-bit CPU only); kw_malloc() on all the RAM that an image leaves. Included by
 # ../qemu/CMakeLists.txt, whose functions it uses.
+# 힙을 펌웨어로 시험한다. 구현별 호스트 테스트, 두 구현을 나란히 놓고 200만 번의 연산 비교(TLSF 블록이 8k + 4바이트인 것은 32비트
+# CPU에서만 해당), 이미지가 남긴 전체 RAM에서 kw_malloc()을 검사한다. ../qemu/CMakeLists.txt에서 이 파일을 포함하고 여기서는 그
+# 파일의 함수를 쓴다.
 set(engines list tlsf)
 foreach(tlsf 0 1)
   list(GET engines ${tlsf} engine)
@@ -10,12 +13,14 @@ foreach(tlsf 0 1)
   foreach(module heap_drv heap_app)
     kw_add_module(${module}_${engine} FIRMWARE kern_malloc_${engine} SOURCES ../heap/${module}.c)
     add_dependencies(kern_malloc_${engine} ${module}_${engine})     # the program reads the file while it runs
+        # 실행 중에 프로그램이 파일을 읽는다
     get_target_property(file_${module} ${module}_${engine} KW_MODULE_FILE)
   endforeach()
   qemu_defines(kern_malloc_${engine} "DRIVER_FILE=\"${file_heap_drv}\"" "PROGRAM_FILE=\"${file_heap_app}\"")
   qemu_test(kern_malloc_${engine} kern_malloc_${engine} shift=5,6 expect=failed_at:0,loaded:4,heap_bytes:+)
 endforeach()
 if(KW_QEMU_HEAP_ONLY)                                # little RAM, as a chip has it: no room for the memory of the suites
+                                                     # 칩처럼 RAM이 적어 테스트 모음용 메모리를 둘 공간이 없다
   return()
 endif()
 

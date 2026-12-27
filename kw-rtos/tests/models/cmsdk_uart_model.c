@@ -1,5 +1,7 @@
 /* Behavioural model of the CMSDK APB UART. It depends only on kw_sim_model.h and the register file; the register numbers are
- * written down here a second time, from Arm DDI 0479D, table 4-7, so that a slip in the driver's header shows. */
+ * written down here a second time, from Arm DDI 0479D, table 4-7, so that a slip in the driver's header shows.
+ * CMSDK APB UART 동작 모델이다. kw_sim_model.h와 레지스터 파일에만 의존한다. 드라이버 헤더의 실수를 잡을 수 있도록 레지스터
+ * 번호는 Arm DDI 0479D의 표 4-7에서 가져와 여기에도 직접 적는다. */
 #include <string.h>
 #include "cmsdk_uart_model.h"
 
@@ -23,7 +25,7 @@
 #define BAUDDIV 0x10u
 
 static const struct kw_regdef defs[5] = {
-    { .off = DATA,    .width = 4, .wo = 0xFFu },        /* on_read, on_write */
+    { .off = DATA,    .width = 4, .wo = 0xFFu },        /* on_read, on_write / on_read와 on_write 콜백 */
     { .off = STATE,   .width = 4, .wo = TXOVR | RXOVR },
     { .off = CTRL,    .width = 4, .rw = 0x7Fu },
     { .off = INT,     .width = 4, .wo = 0xFu },
@@ -51,7 +53,8 @@ static void raise(struct cmsdk_uart_model *m, uint32_t enable, uint32_t request)
     }
 }
 
-/* From the buffer into the shift register, and on to the wire, up to the present time. */
+/* From the buffer into the shift register, and on to the wire, up to the present time.
+ * 현재 시각까지 버퍼에서 시프트 레지스터를 거쳐 신호선으로 내보낸다. */
 static void advance(struct cmsdk_uart_model *m)
 {
     uint64_t now = m->env->now_us(m->env->host) * 1000u, start = now;
@@ -72,7 +75,7 @@ static void advance(struct cmsdk_uart_model *m)
         m->shifting = 1;
         m->shift_end = start + frame;
         m->state &= ~TXFULL;
-        raise(m, TXIE, TXINT);          /* the event: full to free */
+        raise(m, TXIE, TXINT);          /* the event: full to free / 가득 찬 버퍼가 비는 이벤트 */
     }
 }
 
@@ -164,7 +167,7 @@ uint32_t cmsdk_uart_model_feed(void *model, uint8_t byte)
         return 0;
     if (!was_free)
         m->state |= RXOVR;
-    m->rx_buf = byte;                   /* the newer byte stays */
+    m->rx_buf = byte;                   /* the newer byte stays / 새로 들어온 바이트가 남는다. */
     m->state |= RXFULL;
     raise(m, RXIE, RXINT);
     update_irq(m);

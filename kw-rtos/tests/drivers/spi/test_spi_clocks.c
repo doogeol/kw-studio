@@ -1,6 +1,8 @@
 /* Host test of the clocks of the SPI controllers and of the DMA controller behind them, on the kernel stand-in: every enable is
  * taken back once, on each way out of a probe and of a resume, too. The SPI controller goes to sleep before the DMA controller
- * and wakes up behind it. spi0 and spi1 are an xspi, spi3 is an xqspi. */
+ * and wakes up behind it. spi0 and spi1 are an xspi, spi3 is an xqspi.
+ * 커널 대역에서 SPI 컨트롤러와 그 뒤의 DMA 컨트롤러 클록을 호스트로 테스트한다. probe와 재개가 어떤 경로로 끝나든 켠 클록은
+ * 매번 한 번씩 끈다. SPI 컨트롤러는 DMA 컨트롤러보다 먼저 잠들고 나중에 깨어난다. spi0과 spi1은 xspi이고 spi3은 xqspi다. */
 #include <stdio.h>
 #include <string.h>
 #include "devicetree_generated.h"
@@ -19,7 +21,8 @@ static const struct { const struct kw_device *dev; uintptr_t base; } spi[3] = {
 };
 static uint8_t in[1024] __attribute__((aligned(32)));
 
-/* Every access of a register: the clock of its device is on, and that of the DMA controller. */
+/* Every access of a register: the clock of its device is on, and that of the DMA controller.
+ * 레지스터에 접근할 때마다 해당 장치와 DMA 컨트롤러의 클록이 모두 켜져 있다. */
 static uint32_t dark, accesses;
 static void watch(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
 {
@@ -41,7 +44,7 @@ static uint32_t clock(struct spi_slave *s, uint32_t out, uint32_t driven) { (voi
 static void sel(struct spi_slave *s, int on, uint32_t mode, uint32_t hz) { (void)s; (void)on; (void)mode; (void)hz; }
 static struct spi_slave ones = { sel, clock };
 
-static int read_from(uint32_t i)                    /* 512 bytes, by DMA */
+static int read_from(uint32_t i)                    /* 512 bytes, by DMA / DMA로 512바이트 전송 */
 {
     static const struct kw_spi_config cfg = { 25000000u, KW_SPI_MODE_0, 8u, 0u, 0u };
     const struct kw_spi_mem_op op = { .opcode = 0x03u, .addr_len = 3u, .data = in, .len = 512u };
@@ -91,7 +94,8 @@ static void test_sleep(void)
     CLEAN();
 }
 
-/* Suspend and remove wait for the transfer that runs, by taking the lock of the bus. */
+/* Suspend and remove wait for the transfer that runs, by taking the lock of the bus.
+ * 일시 중단과 제거는 버스 잠금을 획득하면서 진행 중인 전송이 끝날 때까지 기다린다. */
 static void test_waits(void)
 {
     uint32_t i, k;
@@ -102,7 +106,9 @@ static void test_waits(void)
             struct kw_spi_bus *bus = dev->data;
 
             world();
-            bus->lock.owner = (kw_thread_t *)&ones;         /* somebody; the stand-in lets him go when a caller has to wait */
+            bus->lock.owner = (kw_thread_t *)&ones;         /* somebody; the stand-in lets him go when a caller has to wait
+                                                             * 다른 사용자가 있다. 호출자가 기다려야 할 때 대역이 그 사용자를
+                                                             * 보내 준다. */
             if (k == 0u)
                 CHECK(dev->drv->suspend(dev) == KW_OK);
             else
@@ -113,7 +119,8 @@ static void test_waits(void)
     }
 }
 
-/* A resume that does not work leaves the clock off; the suspend and the remove behind it take nothing back a second time. */
+/* A resume that does not work leaves the clock off; the suspend and the remove behind it take nothing back a second time.
+ * 재개가 실패하면 클록은 꺼진 채로 남는다. 뒤이은 일시 중단과 제거에서 두 번 끄지 않는다. */
 static void test_failed_resume(void)
 {
     uint32_t i;
@@ -126,7 +133,8 @@ static void test_failed_resume(void)
         simclk_fail = KW_ETIMEOUT;
         CHECK(dev->drv->resume(dev) == KW_ETIMEOUT && simclk_on[1u + i] == 0);
         simclk_fail = KW_OK;
-        if (i == 0u) {                                                      /* nobody answers there: CAPS reads as ones */
+        if (i == 0u) {                                                      /* nobody answers there: CAPS reads as ones
+             * 응답이 없어 CAPS의 모든 비트가 1로 읽힌다. */
             spi_world_kill0(NULL);
             CHECK(dev->drv->resume(dev) == KW_EIO && simclk_on[1u + i] == 0);
         }
@@ -136,7 +144,8 @@ static void test_failed_resume(void)
     }
 }
 
-/* The probe is refused its channel; a remove, and a new probe. */
+/* The probe is refused its channel; a remove, and a new probe.
+ * probe에서 채널을 받지 못한다. 제거한 뒤 다시 probe한다. */
 static void test_probe(void)
 {
     static const uint8_t chan[3] = { 0u, 2u, 4u };

@@ -1,4 +1,5 @@
-/* An application that waits for the test before it ends. */
+/* An application that waits for the test before it ends.
+ * 끝내기 전에 테스트를 기다리는 앱이다. */
 #include <kw/app.h>
 
 extern kw_sem_t second_go;

@@ -1,9 +1,10 @@
 /*
  * An I2C controller for a board of the simulator: tests/emu/kernel/run_i2c.py attaches the C model of the placeholder IP at
  * i2c0, and plain memory as the registers of the clock controller.
- */
+ * 시뮬레이터 보드의 I2C 컨트롤러다. tests/emu/kernel/run_i2c.py가 i2c0에 임시 IP의 C 모델을 연결하고 클록 컨트롤러의
+ * 레지스터로 일반 메모리를 쓴다. */
 / {
-	kw,placeholder;				/* the controller is a model IP */
+	kw,placeholder;				/* the controller is a model IP / 컨트롤러는 모델 IP다. */
 	aliases { i2c0 = &i2c0; };
 
 	osc: clock-6000000 {

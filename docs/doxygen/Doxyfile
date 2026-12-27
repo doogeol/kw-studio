@@ -1,0 +1,17 @@
+# Run from the repository root with the English or Korean configuration.
+# 저장소 최상위 디렉터리에서 영어나 한국어 설정을 골라 실행한다.
+PROJECT_NAME           = "KW"
+INPUT_ENCODING         = UTF-8
+DOXYFILE_ENCODING      = UTF-8
+INPUT                  = kw-rtos/include kw-rtos/arch/arm/include kw-rtos/arch/riscv/include \
+                         kw-rtos/arch/sim/include kw-rtos/lib/libc/include \
+                         kw-rom/include kw-rom/arch/arm/include kw-rom/arch/riscv/include \
+                         kw-bl1/include kw-bl1/arch/arm/include kw-bl1/arch/riscv/include
+FILE_PATTERNS          = *.h
+RECURSIVE              = YES
+EXTRACT_ALL            = YES
+OPTIMIZE_OUTPUT_FOR_C  = YES
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+QUIET                  = YES

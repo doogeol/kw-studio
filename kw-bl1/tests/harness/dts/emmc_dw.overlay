@@ -1,12 +1,13 @@
-/* Behind all.overlay: the DW MSHC of the host tests, with other numbers than on the chips of this project. */
+/* Behind all.overlay: the DW MSHC of the host tests, with other numbers than on the chips of this project.
+ * all.overlay 뒤에 적용하는 호스트 테스트용 DW MSHC다. 이 프로젝트의 칩과 다른 수치를 쓴다. */
 /delete-node/ &emmc0;
 &soc {
     emmc0: mmc@48010000 {
         compatible = "snps,dw-mshc";
         reg = <0x48010000 0x1000>;
         kw,fifo-offset = <0x100>;
-        kw,div-id = <60>;                       /* 48 MHz / (2 * 60) = 400 kHz */
-        kw,div-xfer = <2>;                      /* 48 MHz / (2 * 2) = 12 MHz */
+        kw,div-id = <60>;                       /* 48 MHz / (2 * 60) = 400 kHz / 클록은 48 MHz / (2 * 60) = 400 kHz다. */
+        kw,div-xfer = <2>;                      /* 48 MHz / (2 * 2) = 12 MHz / 클록은 48 MHz / (2 * 2) = 12 MHz다. */
         kw,power-ms = <3>;
     };
 };

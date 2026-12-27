@@ -1,5 +1,7 @@
 /* The table of port_drv, level 4 of a port: the drivers of the board, what the start hands over, what a reset leaves. The items
- * of a class use the first device of it, or the one that port_fixture.h of the board names (port_fix.h lists the names). */
+ * of a class use the first device of it, or the one that port_fixture.h of the board names (port_fix.h lists the names).
+ * 포트 레벨 4에 해당하는 port_drv 테이블이다. 보드 드라이버, 기동 시 넘겨받은 내용, 리셋 후 남은 내용을 검사한다. 클래스별
+ * 항목은 첫 장치 또는 보드 port_fixture.h가 지정한 장치를 쓴다(이름 목록은 port_fix.h). */
 #include "../port.h"
 #include "port_fix.h"
 #include <kw/boot.h>
@@ -9,12 +11,14 @@
 #include <kw/update.h>
 #endif
 
-/* Why an item of a class does not run: no such device on the board, or nobody has said how to try it. */
+/* Why an item of a class does not run: no such device on the board, or nobody has said how to try it.
+ * 클래스 항목을 실행하지 않는 이유는 보드에 해당 장치가 없거나 시험 방법을 지정하지 않았기 때문이다. */
 #define NO_DEVICE  { PORT_SKIP(PORT_SKIP_HARDWARE); }
 #define NO_FIXTURE(class) { PORT_SKIP(PORT_FIX_ABSENT_##class ? PORT_SKIP_HARDWARE : PORT_SKIP_FIXTURE); }
 
 #if KW_CFG_DRIVER_MODEL && KW_DT_NUM_DEVICES > 0
-/* Device number `n` of a class that is ready, NULL behind the last one. */
+/* Device number `n` of a class that is ready, NULL behind the last one.
+ * 클래스에서 준비된 n번 장치다. 마지막 장치 뒤는 NULL이다. */
 static __attribute__((unused)) const struct kw_device *device_of(uint32_t class, uint32_t n)
 {
     uint32_t i;
@@ -29,7 +33,8 @@ static __attribute__((unused)) const struct kw_device *device_of(uint32_t class,
 #define HAVE(class) 0
 #endif
 
-static uint32_t work[2][256 / 4] __attribute__((aligned(32), unused));      /* a device may write here: whole cache lines */
+static uint32_t work[2][256 / 4] __attribute__((aligned(32), unused));      /* a device may write here: whole cache lines
+     * 장치가 여기에 쓸 수 있어 캐시 라인 전체를 사용한다. */
 
 static uint8_t __attribute__((unused)) pattern(uint32_t seed, uint32_t i) { return (uint8_t)(seed + i * 7u + (i >> 5)); }
 
@@ -52,7 +57,8 @@ static int __attribute__((unused)) filled(const void *buf, uint32_t len, uint32_
     return i == len;
 }
 
-/* ---- serial ------------------------------------------------------------------------------------------ */
+/* ---- serial ------------------------------------------------------------------------------------------
+ * ---- 직렬 장치 */
 #if HAVE(SERIAL)
 #include <kw/drivers/serial.h>
 #endif
@@ -70,12 +76,14 @@ NO_FIXTURE(SERIAL)
     int n;
 
     PORT_NEED(kw_dev_is_ready(dev));
-    while (kw_serial_read(dev, in, 64, 0) > 0)                  /* noise from before */
+    while (kw_serial_read(dev, in, 64, 0) > 0)                  /* noise from before / 이전부터 남은 잡음 */
         ;
     for (round = 0; round < 4u; round++) {
-        fill(out, 64, round * 85u);                             /* 0x00, 0x55, 0xAA, 0xFF and what follows them */
+        fill(out, 64, round * 85u);                             /* 0x00, 0x55, 0xAA, 0xFF and what follows them
+                                                                 * 0x00, 0x55, 0xAA, 0xFF와 그 뒤에 오는 값 */
         fill(in, 64, ~round);
-        for (got = 0; got < 64u; got += 16u) {                  /* no more than the smallest FIFO holds */
+        for (got = 0; got < 64u; got += 16u) {                  /* no more than the smallest FIFO holds
+                                                                 * 가장 작은 FIFO의 용량을 넘지 않는다. */
             uint32_t have = 0;
 
             PORT_NEED(kw_serial_write(dev, out + got, 16) == 16);
@@ -88,7 +96,8 @@ NO_FIXTURE(SERIAL)
 }
 #endif
 
-/* ---- i2c ----------------------------------------------------------------------------------------------- */
+/* ---- i2c -----------------------------------------------------------------------------------------------
+ * ---- I2C 검사 */
 #if HAVE(I2C)
 #include <kw/drivers/i2c.h>
 #endif
@@ -125,13 +134,16 @@ NO_FIXTURE(I2C)
 }
 #endif
 
-/* ---- storage --------------------------------------------------------------------------------------------- */
+/* ---- storage ---------------------------------------------------------------------------------------------
+ * ---- 저장장치 */
 #if KW_CFG_STORAGE && KW_CFG_DRIVER_MODEL && KW_DT_NUM_PARTITIONS > 0 && defined(PORT_FIX_FLASH_INDEX)
 #define HAVE_SCRATCH 1
 #include <kw/storage.h>
 
 /* Erases, writes and reads back the beginning of the scratch partition with number `index`, if it lies on a device of `class`;
- * then once more with other data, which shows that the first data did not come from an earlier run. */
+ * then once more with other data, which shows that the first data did not come from an earlier run.
+ * 번호가 index인 임시 파티션이 class에 속하는 장치에 있으면 시작 부분을 지우고 쓴 뒤 다시 읽는다. 다른 데이터로 한 번 더
+ * 실행해 처음 읽은 값이 이전 실행에서 남은 것이 아님을 확인한다. */
 static void scratch(uint32_t index, uint32_t class)
 {
     const struct kw_partition *p = kw_part_find(index);
@@ -144,7 +156,8 @@ static void scratch(uint32_t index, uint32_t class)
     for (i = 0; i < KW_DT_NUM_DEVICES && kw_devices[i] != kw_storage[p->storage]; i++)
         ;
     if (i == KW_DT_NUM_DEVICES || kw_dev_class[i] != class)
-        PORT_SKIP(PORT_SKIP_FIXTURE);                           /* the partition is on a medium of another kind */
+        PORT_SKIP(PORT_SKIP_FIXTURE);                           /* the partition is on a medium of another kind
+                                                                 * 파티션이 다른 종류의 매체에 있다. */
     PORT_NEED(kw_part_geometry(p, &g) == KW_OK);
     units = g.unit >= 512u ? 1u : 512u / g.unit;
     bytes = units * g.unit;
@@ -153,7 +166,8 @@ static void scratch(uint32_t index, uint32_t class)
         if (g.erase_units != 0u) {
             PORT_NEED(kw_part_erase(p, 0, g.erase_units) == KW_OK);
             PORT_NEED(kw_part_read(p, 0, block[1], units) == KW_OK);
-            if (class == KW_CLASS_FLASH)                        /* what an erased block of another medium reads is its own business */
+            if (class == KW_CLASS_FLASH)                        /* what an erased block of another medium reads is its own business
+                                                                 * 다른 매체에서 지운 블록의 읽기 값은 해당 매체에 따라 다르다. */
                 for (i = 0; i < 512u; i++)
                     PORT_NEED(block[1][i] == 0xFFu);
         }
@@ -247,7 +261,8 @@ NO_FIXTURE(MMC)
 }
 #endif
 
-/* ---- spmi, clock, timer, watchdog, dma ----------------------------------------------------------------------- */
+/* ---- spmi, clock, timer, watchdog, dma -----------------------------------------------------------------------
+ * ---- SPMI, 클록, 타이머, 워치독, DMA */
 #if HAVE(SPMI)
 #include <kw/drivers/spmi.h>
 #endif
@@ -273,7 +288,8 @@ NO_FIXTURE(SPMI)
 #include <kw/drivers/clock.h>
 #endif
 
-/* The number of a clock belongs to its controller, and nobody lists them: the item looks at the first 64. */
+/* The number of a clock belongs to its controller, and nobody lists them: the item looks at the first 64.
+ * 클록 번호는 컨트롤러마다 다르고 목록이 없어 처음 64개를 살펴본다. */
 static void item_clock_rates(void)
 #if !HAVE(CLOCK)
 NO_DEVICE
@@ -288,7 +304,8 @@ NO_DEVICE
             uint32_t hz = kw_clkdev_get_rate(dev, id);
 
             known += hz != 0u;
-            PORT_CHECK(hz == kw_clkdev_get_rate(dev, id));      /* nobody changes a rate here */
+            PORT_CHECK(hz == kw_clkdev_get_rate(dev, id));      /* nobody changes a rate here
+                                                                 * 여기서는 아무도 주파수를 바꾸지 않는다. */
         }
         PORT_CHECK(known != 0u);
     }
@@ -307,7 +324,8 @@ static void on_alarm(void *arg)
 }
 #endif
 
-/* Never early, by the counter itself; not late, by the clock of the kernel. */
+/* Never early, by the counter itself; not late, by the clock of the kernel.
+ * 카운터 자체로 너무 일찍 끝나지 않는지, 커널 시계로 늦지 않는지 본다. */
 static void item_timer_alarm(void)
 #if !HAVE(TIMER)
 NO_DEVICE
@@ -319,7 +337,7 @@ NO_DEVICE
     do
         dev = device_of(KW_CLASS_TIMER, n++);
 #ifdef KW_DT_SYSTEM_TIMER
-    while (dev == KW_DT_SYSTEM_TIMER);                          /* its alarm belongs to the kernel */
+    while (dev == KW_DT_SYSTEM_TIMER);                          /* its alarm belongs to the kernel / 이 알람은 커널 소유다. */
 #else
     while (0);
 #endif
@@ -340,12 +358,13 @@ NO_DEVICE
 #if HAVE(WATCHDOG)
 #include <kw/drivers/watchdog.h>
 #define WDT_MS 500u
-static kw_timer_t feeder;               /* runs if the watchdog cannot be stopped */
+static kw_timer_t feeder;               /* runs if the watchdog cannot be stopped / 워치독을 멈출 수 없을 때 실행한다. */
 static uint8_t feeding;
 
 static void feed(void *dev) { (void)kw_wdt_feed(dev); }
 
-/* The first watchdog of the board, NULL if it is not ours: during a trial start it belongs to the stage that has started it. */
+/* The first watchdog of the board, NULL if it is not ours: during a trial start it belongs to the stage that has started it.
+ * 보드의 첫 워치독이다. 우리 것이 아니면 NULL이다. 시험 부팅 중에는 워치독을 시작한 단계가 소유한다. */
 static const struct kw_device *watchdog(void) { return kw_boot_trial_pending() ? NULL : device_of(KW_CLASS_WATCHDOG, 0); }
 #endif
 
@@ -362,12 +381,14 @@ NO_DEVICE
     PORT_NEED(kw_wdt_set_timeout(dev, WDT_MS) == KW_OK);
     PORT_NEED(kw_wdt_start(dev) == KW_OK);
     limit = kw_wdt_get_timeout(dev);
-    for (i = 0; i < 15u; i++) {                                 /* three times as long as the watchdog waits */
+    for (i = 0; i < 15u; i++) {                                 /* three times as long as the watchdog waits
+                                                                 * 워치독 대기 시간의 3배 */
         (void)kw_thread_sleep(KW_MS(100));
         PORT_CHECK(kw_wdt_feed(dev) == KW_OK);
     }
     PORT_CHECK(limit == 0u || limit >= WDT_MS);
-    if (kw_wdt_stop(dev) != KW_OK) {                            /* cannot be stopped: somebody feeds it from now on */
+    if (kw_wdt_stop(dev) != KW_OK) {                            /* cannot be stopped: somebody feeds it from now on
+                                                                 * 멈출 수 없으므로 이제부터 누군가 계속 갱신한다. */
         kw_timer_init(&feeder, feed, (void *)(uintptr_t)dev);
         PORT_CHECK(kw_timer_start(&feeder, KW_MS(100), KW_MS(100)) == KW_OK);
         feeding = 1;
@@ -375,7 +396,8 @@ NO_DEVICE
 }
 #endif
 
-/* The chip comes back, and the information block names the watchdog. */
+/* The chip comes back, and the information block names the watchdog.
+ * 칩이 다시 기동하고 정보 블록에 워치독이 원인으로 표시된다. */
 static void item_wdt_reset(void)
 #if !HAVE(WATCHDOG)
 NO_DEVICE
@@ -400,7 +422,7 @@ NO_FIXTURE(WATCHDOG)
         PORT_CHECK(kw_wdt_start(dev) == KW_OK);
         (void)kw_thread_sleep(KW_MS(4u * WDT_MS) + PORT_LATE);
         port_no_reset();
-        PORT_CHECK(port_phase() != 0u);                         /* still here */
+        PORT_CHECK(port_phase() != 0u);                         /* still here / 아직 여기에 있다. */
         (void)kw_wdt_stop(dev);
         return;
     }
@@ -424,7 +446,8 @@ NO_DEVICE
     int e = KW_EBUSY;
 
     PORT_NEED(dev != NULL);
-    for (chan = 0; chan < 32u && e == KW_EBUSY; chan++)         /* drivers have claimed theirs */
+    for (chan = 0; chan < 32u && e == KW_EBUSY; chan++)         /* drivers have claimed theirs
+                                                                 * 드라이버들이 자기 몫을 확보했다. */
         e = kw_dma_request(dev, chan, 0, NULL, NULL);
     PORT_NEED(e == KW_OK);
     chan--;
@@ -444,7 +467,8 @@ NO_DEVICE
 }
 #endif
 
-/* ---- the start of the chip ----------------------------------------------------------------------------------- */
+/* ---- the start of the chip -----------------------------------------------------------------------------------
+ * ---- 칩 기동 */
 static void item_chain_info(void)
 {
 #if !KW_CFG_BOOT
@@ -470,7 +494,8 @@ static void item_chain_slots(void)
 #endif
 }
 
-/* A bit that the stages before the firmware hand on without looking at it. */
+/* A bit that the stages before the firmware hand on without looking at it.
+ * 펌웨어 이전 단계들이 확인하지 않고 그대로 넘기는 비트다. */
 static void item_chain_request(void)
 {
 #if !KW_CFG_BOOT
@@ -497,7 +522,8 @@ static void item_crash_retain(void)
     if (port_phase() == 0u) {
         if (!port_before_reset())
             return;
-        (void)kw_crash_clear();                                 /* the first record of a run stands */
+        (void)kw_crash_clear();                                 /* the first record of a run stands
+                                                                 * 해당 실행의 첫 기록이 유지된다. */
         kw_crash_capture(KW_CRASH_PANIC, 0, NULL, "port", 0x600DC0DEu, 0);
         kw_arch_reset();
     }
@@ -524,7 +550,8 @@ const struct port_test port_tests[] = {
     PORT_TEST(4, "dma.copy", item_dma_copy),
     PORT_TEST(4, "chain.info", item_chain_info),
     PORT_TEST(4, "chain.slots", item_chain_slots),
-    /* From here on items that reset the chip: whatever is above has its result before the first reset. */
+    /* From here on items that reset the chip: whatever is above has its result before the first reset.
+     * 여기부터 칩을 리셋하는 항목이다. 앞의 항목은 첫 리셋 전에 결과가 나온다. */
     PORT_TEST(4, "wdt.feed", item_wdt_feed),
     PORT_TEST(4, "wdt.reset", item_wdt_reset),
     PORT_TEST(4, "chain.request", item_chain_request),

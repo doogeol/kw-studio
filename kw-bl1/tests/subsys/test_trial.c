@@ -1,8 +1,10 @@
 /* kw-bl1 host tests T3, T5: the start of a firmware on trial: recorded before it is loaded, and what happens when
- * it cannot be recorded. */
+ * it cannot be recorded.
+ * kw-bl1 호스트 테스트 T3과 T5는 시험 중인 펌웨어의 시작을 적재 전에 기록하는지, 기록할 수 없으면 어떻게 되는지 확인한다. */
 #include "host.h"
 
-/* ---- T3: header, state, mark, read back, and only then the first payload block ---- */
+/* ---- T3: header, state, mark, read back, and only then the first payload block ----
+ * T3에서는 헤더, 상태, 표시, 다시 읽기를 거친 뒤에야 페이로드의 첫 블록을 읽는다. */
 void t3_order(void)
 {
     uint32_t trials, m, slot, n, w;
@@ -28,13 +30,15 @@ void t3_order(void)
                 }
 }
 
-/* ---- T5: the mark fails: no trial, the confirmed image starts in the same round ---- */
+/* ---- T5: the mark fails: no trial, the confirmed image starts in the same round ----
+ * T5에서는 표시가 실패하면 시험하지 않고 같은 회차에 확정 이미지를 시작한다. */
 static void no_mark(uint32_t medium, uint32_t slot, const char *what)
 {
     static const char *const other[3] = { "", ", alone", ", beside an older unconfirmed one" };
     int alone;
 
-    for (alone = 0; alone < 3; alone++) {                       /* 1 and 2: no confirmed image, so it starts as class U */
+    for (alone = 0; alone < 3; alone++) {                       /* 1 and 2: no confirmed image, so it starts as class U
+                                                                 * 1과 2에는 확정 이미지가 없어 U 등급으로 시작한다. */
         t_case("%s: medium %u, slot %u%s%s", what, medium, slot, t_opt.reliable ? "" : ", plain write", other[alone]);
         put_trial_pair(medium, slot, 0);
         if (alone == 1)
@@ -56,7 +60,9 @@ static void no_mark(uint32_t medium, uint32_t slot, const char *what)
 }
 
 /* Both slots on trial. The newer one is damaged and spends its trial; the other cannot be marked and is the last resort.
- * The damaged one must not come up again when the order is made anew. */
+ * The damaged one must not come up again when the order is made anew.
+ * 두 slot 모두 시험 중이다. 새 이미지가 손상되어 시험 기회를 소진했다. 다른 이미지는 표시할 수 없고 마지막 선택지다. 순서를
+ * 다시 정해도 손상된 이미지가 다시 후보에 오르면 안 된다. */
 static void both_on_trial(uint32_t medium, uint32_t slot)
 {
     struct img new = good_image(6), old = good_image(5);
@@ -102,7 +108,9 @@ static void emmc_marks(uint32_t medium, uint32_t slot)
 }
 
 /* Two troubles in one start: the block is refused, and one command after it gets no answer. BL1 starts the device again
- * right after the refusal, so that the one retry of each later read is still there for the second. */
+ * right after the refusal, so that the one retry of each later read is still there for the second.
+ * 한 번의 시작에서 두 문제가 생긴다. 블록이 거부되고 이후 명령 하나가 응답을 받지 못한다. BL1은 거부 직후 장치를 다시
+ * 시작한다. 그래야 이후 읽기마다 한 번씩 허용되는 재시도를 두 번째 문제에 쓸 수 있다. */
 static void refused_and_lost(uint32_t medium, uint32_t slot)
 {
     uint32_t n, total;
@@ -128,7 +136,9 @@ static void refused_and_lost(uint32_t medium, uint32_t slot)
 #endif
 
 /* The state block of a slot cannot be read, although all its words arrive: what a power cut in the write of a state word may
- * leave on an eMMC (contract 4.4). No word is set then: no trial, nothing is written, and the image is the last of its pair. */
+ * leave on an eMMC (contract 4.4). No word is set then: no trial, nothing is written, and the image is the last of its pair.
+ * slot의 상태 블록에서 모든 워드를 받아도 읽기는 실패한다. eMMC에 상태 워드를 쓰다가 전원이 끊기면 이럴 수 있다(규약 4.4).
+ * 이때는 설정된 워드가 없는 것으로 본다. 시험 부팅도 쓰기도 하지 않으며 같은 쌍에서 이 이미지의 우선순위가 가장 낮다. */
 static void lost_state(uint32_t medium, uint32_t slot)
 {
     static const char *const other[4] = { "alone", "beside a confirmed image", "beside a higher unconfirmed one",
@@ -152,7 +162,8 @@ static void lost_state(uint32_t medium, uint32_t slot)
                 slot_ptr(medium, partner)[0x1000] ^= 1;
             if (medium == 3) {
                 nor_k.bad_block = storage_offset(3, slot) / 512 + 1;
-            } else {                                    /* header, state; an empty slot 3 has no state read */
+            } else {                                    /* header, state; an empty slot 3 has no state read
+                                                         * 헤더, 상태 순으로 읽는다. slot 3이 비어 있으면 상태는 읽지 않는다. */
                 emmc_k.bad_read_at = slot == 3 ? 2 : o ? 4 : 3;
                 emmc_k.bad_reads = 2;
                 emmc_k.bad_read_whole = 1;

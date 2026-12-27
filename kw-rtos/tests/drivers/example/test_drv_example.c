@@ -1,5 +1,7 @@
 /* The worked example of doc/drivers.md on the real kernel: class core, driver and user as the document prints them,
- * against a model of the invented hardware. The driver core is played by the test. */
+ * against a model of the invented hardware. The driver core is played by the test.
+ * 실제 커널에서 doc/drivers.md의 예제를 실행한다. 문서에 나온 클래스 코어, 드라이버와 사용자 코드를 그대로 가상 하드웨어
+ * 모델에 연결한다. 드라이버 코어 역할은 테스트가 맡는다. */
 #include "../drv_test_names.h"
 #include "../../../drivers/core/kw_drv_wait.c"
 #include "digest/digest_core.c"
@@ -9,18 +11,22 @@
 #include <pthread.h>
 #include "kw_test_pool.h"
 
-/* ---- the hardware ------------------------------------------------------------------------------------- */
+/* ---- the hardware -------------------------------------------------------------------------------------
+ * 하드웨어 */
 #define BASE 0x4000C000u
 
-static pthread_mutex_t hw_lock = PTHREAD_MUTEX_INITIALIZER;     /* the unit does one thing at a time */
+static pthread_mutex_t hw_lock = PTHREAD_MUTEX_INITIALIZER;     /* the unit does one thing at a time
+                                                                 * 장치는 한 번에 한 작업만 한다. */
 static uint32_t ctrl, src, len_reg, status, sum_reg, id_reg = XD_ID_VALUE;
-static uint32_t running;            /* an operation was started and has not completed */
+static uint32_t running;            /* an operation was started and has not completed / 작업을 시작했지만 아직 끝나지 않았다. */
 static uint32_t starts, clock_on, clock_fails;
-static uint32_t violations;         /* accesses that real hardware would answer with a fault or with garbage */
-static uint32_t bus_error;          /* the next operation ends with an error */
-static uint32_t stuck;              /* operations do not complete */
+static uint32_t violations;         /* accesses that real hardware would answer with a fault or with garbage
+                                     * 실제 하드웨어라면 폴트나 잘못된 값으로 응답할 접근 */
+static uint32_t bus_error;          /* the next operation ends with an error / 다음 작업이 오류로 끝난다. */
+static uint32_t stuck;              /* operations do not complete / 작업이 완료되지 않는다. */
 
-/* Live mappings. A bus address is a handle here, because a host pointer does not fit into 32 bits. */
+/* Live mappings. A bus address is a handle here, because a host pointer does not fit into 32 bits.
+ * 유효한 매핑이다. 호스트 포인터가 32비트에 들어가지 않아 여기서는 버스 주소를 핸들로 쓴다. */
 static const void *mapped;
 static uint32_t mapped_len, maps;
 #define BUS 0x20000100u
@@ -64,7 +70,8 @@ void t_bus_write(uintptr_t addr, uint32_t width, uint32_t value)
 
 void t_busy_wait(uint32_t us) { (void)us; }
 
-/* The operation in progress, if there is one, completes. Returns 1 if the interrupt line is raised. */
+/* The operation in progress, if there is one, completes. Returns 1 if the interrupt line is raised.
+ * 진행 중인 작업이 있으면 완료한다. 인터럽트 선이 올라가면 1을 반환한다. */
 static int hw_complete(void)
 {
     uint32_t i, done_now;
@@ -104,7 +111,8 @@ void t_dma_unmap(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t bu
     pthread_mutex_unlock(&hw_lock);
 }
 
-/* ---- its clock ------------------------------------------------------------------------------------------ */
+/* ---- its clock ------------------------------------------------------------------------------------------
+ * 장치의 클록 */
 static int clk_enable(const struct kw_device *dev, uint32_t id)
 {
     (void)dev;
@@ -128,7 +136,8 @@ static const struct kw_driver clk_drv = { .api = &clk_ops };
 static struct kw_devstate clk_state = { .state = KW_DEV_READY };
 static const struct kw_device clkc = { &clk_ops, NULL, NULL, &clk_state, &clk_drv };
 
-/* ---- the driver core and the generated device ------------------------------------------------------------ */
+/* ---- the driver core and the generated device ------------------------------------------------------------
+ * 드라이버 코어와 생성된 장치 */
 #if KW_CFG_DRIVER_MODULES
 int t_driver_register(const struct kw_driver *drv, uint32_t compat)
 {
@@ -139,10 +148,12 @@ int t_driver_register(const struct kw_driver *drv, uint32_t compat)
 static const struct xdigest_cfg cfg = { .res = { BASE, { &clkc, 12 } }, .burst = 4 };
 static struct xdigest_data data;
 static struct kw_devstate state;
-const struct kw_device kw_dev_digest0 = { &xdigest_api, &cfg, &data, &state, &kw_drv_xdigest };      /* as the generator writes it */
+const struct kw_device kw_dev_digest0 = { &xdigest_api, &cfg, &data, &state, &kw_drv_xdigest };      /* as the generator writes it
+     * 생성기가 쓰는 그대로 */
 #define DEV (&kw_dev_digest0)
 
-/* probe() or resume(), then the lines go on, as the driver core does it. */
+/* probe() or resume(), then the lines go on, as the driver core does it.
+ * 드라이버 코어처럼 probe() 또는 resume() 뒤에 선을 켠다. */
 static int bring_up(int (*fn)(const struct kw_device *dev))
 {
     int r;
@@ -165,7 +176,8 @@ static int take_down(void)
     return r;
 }
 
-/* ---- tests ------------------------------------------------------------------------------------------------ */
+/* ---- tests ------------------------------------------------------------------------------------------------
+ * 테스트 */
 static uint8_t block[300] __attribute__((aligned(64)));
 
 static uint32_t expected(const uint8_t *p, uint32_t len, uint32_t sum)
@@ -175,7 +187,8 @@ static uint32_t expected(const uint8_t *p, uint32_t len, uint32_t sum)
     return sum;
 }
 
-/* With its lines off the driver polls: every look of its handler lets the hardware finish first. */
+/* With its lines off the driver polls: every look of its handler lets the hardware finish first.
+ * 선이 꺼져 있으면 드라이버가 폴링한다. 핸들러가 확인할 때마다 하드웨어가 먼저 완료할 수 있게 한다. */
 static int polled_isr(const struct kw_device *dev)
 {
     (void)hw_complete();
@@ -190,7 +203,8 @@ static void isr_entry(void *arg)
 
 static uint32_t device_over;
 
-/* With its lines on, operations end by an interrupt on core 0, some time after their start. */
+/* With its lines on, operations end by an interrupt on core 0, some time after their start.
+ * 선이 켜져 있으면 작업이 시작되고 얼마 뒤 코어 0의 인터럽트로 끝난다. */
 static void device_thread(void *arg)
 {
     (void)arg;
@@ -224,11 +238,12 @@ static void test_probe(void)
         block[i] = (uint8_t)(i * 7u + 3u);
     id_reg = 0;
     CHECK(bring_up(DEV->drv->probe) == KW_ENODEV);
-    CHECK(clock_on == 0);                           /* undone */
+    CHECK(clock_on == 0);                           /* undone / 되돌렸다. */
     id_reg = XD_ID_VALUE;
     CHECK(bring_up(DEV->drv->probe) == KW_OK);
     CHECK(clock_on == 1 && ctrl == (XD_CTRL_EN | XD_CTRL_IRQ_EN | (4u << 8)));
-    CHECK(DEV->drv->api == DEV->api && DEV->drv->isr != NULL);     /* what registration of a loadable driver asks for */
+    CHECK(DEV->drv->api == DEV->api && DEV->drv->isr != NULL);     /* what registration of a loadable driver asks for
+         * 로드 가능한 드라이버를 등록할 때 요구하는 것 */
     CHECK(violations == 0);
 }
 
@@ -243,7 +258,8 @@ static void test_blocking(void)
     CHECK(kw_digest_set_seed(DEV, 1000) == KW_OK);
     before = starts;
     CHECK(kw_digest_sum(DEV, block, 256, &sum) == KW_OK && sum == expected(block, 256, 1000));
-    CHECK(starts == before + 1);                    /* an aligned block goes to the unit as it is */
+    CHECK(starts == before + 1);                    /* an aligned block goes to the unit as it is
+                                                     * 정렬된 블록은 그대로 장치에 전달한다. */
     CHECK(kw_digest_set_seed(DEV, 0) == KW_OK);
     CHECK(check_image(block, 100, expected(block, 100, 0)) == KW_OK);
     CHECK(check_image(block, 100, 1) == KW_EIO);
@@ -260,7 +276,7 @@ static void test_failures(void)
     CHECK(sum == 77 && mapped == NULL && status == 0);
     stuck = 1;
     CHECK(kw_digest_sum(DEV, block, 64, &sum) == KW_ETIMEOUT);
-    CHECK(running == 0 && mapped == NULL && (ctrl & XD_CTRL_EN) != 0u);     /* stopped, and on again */
+    CHECK(running == 0 && mapped == NULL && (ctrl & XD_CTRL_EN) != 0u);     /* stopped, and on again / 멈췄다가 다시 켰다. */
     stuck = 0;
     CHECK(kw_digest_sum(DEV, block, 64, &sum) == KW_OK && sum == expected(block, 64, 0));
     CHECK(violations == 0);
@@ -279,14 +295,16 @@ static void test_suspend(void)
     CHECK(starts == before);
     clock_fails = 1;
     CHECK(bring_up(DEV->drv->resume) == KW_EIO);
-    DEV->drv->remove(DEV);                          /* does not touch a unit without a clock */
+    DEV->drv->remove(DEV);                          /* does not touch a unit without a clock
+                                                     * 클록이 없는 장치에는 접근하지 않는다. */
     clock_fails = 0;
     CHECK(clock_on == 0 && violations == 0);
     CHECK(bring_up(DEV->drv->resume) == KW_OK);
     CHECK(clock_on == 1 && maps != 0 && violations == 0);
 }
 
-/* Boot, probe and resume: the lines are off and the driver calls its own handler. */
+/* Boot, probe and resume: the lines are off and the driver calls its own handler.
+ * 부팅, probe, resume에서는 선이 꺼져 있고 드라이버가 자체 핸들러를 호출한다. */
 static void test_polled(void)
 {
     uint32_t bus, key;
@@ -302,10 +320,11 @@ static void test_polled(void)
     CHECK(r == KW_OK && data.cause == XD_STATUS_DONE);
     kw_dma_unmap(block, 64, KW_DMA_TO_DEVICE, bus);
     CHECK(kw_reg_read32(BASE + XD_SUM) == expected(block, 64, 0));
-    CHECK(xdigest_isr(DEV) == 0);                   /* nothing left to do */
+    CHECK(xdigest_isr(DEV) == 0);                   /* nothing left to do / 할 일이 남지 않았다. */
 
     key = kw_irq_lock();
-    CHECK(kw_digest_sum(DEV, block, 64, (uint32_t[1]){ 0 }) == KW_ETIMEOUT);   /* polls 100 ms: nothing completes it */
+    CHECK(kw_digest_sum(DEV, block, 64, (uint32_t[1]){ 0 }) == KW_ETIMEOUT);   /* polls 100 ms: nothing completes it
+         * 100 ms 동안 폴링한다. 완료시키는 것은 없다. */
     kw_irq_unlock(key);
     CHECK(running == 0 && mapped == NULL && violations == 0);
     DEV->drv->remove(DEV);

@@ -20,9 +20,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from kwemu import Machine                       # noqa: E402
 
 BOOT_AREAS, USER_AREA, NOR, STREAM = 1, 2, 3, 4                     # medium codes of the contract
+    # 규약의 매체 코드
 SLOTS = {USER_AREA: (0x100000, 0x110000, 0x120000, 0x190000), NOR: (0x000000, 0x010000, 0x020000, 0x090000)}
 REQ_MAGIC = 0x3151524B
 BAUD = 115200                                                       # line format of the stream: contract 9.3
+    # 스트림의 회선 형식은 규약 9.3을 따른다
 
 
 class Broken(AssertionError):
@@ -46,6 +48,7 @@ class Numbers:
             for name, value in re.findall(r'^"(\w+)"[ \t]*(.*)$', f.read(), flags=re.M):
                 value = re.sub(r'\b(0[xX][0-9A-Fa-f]+|\d+)[uU]?\b', r'\1', value.strip())
                 if name == 'level':                     # a directory of the SoC or the board
+                                                        # SoC 또는 보드의 디렉터리
                     file = os.path.join(value.strip('"'), 'sim.py')
                     if os.path.exists(file):
                         self._levels.append(runpy.run_path(file))
@@ -53,6 +56,7 @@ class Numbers:
                     raise ValueError('%s: devicetree_facts.h does not define %s' % (path, name))
                 elif re.fullmatch(r'[0-9A-Fa-fxX()|&<>+* -]+', value):
                     setattr(self, name, eval(value))    # nothing but digits and operators gets here
+                                                        # 숫자와 연산자만 여기에 도달한다
                 else:
                     self._functions[name] = value
         if 'board_media' in self._functions:
@@ -90,8 +94,10 @@ class Numbers:
 
 
 # ---- what the ROM does on the bus --------------------------------------------------------------------------------------
+# 버스에서 ROM이 수행하는 동작
 
 STARTS = []                                     # one hash for each start of the running case: Rig.boot() adds it
+                                                # 실행 중인 사례의 부팅마다 Rig.boot()가 해시 하나를 추가한다
 
 
 class Bus:
@@ -103,6 +109,7 @@ class Bus:
 
     def __init__(self):
         self.record = None                      # no start is running
+                                                # 부팅이 진행 중이지 않다
 
     def begin(self):
         self.record = bytearray()
@@ -129,6 +136,7 @@ class Bus:
 
 
 # ---- eMMC ------------------------------------------------------------------------------------------------------------
+# eMMC 처리
 
 class Emmc:
     """The device: identification, area switch, single block read, one data line. It survives a reset of the SoC in the
@@ -140,10 +148,15 @@ class Emmc:
         self.areas = [bytearray(b'\xFF' * 0x200000), bytearray(b'\xFF' * 0x80000), bytearray(b'\xFF' * 0x80000)]
         self.absent, self.ramp_ms, self.never_ready = False, 35, False
         self.garble = set()             # numbers (0..) of the commands whose answer arrives with a CRC error
+                                        # 응답에 CRC 오류가 있는 명령 번호(0부터)
         self.start_again = False        # such an answer was the last one: nothing but CMD0 may follow
+                                        # 직전 응답에 이런 오류가 있어 다음에는 CMD0만 올 수 있다
         self.switch_ms = 0.25           # how long a CMD6 keeps DAT0 low
+                                        # CMD6가 DAT0을 낮게 유지하는 시간
         self.powered = None             # clock at which the supply came on
+                                        # 전원이 들어온 클럭 시점
         self.first_command = None       # clock of the first command
+                                        # 첫 명령의 클럭 시점
         self.state, self.area, self.log = self.IDLE, 0, []
 
     def power(self, now):
@@ -162,6 +175,7 @@ class Emmc:
         if self.absent or self.powered is None or now - self.powered < self.ramp_ms * self.hz // 1000:
             return None
         limit = 400_000 if self.state <= self.STANDBY else 20_000_000          # contract 3.1
+            # 규약 3.1 참고
         if rate > limit:
             raise Broken('CMD%d at %d Hz in state %d' % (index, rate, self.state))
         answer, busy, block, state = self.state << 9 | 0x100, 0, None, self.state
@@ -200,10 +214,12 @@ class Emmc:
 class EmmcHost:
     """What both controllers share: time of a command and of a block on one line."""
     LATENCY = 1000                                  # clocks from the answer to a CMD17 to its data
+                                                    # CMD17 응답부터 데이터까지의 클럭 수
 
     def __init__(self, chip, device, clock):
         self.chip, self.device, self.clock, self.resets = chip, device, clock, 0
         self.line_clocks = 0            # time that commands and data have taken on the line so far
+                                        # 지금까지 회선에서 명령과 데이터에 걸린 시간
         self.power_on_reset()
 
     def power_on_reset(self):
@@ -256,7 +272,9 @@ class EmmcHost:
 class DwHost(EmmcHost):
     """Synopsys DW MSHC: the registers and bits that drivers/mmc/dw_mshc.c uses."""
     DEPTH = 32                                      # words of the FIFO
+                                                    # FIFO의 워드 수
     STATUS = (0x00, 0x2C, 0x44, 0x48)               # reset bits, start bit, interrupts, busy and fill count
+                                                    # 리셋 비트, 시작 비트, 인터럽트, busy와 채워진 개수
 
     def read(self, addr, size, core):
         o, now = addr - self.chip.KW_DT_EMMC0_BASE, self.clock()
@@ -269,8 +287,10 @@ class DwHost(EmmcHost):
                 raise Broken('read of an empty FIFO')
             if len(self.data['fifo']) == self.DEPTH:
                 self.data['next'] = max(self.data['next'], now + 32 * self.bit_time())      # the card clock had stopped
+                    # 카드 클럭이 멈춰 있었다
             return self.data['fifo'].popleft()
         if o == 0x00 or o == 0x2C:                  # reset bits, start bit
+                                                    # 리셋 비트와 시작 비트
             return self.reg.get(o, 0) if now < self.locked_until else self.reg.get(o, 0) & (~7 if o == 0 else 0x7FFFFFFF)
         if o == 0x30:
             return self.answer
@@ -290,6 +310,7 @@ class DwHost(EmmcHost):
             return
         if o not in (0x00, 0x04, 0x08, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C):
             raise Broken('write to DW MSHC register 0x%X' % o)      # 0x4C = FIFOTH among them: contract with later stages
+                # 그중 0x4C는 FIFOTH다. 이후 단계와의 규약이다.
         self.reg[o] = value
         if o == 0x04 and value & 1:
             self.device.power(now)
@@ -305,11 +326,13 @@ class DwHost(EmmcHost):
             raise Broken('CMD register written without the start bit')
         self.locked_until = now + 20
         if value & 0x00200000:                      # takes over divider and clock enable, sends nothing
+                                                    # 분주기와 클럭 활성화 설정을 적용하며 아무것도 보내지 않는다
             self.new_clock(bool(self.reg.get(0x10, 0) & 1), self.reg.get(0x08, 0) & 0xFF)
             return
         if not value & 0x20000000 or self.reg.get(0x24) or self.reg.get(0x18) or self.status:
             raise Broken('CMD register written with %08X: hold register, interrupt mask, bus width or old status' % value)
         if self.reg.get(0x14) != 0xFFFFFFFF:        # a stage before may have left short ones
+                                                    # 앞 단계에서 짧은 값들이 남았을 수 있다
             raise Broken('a command before the longest time-outs were set')
         data = bool(value & 0x200)
         end, arrived, damaged, block = self.issue(value & 63, self.reg.get(0x28, 0), bool(value & 0x40), data)
@@ -337,6 +360,7 @@ class SdhciHost(EmmcHost):
     register 0x2E, 0 after a reset."""
     TMCLK = 1_000_000
     STATUS = (0x24, 0x2C, 0x2F, 0x30)               # inhibit bits, clock stable, reset bits, interrupts
+                                                    # 억제 비트, 클럭 안정 상태, 리셋 비트, 인터럽트
 
     def read(self, addr, size, core):
         o, now = addr - self.chip.KW_DT_EMMC0_BASE, self.clock()
@@ -427,12 +451,15 @@ class SdhciHost(EmmcHost):
 
 
 # ---- SPI NOR on the placeholder controller of drivers/spi/xspi.c -------------------------------------------------------
+# drivers/spi/xspi.c의 임시 컨트롤러에 연결된 SPI NOR
 
 class SpiNor:
     """Registers of the controller: 0x00 control, 0x04 divider, 0x08 data, 0x0C status. Its FIFOs hold one byte each here: nobody
     told the ROM how deep they are. One byte takes 16 x (divider + 1) clocks."""
     EN, SELECTED = 1, 1 << 16                       # of control; bits 10:8 = 0 are the number of the chip select
+                                                    # 제어용이다. 비트 10:8 = 0은 칩 선택 번호다.
     BUSY, RXVALID, TXNF = 1, 2, 4                   # of status
+                                                    # 상태용
     STATUS = (0x0C,)
 
     def __init__(self, chip, clock):
@@ -519,17 +546,21 @@ class SpiNor:
 
 
 # ---- UART on the placeholder controller of drivers/serial/xuart.c ------------------------------------------------------
+# drivers/serial/xuart.c의 임시 컨트롤러에 연결된 UART
 
 class Uart:
     """Registers: 0x00 data, 0x04 status, 0x08 control, 0x0C divider. Real byte timing, a receiver that holds one byte, a
     transmitter that takes one beside the one it is sending: nobody told the ROM how deep the FIFOs are. `sender` is the other end of the line: feed(byte) gets what the
     ROM has sent and returns the bytes of the answer, which arrive back to back after `latency` seconds."""
     ON_8N1 = 0x301                                  # control: on, 8 data bits, no parity, one stop bit, no interrupt
+                                                    # 제어 설정은 켜짐, 데이터 8비트, 패리티 없음, 정지 비트 하나, 인터럽트
+                                                    # 없음이다
     STATUS = (0x04,)
 
     def __init__(self, chip, clock, sender=None, latency=0.0005):
         self.chip, self.clock, self.sender, self.latency = chip, clock, sender, latency
         self.char = chip.KW_DT_RESET_HZ * 10 / BAUD               # clocks of one character, 8N1
+            # 8N1에서 문자 하나의 클럭 수
         self.output, self.lost, self.first_use = bytearray(), 0, None
         self.power_on_reset()
 
@@ -542,6 +573,7 @@ class Uart:
             byte = self.line.popleft()[1]
             if self.held is not None:
                 self.lost += 1                      # overrun: the ROM was too slow, or the sender did not wait
+                                                    # 오버런이다. ROM이 너무 느렸거나 송신자가 기다리지 않았다.
             self.held = byte
 
     def read(self, addr, size, core):
@@ -584,6 +616,7 @@ class Uart:
 
 
 # ---- watchdog of wdt/test_wdt.c --------------------------------------------------------------------------------------
+# wdt/test_wdt.c의 watchdog
 
 class Watchdog:
     """Invented registers: 0x00 a write serves it, 0x04 a write of n starts it with n seconds, a read says 1 when it
@@ -630,6 +663,7 @@ class Watchdog:
 
 
 # ---- registers of hooks ----------------------------------------------------------------------------------------------
+# 훅에서 쓰는 레지스터
 
 class Registers:
     """Plain registers for the sim.py of a chip or board: offset -> value after a reset. A read gives what was written last
@@ -655,6 +689,7 @@ class Registers:
 
 
 # ---- the board -------------------------------------------------------------------------------------------------------
+# 보드
 
 class Rig:
     """The chip under test with the ROM in place, all RAM filled with 0xA5, empty media, and its devices."""
@@ -663,6 +698,7 @@ class Rig:
         self.chip = c = chip
         self.m = m = Machine(ncores=ncores, schedule='cycles')
         m.map_rom(0, c.KW_DT_ROM_SIZE)            # a Cortex-M0 fetches its vectors at 0
+                                                  # Cortex-M0는 주소 0에서 벡터를 가져온다
         if c.KW_DT_ROM_BASE:
             raise ValueError('a ROM at another address than 0 needs its own memory map here')
         m.map_ram(c.KW_DT_CODE_RAM_BASE, c.KW_DT_CODE_RAM_SIZE, fill=0xA5)
@@ -676,6 +712,7 @@ class Rig:
         self.devices = []
         self.emmc = self.host = self.nor = self.uart = self.wdt = None
         if c.KW_DT_BOOT_EMMC:                           # devices the board does not have are not mapped: a stray access faults
+                                                        # 보드에 없는 장치는 매핑하지 않아 잘못 접근하면 결함이 난다
             self.emmc = Emmc(c.KW_DT_RESET_HZ)
             self.host = (DwHost if c.KW_DT_HAS_DW_MSHC else SdhciHost)(c, self.emmc, clock)
             self.map(c.KW_DT_EMMC0_BASE, 0x1000, self.host)
@@ -687,8 +724,10 @@ class Rig:
             self.map(c.KW_DT_UART0_BASE, 0x100, self.uart)
         if with_wdt or wdt_ms:
             self.watchdog(0x40040000, wdt_ms)           # the node of wdt/wdt.overlay
+                                                        # wdt/wdt.overlay의 노드
         self.fired = 0
         self.reset_reason = 0                       # what soc_reset_reason() finds: a sim.py may set it
+                                                    # soc_reset_reason()이 읽는 값으로 sim.py에서 설정할 수 있다
         own = len(self.devices)
         c.add_devices(self)
         self.hook_devices = self.devices[own:]

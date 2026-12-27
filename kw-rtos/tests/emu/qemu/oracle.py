@@ -34,19 +34,29 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 # Not the machine of the board qemu_m3 (mps2-an385): this one has the same CPU, but 64 interrupt lines instead of 32, and its
 # RAM at 0x20000000 has the 128 KB of the cases, with nothing behind it. So the cases at the end of the RAM can be asked, too.
+# qemu_m3 보드의 머신(mps2-an385)과 CPU는 같지만 인터럽트 라인이 32개 대신 64개다. 0x20000000의 RAM도 사례에 필요한 128 KB이고 그
+# 뒤에 아무것도 없어 RAM 끝의 사례까지 시험할 수 있다.
 QEMU, MACHINE = 'qemu-system-arm', 'mps2-an511'
 MODULES = ('test_cases', 'test_encodings', 'test_faults', 'test_returns', 'test_priority', 'test_mpu')
 NAMES = [f'r{i}' for i in range(13)] + ['sp', 'lr', 'pc', 'xpsr']
 SYSTEM = {'msp': 26, 'psp': 27, 'primask': 28, 'control': 29, 'basepri': 30, 'faultmask': 31}
 # Sets the registers that a debugger cannot write: in RAM that no case knows, for the MPU cases at the end of their code region.
+# 디버거가 쓸 수 없는 레지스터를 설정한다. 어떤 사례도 쓰지 않는 RAM을 쓰며 MPU 사례에서는 코드 영역 끝에 둔다.
 STUBS = {False: 0x0043F000, True: 0x0001FF00}
 STUB_CODE = bytes.fromhex(                      # msr msp, r0; msr psp, r1; msr primask, r3; msr control, r2; isb; b .
+                                                # 명령 순서는 msr msp, r0 다음 msr psp, r1, msr primask, r3, msr control, r2, isb,
+                                                # b .이다.
     '80f30888' '81f30988' '83f31088' '82f31488' 'bff36f8f' 'fee7')
 RAISE = 0x20                                    # behind it: svc #0; b .; and its handler: movs r0, #0; msr control, r0; isb; bx lr
+                                                # 그 뒤에는 svc #0과 b .이 온다. 핸들러는 movs r0, #0 다음 msr control, r0, isb,
+                                                # bx lr 순이다.
 RAISE_CODE = bytes.fromhex('00df' 'fee7' '0020' '80f31488' 'bff36f8f' '7047')
 RUN_LIMIT = 1.0                                 # seconds of CPU that QEMU may take for a case; the longest needs milliseconds
+                                                # QEMU가 사례 하나에 쓸 수 있는 CPU 시간(초)이다. 가장 긴 것도 밀리초 단위다.
 STOPS = 5000                                    # reports of one case to its device
+                                                # 한 사례가 장치에 보내는 보고 수
 WALL = 900.0                                    # seconds that a process may be paused from outside
+                                                # 외부에서 프로세스를 일시 정지할 수 있는 시간(초)
 
 
 class Lost(Exception):
@@ -81,6 +91,7 @@ class Port:
         self.data = b''
         self.ask('qSupported:xmlRegisters=arm')
         self.ask('qXfer:features:read:target.xml:0,ffb')    # from here on QEMU knows the registers of an M-profile CPU
+                                                            # 여기부터 QEMU가 M 프로파일 CPU의 레지스터를 인식한다.
 
     def close(self):
         try:
@@ -264,6 +275,8 @@ class Core:
 
     def set_pending(self, irq):
         self.flush()                            # now: once an interrupt is pending the stub would run into it
+                                                # 지금 처리한다. 인터럽트가 대기 상태가 되면 스텁이 그 인터럽트로 진입하기
+                                                # 때문이다.
         self.machine.write32(0xE000E200 + 4 * (irq // 32), 1 << irq % 32)
 
     def call(self, address, *args, sp=None):
@@ -291,6 +304,7 @@ class QemuMachine:
     """What the modules use of kwemu.Machine. One QEMU serves all of them, one after the other."""
     port = None
     watched = []                                # (base, size) of the watchpoints that QEMU has
+                                                # QEMU에 설정된 감시점의 (시작 주소, 크기)
 
     def __init__(self, ncores=1, **options):
         from v7m.world import EmuError
@@ -303,6 +317,7 @@ class QemuMachine:
         self.port, self.stub = QemuMachine.port, STUBS[bool(options.get('mpu'))]
         self.devices, self.reason, self.written, self.rom = [], None, [], None
         while QemuMachine.watched:              # those of the machine before
+                                                # 이전 머신의 값
             self.port.ask('z2,{:x},{:x}'.format(*QemuMachine.watched.pop()))
         self.cores = [Core(self)]
         self.reset()
@@ -310,6 +325,7 @@ class QemuMachine:
         self.write_bytes(self.stub, STUB_CODE + bytes(RAISE - len(STUB_CODE)) + RAISE_CODE)
 
     # ---- memory
+    # ---- 메모리
     def map_rom(self, base, size, fill=0):
         """The machine has RAM there. While a single instruction is stepped a watchpoint keeps its stores away from the
         program; not while a program runs, because QEMU is slow when it takes code from a watched page."""
@@ -347,6 +363,7 @@ class QemuMachine:
 
     def write_bytes(self, address, data):
         if len(data) > 256:                     # programs without an ELF file and fresh memory: what another QEMU would need
+                                                # ELF 파일 없이 실행하는 프로그램과 새 메모리다. 다른 QEMU에 필요한 항목이다.
             self.written.append((address, bytes(data)))
         for i in range(0, len(data), 4096):
             part = bytes(data[i:i + 4096])
@@ -360,6 +377,7 @@ class QemuMachine:
         self.write_bytes(address, struct.pack('<I', value & 0xFFFFFFFF))
 
     # ---- control
+    # ---- 제어
     @property
     def steps(self):
         return self.cores[0].steps
@@ -375,6 +393,7 @@ class QemuMachine:
         self.port.ask('qRcmd,' + b'system_reset'.hex())
         core.forget()
         for _ in range(200):                    # the reset is done by the main loop of QEMU, a moment later
+                                                # 잠시 뒤 QEMU의 메인 루프가 리셋을 처리한다.
             if self.port.ask('g')[60 * 2 - 8:60 * 2] is not None and core.get('msp') == self.read32(0) & ~3 and core.pc == self.read32(4) & ~1:
                 break
             core.forget()
@@ -425,12 +444,16 @@ class QemuMachine:
         core = self.cores[0]
         first, second = struct.unpack('<2H', self.read_bytes(core.pc, 4))
         if first & 0xFFF0 == 0xF8C0:                                            # STR.W Rt, [Rn, #imm12]
+            # STR.W Rt, [Rn, #imm12] 명령
             value, address = core.regs[second >> 12], core.regs[first & 15] + (second & 0xFFF)
         elif first & 0xFFF0 == 0xF840 and not second & 0x0FC0:                  # STR.W Rt, [Rn, Rm, LSL #n]
+            # STR.W Rt, [Rn, Rm, LSL #n] 명령
             value, address = core.regs[second >> 12], core.regs[first & 15] + (core.regs[second & 15] << (second >> 4 & 3))
         elif first & 0xF800 == 0x6000:                                          # STR Rt, [Rn, #imm5]
+            # STR Rt, [Rn, #imm5] 명령
             value, address = core.regs[first & 7], core.regs[first >> 3 & 7] + 4 * (first >> 6 & 31)
         elif first & 0xFE00 == 0x5000:                                          # STR Rt, [Rn, Rm]
+            # STR Rt, [Rn, Rm] 명령
             value, address = core.regs[first & 7], core.regs[first >> 3 & 7] + core.regs[first >> 6 & 7]
         else:
             raise self.error(f'store at {core.pc:#x} not understood: {first:#06x} {second:#06x}')
@@ -448,6 +471,7 @@ class QemuMachine:
     def run(self, steps=0, until=None):
         core = self.cores[0]
         limit = RUN_LIMIT if steps > 1000 else RUN_LIMIT / 50   # a case that counts steps wants to see where it is then
+                                                                # 단계 수를 세는 사례에서는 그때 위치를 확인해야 한다.
         self.reason, stops = None, 0
         if until is not None:
             core.flush()
@@ -522,9 +546,11 @@ def main():
             print(f'no {tool}')
             return 77
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))       # so that QEMU ends, too
+                                                                # QEMU도 종료되게 한다.
     from v7m import world
     rig = importlib.import_module('v7m.rig')
     rig.attempt = attempt                                       # before a module takes the other one
+                                                                # 한 모듈이 다른 모듈을 가져가기 전
     world.machine = lambda ncores=1, **options: QemuMachine(ncores, **{world.OPTIONS.get(n, n): v for n, v in options.items()})
     with open(a.known, encoding='utf-8') as f:
         known = [re.compile(line.rstrip('\n')) for line in f if line.strip() and not line.startswith('#')]

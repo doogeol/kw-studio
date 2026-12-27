@@ -18,6 +18,7 @@ NAMES = {'r%d' % i: i for i in range(13)}
 NAMES.update(sp=13, lr=14, pc=15)
 
 # text, halfwords, before, after, cycles.  Values are hexadecimal; NZCV as letters, upper case = set.
+# 텍스트, 하프워드, 실행 전, 실행 후, 사이클 수 순이다. 값은 16진수이고 NZCV는 문자로 표시하며 대문자면 설정된 상태다.
 CASES = '''
 movs r0, #0             | 2000      | C            | r0=0 ZC             | 1
 movs r7, #255           | 27ff      | NZ           | r7=ff               | 1
@@ -184,12 +185,14 @@ class Instructions(unittest.TestCase):
     def test_undefined_and_unpredictable(self):
         for words in ((0xDE00,), (0xBF08,), (0xB100,), (0xF3BF, 0x8F2F), (0xBE00,), (0xDF00,)):
             m = machine()                       # UDF, IT, CBZ, CLREX, BKPT, SVC: a HardFault each
+                                                # UDF, IT, CBZ, CLREX, BKPT, SVC가 각각 HardFault를 일으킨다.
             code(m, *words)
             m.start(RAM + 0x800, CODE | 1)
             m.run(1)
             self.assertEqual((m.ipsr, m.regs[15], len(m.faults)), (3, CODE + 0x100, 1), words)
         for words in ((0x4501,), (0xB400,), (0xC000,), (0xF3EF, 0x8D08), (0xB673,)):
             m = machine()                       # CMP of two low registers, empty lists, MRS to SP, CPS f
+                                                # 하위 레지스터 두 개의 CMP, 빈 목록, SP로 쓰는 MRS, CPS f
             code(m, *words)
             m.start(RAM + 0x800, CODE | 1)
             self.assertRaisesRegex(SimError, 'UNPREDICTABLE', m.run, 1)
@@ -207,6 +210,7 @@ class Exceptions(unittest.TestCase):
         def bad(addr, size):
             raise Fault('injected')
         m = self.run_one(0x6808, read=bad)      # ldr r0, [r1]
+                                                # ldr r0, [r1] 명령
         self.assertEqual((m.ipsr, m.regs[13], m.regs[14], m.regs[15]), (3, RAM + 0x7E0, 0xFFFFFFF9, CODE + 0x100))
         frame = [m.word(RAM + 0x7E0 + 4 * i) for i in range(8)]
         self.assertEqual(frame, [0x11, DEV, 0xBAD00002, 0xBAD00003, 0xBAD0000C, 0xBAD0000E, CODE, 0x01000200])
@@ -232,6 +236,7 @@ class Exceptions(unittest.TestCase):
         self.assertRaisesRegex(SimError, 'does not model', self.run_one, 0x6008, r1=0xE000E100)
         m = self.run_one(0xDE00)
         code(m, 0x4770, at=CODE + 0x100)        # bx lr in the handler
+                                                # 핸들러 안의 bx lr
         self.assertRaisesRegex(SimError, 'return from an exception', m.run, 1)
 
 
@@ -242,7 +247,9 @@ class Exceptions(unittest.TestCase):
         m = Machine(vtor=RAM)
         m.map_ram(RAM, 0x1000)
         m.poke(RAM + 0x400 + 12, (CODE + 0x101).to_bytes(4, 'little'))          # HardFault in the second table only
+            # 두 번째 표에만 HardFault가 있다.
         code(m, 0x6808, 0x600A, 0x680B, 0xDE00)         # ldr r0, [r1]; str r2, [r1]; ldr r3, [r1]; undefined
+                                                        # ldr r0, [r1] 다음에 str r2, [r1], ldr r3, [r1], 미정의 명령이 이어진다.
         m.start(RAM + 0x800, CODE | 1, r1=0xE000ED08)
         m.regs[2] = RAM + 0x400
         self.assertEqual(m.run(100, until=CODE + 0x100), 'until')
@@ -257,12 +264,14 @@ class Running(unittest.TestCase):
         for value, reason in ((0x05FA0004, 'reset'), (0x00000004, 'max_cycles'), (0x05FA0000, 'max_cycles')):
             m = machine()
             code(m, 0x6008, 0xE7FE)             # str r0, [r1]; b .
+                                                # str r0, [r1] 뒤에 b . 실행
             m.start(RAM + 0x800, CODE | 1, r0=value, r1=0xE000ED0C)
             self.assertEqual(m.run(50), reason)
 
     def test_until_and_call(self):
         m = machine()
         code(m, 0x3801, 0xD1FD, 0x4770)         # 1: subs r0, #1; bne 1b; bx lr
+                                                # 1: subs r0, #1 뒤에 bne 1b, bx lr 실행
         m.start(RAM + 0x800, CODE | 1, r0=3)
         self.assertEqual((m.run(100, until=CODE + 4), m.cycles, m.regs[0]), ('until', 10, 0))
         m.start(RAM + 0x800, CODE | 1, r0=3)
@@ -274,6 +283,7 @@ class Running(unittest.TestCase):
         log = []
         m = machine(lambda a, s: log.append((a, s, m.cycles)) or 0x1FF, lambda a, s, v: log.append((a, s, v)))
         code(m, 0x7808, 0x8048, 0x6048)         # ldrb r0, [r1]; strh r0, [r1, #2]; str r0, [r1, #4]
+                                                # ldrb r0, [r1] 뒤에 strh r0, [r1, #2], str r0, [r1, #4] 실행
         m.start(RAM + 0x800, CODE | 1, r1=DEV)
         m.run(6)
         self.assertEqual(log, [(DEV, 1, 0), (DEV + 2, 2, 0xFF), (DEV + 4, 4, 0xFF)])
@@ -285,6 +295,8 @@ class Running(unittest.TestCase):
     def test_replaced_code_is_decoded_again(self):
         m = machine()
         code(m, 0x2001, 0x8008, 0xE7FC)         # 1: movs r0, #1; strh r0, [r1]; b 1b, then movs r0, #1 becomes lsls r1, r0, #0
+                                                # 1: movs r0, #1 뒤에 strh r0, [r1], b 1b를 실행하고 이후 movs r0, #1이 lsls r1,
+                                                # r0, #0으로 바뀐다.
         m.start(RAM + 0x800, CODE | 1, r1=CODE)
         m.run(7)
         self.assertEqual(m._code[CODE].text, 'movs r1, r0')

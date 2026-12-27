@@ -1,4 +1,5 @@
-/* See mmc_walk.h. */
+/* See mmc_walk.h.
+ * mmc_walk.h 참조 */
 #include <string.h>
 #include "mmc_walk.h"
 
@@ -21,7 +22,7 @@ int walk_ios(const struct kw_device *dev, uint32_t hz, uint32_t width, uint32_t 
 {
     const struct kw_mmc_ios ios = { .clock_hz = hz, .bus_width = (uint8_t)width, .timing = (uint8_t)timing, .power = KW_MMC_POWER_ON };
 
-    kw_drv_udelay(100u);                                /* 8 clocks behind the last transaction */
+    kw_drv_udelay(100u);                                /* 8 clocks behind the last transaction / 마지막 트랜잭션 뒤 클록 8회 */
     return door_set_ios(dev, &ios);
 }
 

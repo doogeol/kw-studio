@@ -1,4 +1,5 @@
-/* The Cortex-M4 on the V2M-MPS2: Arm application note AN386. Only what differs from <mps2/soc.dtsi>. */
+/* The Cortex-M4 on the V2M-MPS2: Arm application note AN386. Only what differs from <mps2/soc.dtsi>.
+ * V2M-MPS2의 Cortex-M4다(Arm 애플리케이션 노트 AN386). <mps2/soc.dtsi>와 다른 점만 적었다. */
 #include <mps2/soc.dtsi>
 
 &cpu0 { compatible = "arm,cortex-m4"; };

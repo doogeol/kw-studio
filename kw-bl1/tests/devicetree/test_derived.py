@@ -28,23 +28,30 @@ def cpu(chip, accept, kind, poll, loop):
 
 
 # derived tree, its base, {fact: (value of the base, value here)}; None = the fact is not there
+# 파생 트리, 기반 트리, {항목: (기반 값, 현재 값)} 순이다. None이면 해당 항목이 없다.
 DERIVED = (
     # derived chip: less RAM, the other eMMC host at another address
+    # 파생 칩은 RAM이 더 적고 다른 주소에 다른 eMMC 호스트가 있다.
     ('ref_m0_s', 'ref_m0', dict(SMALL_CHIP, **OTHER_HOST)),
     ('ref_m0_s_rec', 'ref_m0_rec', dict(SMALL_CHIP, **OTHER_HOST)),
     # silicon revision: nothing the board uses; with the clock controller in use the erratum of its driver
+    # 실리콘 리비전의 차이 중 보드가 쓰는 것은 없다. 클록 컨트롤러를 쓰면 드라이버의 정오표 항목이 적용된다.
     ('ref_m0_r2', 'ref_m0', {}),
     ('ref_m0_r2.clkc', 'ref_m0.clkc', {'CLKC_ERRATUM_PLL_SLOW_LOCK': (0, 1)}),
     # derived board: no eMMC; the numbers of the node stay
+    # 파생 보드는 eMMC가 없다. 노드의 수치는 유지된다.
     ('ref_m0_n', 'ref_m0', {'BOARD_ID': (1, 2), 'BOOT_MEDIA': (0x301, 3), 'BOOT_EMMC': (1, 0), **NO_DW_MSHC}),
     ('ref_m0_rec', 'ref_m0', {'BOOT_STREAM': (0, 1), 'HAS_XUART': (None, 1)}),
     ('ref_m0_user', 'ref_m0', {'BOOT_MEDIA': (0x301, 0x302), 'BOOT_EMMC': (1, 2)}),
     # derived chip on a derived board, which has no eMMC, so no driver changes
+    # 파생 보드에 파생 칩을 쓴다. eMMC가 없으므로 드라이버 변경이 없다.
     ('ref_m0_s_n', 'ref_m0_n', SMALL_CHIP),
     # vector base register and PLL
+    # 벡터 기준 주소 레지스터와 PLL
     ('ref_m0_v', 'ref_m0_user', {'CHIP_ID': (0x4B01, 0x4B70), 'VECTOR_RELAY': (1, 0), 'HAS_CLOCK': (0, 1), 'HAS_CLKC': (None, 1),
                                  'CLKC_PLL_HZ': (None, 8000000), 'CLKC_ERRATUM_PLL_SLOW_LOCK': (None, 0)}),
     # the chip with the Cortex-M3, not derived from the first one: other devices at other addresses, another card clock
+    # Cortex-M3를 쓰는 칩은 첫 칩에서 파생되지 않았다. 다른 주소에 다른 장치가 있고 카드 클록도 다르다.
     ('ref_m3', 'ref_m0', dict(cpu(0x4B03, 8, 3, 6, 8), BOARD_ID=(1, 0x11), EMMC0_BASE=(0x40010000, 0x40005000), EMMC0_DIV_ID=(10, 30),
                               EMMC0_DIV_XFER=(0, 1), DW_MSHC_INPUT_HZ=(0, 24000000), SPI0_BASE=(0x40020000, 0x40004000),
                               UART0_BASE=(0x40030000, 0x40001000), CLKC_BASE=(0x40000000, None))),
@@ -52,6 +59,7 @@ DERIVED = (
                             'DW_MSHC_INPUT_HZ': (24000000, None)}),
     ('ref_m3_rec', 'ref_m3', {'BOOT_STREAM': (0, 1), 'HAS_XUART': (None, 1)}),
     # other CPUs; the M4 also has the other host IP at the same address
+    # 다른 CPU들이다. M4에는 같은 주소에 다른 호스트 IP도 있다.
     ('ref_m4f', 'ref_m0', dict(cpu(0x4B74, 0x30, 4, 6, 8), EMMC0_FIFO=(0x200, None), EMMC0_PWR=(None, 15), **OTHER_HOST)),
     ('ref_m7f', 'ref_m0', cpu(0x4B77, 0x1C0, 6, 3, 4)),
     ('ref_rv32', 'ref_m0', dict(cpu(0x4B7A, 0x10000, 0x10, 3, 4), SYS_BASE=(None, 0x40050000))),

@@ -1,4 +1,5 @@
-/* See target_bench.h. */
+/* See target_bench.h.
+ * target_bench.h 참조 */
 #include <stdlib.h>
 #include "target_bench.h"
 
@@ -62,7 +63,7 @@ static int command(enum xi2c_model_ext what, uint32_t arg)
     bench_broken = 0;
     other_begin(what, arg);
     while (!xi2c_model_ext_done(&hw, &r)) {
-        CHECK(left-- != 0u);                        /* the clock would be held for ever */
+        CHECK(left-- != 0u);                        /* the clock would be held for ever / 클록을 끝없이 잡게 된다. */
         if (DATA->held != 0u) {
             CHECK(bench_on_hold != NULL);
             bench_on_hold();

@@ -1,4 +1,5 @@
-/* See spi_plain_model.h. */
+/* See spi_plain_model.h.
+ * spi_plain_model.h를 참고한다. */
 #include <string.h>
 #include "spi_plain_model.h"
 

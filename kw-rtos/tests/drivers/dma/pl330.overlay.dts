@@ -1,6 +1,6 @@
 /*
  * A DMA-330 with a line for each of its first eight events and one for irq_abort, behind a clock that can be switched.
- */
+ * 켜고 끌 수 있는 클록을 쓰는 DMA-330이다. 처음 여덟 이벤트마다 선 하나씩, irq_abort용으로 선 하나가 있다. */
 &bus {
 	dmaclk0: dmaclk {
 		compatible = "kw,sim-dmaclk";
@@ -12,7 +12,7 @@
 		reg = <0x20000 0x1000>;
 		interrupts = <41 2>, <42 2>, <43 2>, <44 2>, <45 2>, <46 2>, <47 2>, <48 2>, <49 2>;
 		clocks = <&dmaclk0 7>;
-		#dma-cells = <2>;		/* channel, peripheral request interface */
+		#dma-cells = <2>;		/* channel, peripheral request interface / 채널과 주변장치 요청 인터페이스 */
 	};
 };
 

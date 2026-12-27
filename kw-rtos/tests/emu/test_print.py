@@ -29,13 +29,17 @@ CFLAGS = ('-mthumb -Os -std=c11 -ffreestanding -ffunction-sections -fdata-sectio
           '-DKW_CFG_DRIVER_MODEL=1').split()
 RAM, SP, BUFFER, STRINGS = (0x20000000 + n for n in (0, 0x20000, 0x30000, 0x31000))
 PORT = 0x40002000                                                               # as in print/print.c
+    # print/print.c와 같다.
 STACK = 1024
 # Most bytes of the functions of kw_fmt.c above kw_vfmt() and of kw_print.c, on both CPUs. These limits and those of the cases
 # are for GCC 13.3 (ratchet.py).
+# 두 CPU에서 kw_fmt.c의 kw_vfmt() 위쪽 함수들과 kw_print.c 함수들이 차지할 수 있는 최대 바이트 수다. 이 한도와 사례별 한도는 GCC
+# 13.3 기준이다(ratchet.py).
 BYTES = {('kw_vsnprintf', 'kw_snprintf'): 99, ('kw_vprint', 'print_flush'): 103,
          ('kw_serial_vprintf', 'kw_printf', 'put_serial'): 84}
 
 # function, arguments behind buffer and size (int: a word, bytes: a string), text, pieces; most cycles, most stack per CPU
+# 함수, 버퍼와 크기 뒤의 인수(int는 한 워드, bytes는 문자열), 텍스트, 조각 순이다. CPU별 최대 사이클 수와 최대 스택 사용량도 둔다.
 CASES = [
     ('kw_snprintf', (b'%d', 12345), '12345', 0, {'cortex-m3': (572, 148), 'cortex-m0': (706, 156)}),
     ('kw_snprintf', (b'%s=%lu', b'level', 42), 'level=42', 0, {'cortex-m3': (828, 152), 'cortex-m0': (1032, 160)}),
@@ -58,6 +62,7 @@ class Program:
     def __init__(self, path, cpu):
         self.machine = Machine(1, schedule='cycles', cpu=cpu)
         self.machine.map_rom(0, 0x40000)        # tests/emu/crt/link.ld
+                                                # tests/emu/crt/link.ld 참조
         self.machine.map_ram(RAM, 0x40000, fill=0xA5)
         self.machine.map_mmio(PORT, 8, lambda addr, size, core: 0, self.port)
         self.elf = self.machine.load_elf(path)
@@ -124,6 +129,7 @@ def main():
                       + (f'  FAIL {", ".join(wrong)}: {measured}' if wrong else ''))
                 bad += bool(wrong)
                 # negative controls: each of the checks notices a wrong expectation
+                # 음성 대조군으로 각 검사가 잘못된 기댓값을 잡아내는지 본다.
                 controls = (judge(measured, want + '.', pieces, limits), judge(measured, want, pieces + 1, limits),
                             judge(measured, want, pieces, (measured[3] - 1, STACK)), judge(measured, want, pieces, (10**6, measured[4] - 1)))
                 bad += [c[-1:] for c in controls] != [['result'], ['pieces'], ['cycles'], ['stack']] and not wrong

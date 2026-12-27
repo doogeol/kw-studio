@@ -32,7 +32,9 @@ CFLAGS = ('-mthumb -Os -std=c11 -ffreestanding -ffunction-sections -fdata-sectio
           '-Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef').split()
 RAM, SP, OUT, FMT, ARGS, STRINGS, BUFFER = (0x20000000 + n for n in (0, 0x20000, 0x30000, 0x30100, 0x30200, 0x30300, 0x31000))
 CAP = 32                                        # the buffer of printf() and of kw_shell_printf()
+                                                # printf()와 kw_shell_printf()의 버퍼
 PORT = 0x40002000                               # as in fmt/fmt_m0.c
+                                                # fmt/fmt_m0.c와 같다.
 MAX_STEPS = 200_000
 
 
@@ -43,6 +45,8 @@ class AtTheEnd(bytes):
 
 # format, arguments (int: a word, bytes: a string, tuple: one 64-bit number), text; limits: cycles on a Cortex-M3 and on a
 # Cortex-M0, calls of flush()
+# 형식, 인수(int는 한 워드, bytes는 문자열, tuple은 64비트 수 하나), 텍스트 순이다. 한도는 Cortex-M3와 Cortex-M0의 사이클 수,
+# flush() 호출 횟수다.
 CASES = [
     ('%d', (12345,), '12345', (530, 660), 1),
     ('%d\n', (12345,), '12345\n', (610, 760), 1),
@@ -60,11 +64,13 @@ CASES_LL = [
     ('%d', (-5,), '-5', (380, 590), 1),
 ]
 CPUS = ('cortex-m3', 'cortex-m0')               # in the order of the limits
+                                                # 한도가 나오는 순서대로
 LIMITS = {'cortex-m3': {0: {'bytes': 800, 'stack': 96}, 1: {'bytes': 930, 'stack': 104}},
           'cortex-m0': {0: {'bytes': 830, 'stack': 104}, 1: {'bytes': 1070, 'stack': 176}}}
 
 
 # The functions above the formatter in the same file: test_print.py has their limits.
+# 같은 파일에서 포매터를 호출하는 상위 함수들의 한도는 test_print.py에 있다.
 ABOVE = ('kw_vsnprintf', 'kw_snprintf', 'kw_vprint', 'print_flush')
 
 
@@ -90,6 +96,7 @@ def section_sizes(path):
     for i in range(count):
         _, kind, flags, _, _, length = struct.unpack_from('<6I', data, offset + i * size)
         if kind == 1 and flags & 2:             # SHT_PROGBITS, SHF_ALLOC
+                                                # SHT_PROGBITS, SHF_ALLOC 속성
             yield length
 
 
@@ -97,6 +104,7 @@ class Formatter:
     def __init__(self, elf, cpu):
         self.machine = Machine(1, schedule='cycles', cpu=cpu)
         self.machine.map_rom(0, 0x40000)        # tests/emu/crt/link.ld
+                                                # tests/emu/crt/link.ld 참조
         self.machine.map_ram(RAM, 0x40000, fill=0xA5)
         devices.Console(0x40000000).attach(self.machine)
         self.machine.map_mmio(PORT, 8, lambda addr, size, core: 0, self.port)
@@ -119,6 +127,7 @@ class Formatter:
         words, strings = [], STRINGS
         for arg in args:
             if isinstance(arg, tuple):          # AAPCS: 64 bits start at an even word
+                                                # AAPCS에서는 64비트 값이 짝수 번째 워드에서 시작한다.
                 words += [0xDEADBEEF] * (len(words) % 2)
                 words += struct.unpack('<2I', struct.pack('<Q', arg[0] % 2 ** 64))
             elif isinstance(arg, AtTheEnd):

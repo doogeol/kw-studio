@@ -1,5 +1,7 @@
 /* The architecture layer on the simulated cores: results of the atomic operations, exclusion by lock words and by the
- * interrupt mask, interrupt lines. test_guard.c has the lock layer alone, without a kernel. */
+ * interrupt mask, interrupt lines. test_guard.c has the lock layer alone, without a kernel.
+ * 모의 코어에서 아키텍처 계층을 시험한다. 원자 연산 결과, 잠금 워드와 인터럽트 마스크의 상호 배제, 인터럽트 라인을 확인한다.
+ * test_guard.c에서는 커널 없이 잠금 계층만 시험한다. */
 #include <pthread.h>
 #include <unistd.h>
 #include "kw_test.h"
@@ -20,13 +22,15 @@ static void start(int i, void (*fn)(void *), uint32_t affinity)
     CHECK(kw_thread_create(&th[i], "t", fn, NULL, stacks[i], sizeof(stacks[i]), 10, affinity) == KW_OK);
 }
 
-/* The calling thread runs on these cores only, until stay(KW_AFFINITY_ANY). */
+/* The calling thread runs on these cores only, until stay(KW_AFFINITY_ANY).
+ * stay(KW_AFFINITY_ANY)까지 호출 스레드는 이 코어들에서만 실행된다. */
 static void stay(uint32_t affinity)
 {
     CHECK(kw_thread_set_affinity(NULL, affinity) == KW_OK);
 }
 
-/* ---- atomic operations ------------------------------------------------- */
+/* ---- atomic operations -------------------------------------------------
+ * 원자 연산 */
 static void test_semantics(void)
 {
     static const uint32_t v[] = { 0, 1, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu };
@@ -71,7 +75,9 @@ static void test_semantics(void)
 
 #if KW_CFG_MODULES
 /* What a loadable module calls. With one core the code of the firmware has the bodies in place, and these addresses are those
- * of real functions made from the same text; else both are one function. */
+ * of real functions made from the same text; else both are one function.
+ * 로드 가능한 모듈이 호출하는 함수다. 단일 코어에서는 펌웨어 코드가 본문을 인라인으로 쓰고 이 주소들은 같은 소스에서 만든 실제
+ * 함수를 가리킨다. 그 외에는 둘 다 같은 함수다. */
 static uint32_t (*volatile const m_load)(const kw_atomic_t *) = kw_atomic_load;
 static uint32_t (*volatile const m_rmw)(kw_atomic_t *, uint32_t, uint32_t, uint32_t) = kw_atomic_rmw;
 static uint32_t (*volatile const m_cas)(kw_atomic_t *, uint32_t, uint32_t) = kw_atomic_cas_val;
@@ -112,7 +118,8 @@ static void test_module_calls(void)
             CHECK(m_cas(&a, v[j], 7u) == kw_atomic_cas_val(&b, v[j], 7u) && a == b);
         }
     CHECK(m_self() == kw_thread_self() && m_self() != NULL && !m_in_isr() && !kw_is_in_isr());
-    /* The key of one form goes to the other one, and pairs nest. */
+    /* The key of one form goes to the other one, and pairs nest.
+     * 한 형식의 키를 다른 형식에 넘기며 쌍을 중첩한다. */
     key = m_irq_lock();
     key2 = kw_spin_lock(&l);
     CHECK(KW_ARCH_KEY_UNMASKED(key) && !KW_ARCH_KEY_UNMASKED(key2));
@@ -127,14 +134,17 @@ static void test_module_calls(void)
     key = kw_irq_lock();
     CHECK(KW_ARCH_KEY_UNMASKED(key));
     kw_irq_unlock(key);
-    CHECK(pthread_create(&p, NULL, isr_asker, NULL) == 0);      /* a handler comes from a host thread */
+    CHECK(pthread_create(&p, NULL, isr_asker, NULL) == 0);      /* a handler comes from a host thread
+                                                                 * 호스트 스레드에서 핸들러가 실행된다 */
     (void)pthread_join(p, NULL);
     CHECK(seen_in_isr && self_in_isr != NULL);
 }
 #endif
 
 /* Four threads and handlers on every core add to one word and, under a spinlock, to a plain one. The handlers come from a
- * host thread: with one core, too, they meet a thread in the middle of an operation. */
+ * host thread: with one core, too, they meet a thread in the middle of an operation.
+ * 스레드 4개와 모든 코어의 핸들러가 한 워드에 더하고 스핀락을 잡고 일반 워드에도 더한다. 호스트 스레드가 핸들러를 실행하므로
+ * 단일 코어에서도 스레드의 연산 도중에 끼어든다. */
 #define ADDS 20000u
 static kw_atomic_t sum, finished;
 static uint32_t plain, isr_adds;
@@ -163,7 +173,7 @@ static void isr_add(void *arg)
     key = kw_spin_lock(&sl);
     plain = plain + 1;
     kw_spin_unlock(&sl, key);
-    isr_adds++;                 /* only one host thread calls this */
+    isr_adds++;                 /* only one host thread calls this / 호스트 스레드 하나만 호출한다 */
 }
 
 static void *isr_adder(void *arg)
@@ -195,7 +205,9 @@ static void test_parallel(void)
 
 /* A store of one core while another one adds: a store that falls between the load and the store of an emulated add would
  * be lost, and the word would show a value from before the store. The host shows it rarely: the proof is the image
- * kern_setrace on the emulator, which has a control with a plain store. */
+ * kern_setrace on the emulator, which has a control with a plain store.
+ * 한 코어가 더하는 동안 다른 코어가 저장한다. 덧셈을 모의하는 읽기와 쓰기 사이에 저장하면 그 값이 유실되고 이전 값이 워드에
+ * 나타날 수 있다. 호스트에서는 드물어 에뮬레이터의 kern_setrace 이미지로 입증한다. 일반 저장을 쓰는 대조군도 있다. */
 static kw_atomic_t set_word;
 static uint32_t stop_add;
 
@@ -225,7 +237,9 @@ static void test_set_against_add(void)
 }
 
 /* A work item that is submitted again and again while its handler starts. A submission that returns 0 joins the run that
- * has not begun: the handler must see what was written before it. */
+ * has not begun: the handler must see what was written before it.
+ * 핸들러가 시작되는 동안 같은 작업 항목을 반복 제출한다. 제출이 0을 반환하면 아직 시작하지 않은 실행에 합류한다. 핸들러는 제출
+ * 전에 쓴 내용을 볼 수 있어야 한다. */
 static uint32_t work_data, work_runs, work_seen;
 
 static void work_fn(kw_work_t *w)
@@ -251,7 +265,8 @@ static void test_work_resubmit(void)
         for (;;) {
             kw_arch_store(&work_data, ++n);
             if (kw_work_submit(&wq, &work))
-                break;                              /* run number `run` has begun, this one is the next */
+                break;                              /* run number `run` has begun, this one is the next
+                                                     * `run`번째 실행이 시작됐고 이번이 그다음이다 */
             joined = n;
         }
         while (kw_atomic_get(&work_runs) < run)
@@ -265,7 +280,9 @@ static void test_work_resubmit(void)
 }
 
 /* A ring between two cores that run at full speed. Without its barriers an index is seen before the data behind it, or
- * the space is used again before the old data has been read. */
+ * the space is used again before the old data has been read.
+ * 코어 두 개가 최대 속도로 사용하는 링이다. 배리어가 없으면 데이터보다 인덱스가 먼저 보이거나 기존 데이터를 읽기 전에 공간을
+ * 재사용하게 된다. */
 #define RING_WORDS 400000u
 static kw_ring_t ring;
 static uint32_t ring_bad, ring_got;
@@ -284,7 +301,8 @@ static void ring_reader(void *arg)
     }
 }
 
-/* The same in place. The buffer holds whole words, so a span does, too. */
+/* The same in place. The buffer holds whole words, so a span does, too.
+ * 같은 작업을 제자리에서 한다. 버퍼가 워드 단위이므로 각 연속 구간도 그렇다. */
 static void ring_span_reader(void *arg)
 {
     const uint32_t *v;
@@ -301,7 +319,8 @@ static void ring_span_reader(void *arg)
     }
 }
 
-/* Somebody who is neither of the two sides and asks how full the ring is. */
+/* Somebody who is neither of the two sides and asks how full the ring is.
+ * 양쪽 어디에도 속하지 않는 주체가 링이 얼마나 찼는지 묻는다. */
 static uint32_t ring_asked, ring_wrong;
 static void ring_observer(void *arg)
 {
@@ -356,11 +375,14 @@ static void test_ring_order(void)
     stay(KW_AFFINITY_ANY);
 }
 
-/* ---- calls between cores ------------------------------------------------ */
-static _Alignas(256) uint32_t call_data[NCORES][64];     /* a cache line each: only then can stores overtake each other */
+/* ---- calls between cores ------------------------------------------------
+ * 코어 간 호출 */
+static _Alignas(256) uint32_t call_data[NCORES][64];     /* a cache line each: only then can stores overtake each other
+                                                          * 각각 캐시 라인 하나를 써야 저장 순서가 뒤바뀔 수 있다 */
 static uint32_t call_arg;
 
-static void call_fn(void *arg)          /* interrupts masked; plain accesses: the call orders them */
+static void call_fn(void *arg)          /* interrupts masked; plain accesses: the call orders them
+                                         * 인터럽트를 마스킹하고 일반 접근을 쓴다. 호출이 접근 순서를 보장한다 */
 {
     call_data[kw_arch_core_id()][0] += *(uint32_t *)arg;
 }
@@ -371,21 +393,25 @@ static void test_smp_call_data(void)
 
     CHECK(kw_smp_call(0, call_fn, &call_arg) == KW_EINVAL);
 #if NCORES < 32
-    CHECK(kw_smp_call(1u << NCORES, call_fn, &call_arg) == KW_EINVAL);     /* no such core */
+    CHECK(kw_smp_call(1u << NCORES, call_fn, &call_arg) == KW_EINVAL);     /* no such core / 그런 코어는 없다 */
 #endif
     CHECK(call_data[0][0] == 0);
     for (i = 1; i <= 2000u; i++) {
         call_arg = i;
         CHECK(kw_smp_call(i & 1u ? KW_AFFINITY_ANY : all, call_fn, &call_arg) == KW_OK);
         for (c = 0; c < NCORES; c++)
-            bad += call_data[c][0] != i * (i + 1u) / 2u;   /* once on every core, done, with this argument */
+            bad += call_data[c][0] != i * (i + 1u) / 2u;   /* once on every core, done, with this argument
+                                                            * 모든 코어에서 이 인수로 한 번씩 완료했다 */
     }
     CHECK(bad == 0);
 }
 
 /* The call returns when every core is done, not when every core has begun; fn runs with interrupts masked, on the cores
  * that got the interrupt too (kern_app_* on the emulator: a handler of the simulation always has them masked); and where the
- * caller cannot wait nothing is started. */
+ * caller cannot wait nothing is started.
+ * 모든 코어가 시작한 시점이 아니라 모두 끝난 뒤에 호출이 복귀한다. 인터럽트를 받은 코어까지 모두 인터럽트를 마스킹한 채 fn을
+ * 실행한다(에뮬레이터에서는 kern_app_*로 확인한다. 시뮬레이션 핸들러는 항상 마스킹 상태다). 호출자가 기다릴 수 없을 때는
+ * 아무것도 시작하지 않는다. */
 static uint32_t slow_done;
 
 static void slow_fn(void *arg)
@@ -409,7 +435,9 @@ static void test_smp_call_complete(void)
 }
 
 /* A thread is ended inside kw_smp_call(). Its argument is on its stack, so it may not be gone before the function is done;
- * and the next call must work. While the function runs, core 1 is in a handler: the simulation has no ticks then. */
+ * and the next call must work. While the function runs, core 1 is in a handler: the simulation has no ticks then.
+ * kw_smp_call() 안에서 스레드가 종료된다. 인수가 스택에 있으므로 함수가 끝날 때까지 스레드가 사라지면 안 되고 다음 호출도
+ * 동작해야 한다. 함수 실행 중 코어 1이 핸들러 안에 있어 시뮬레이션에서 틱이 발생하지 않는다. */
 #if KW_CFG_NUM_CORES > 2
 static uint32_t held_in, held_go, held_arg;
 
@@ -427,24 +455,27 @@ static void held_caller(void *arg)
 
     (void)arg;
     (void)kw_smp_call(KW_CORE(1), held_fn, &mine);
-    PUT(held_in, 99);                       /* not reached by a caller that is ended in the call */
+    PUT(held_in, 99);                       /* not reached by a caller that is ended in the call
+                                             * 호출 도중 종료된 호출자는 여기까지 오지 않는다 */
 }
 
 static void core_user(void *arg)
 {
     (void)arg;
     while (!GET(held_go))
-        (void)kw_tick_get();                /* on the host a thread can be preempted only in a call */
+        (void)kw_tick_get();                /* on the host a thread can be preempted only in a call
+                                             * 호스트에서는 호출 안에서만 스레드를 선점할 수 있다 */
 }
 
-static void urgent(void (*fn)(void *))      /* th[1], on the core of the caller */
+static void urgent(void (*fn)(void *))      /* th[1], on the core of the caller / 호출자와 같은 코어의 th[1] */
 {
     CHECK(kw_thread_create(&th[1], "t", fn, NULL, stacks[1], sizeof(stacks[1]), 5, KW_CORE(2)) == KW_OK);
 }
 
 #define UNTIL(cond) do { while (!(cond)) usleep(50); } while (0)
 
-/* Could the thread be ended if it had faulted just now? */
+/* Could the thread be ended if it had faulted just now?
+ * 지금 폴트가 났다면 이 스레드를 종료할 수 있었을까? */
 static int could_end(kw_thread_t *t)
 {
     static kw_fault_info_t f;
@@ -453,7 +484,8 @@ static int could_end(kw_thread_t *t)
     f.thread = t;
     f.from_thread = f.frame_valid = 1;
     f.sp = (uint32_t)(uintptr_t)t->stack_base + t->stack_size / 2u;
-    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_HALT);     /* what kw_fault_hook() of the kernel wants */
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_HALT);     /* what kw_fault_hook() of the kernel wants
+                                                         * 커널의 kw_fault_hook()이 요구하는 것 */
     CHECK(!f.stack_overflow);
     return f.recoverable;
 }
@@ -476,13 +508,15 @@ static void test_smp_call_abort(void)
             CHECK(kw_thread_suspend(&th[0]) == KW_OK);
             UNTIL(GET(th[0].cpu) == KW_CPU_NONE);
         }
-        if (way == QUEUED) {                /* the second caller has not begun: it goes at once */
+        if (way == QUEUED) {                /* the second caller has not begun: it goes at once
+                                             * 두 번째 호출자는 시작 전이므로 즉시 종료된다 */
             urgent(held_caller);
             UNTIL(kw_thread_state(&th[1]) == KW_THREAD_BLOCKED);
             CHECK(kw_thread_abort(&th[1]) == KW_OK);
             UNTIL(kw_thread_join(&th[1], KW_NO_WAIT) == KW_OK);
         }
-        CHECK(!could_end(&th[0]));          /* other cores still use what lies on its stack */
+        CHECK(!could_end(&th[0]));          /* other cores still use what lies on its stack
+                                             * 다른 코어들이 아직 이 스택의 내용을 쓴다 */
         CHECK(could_end(kw_thread_self()));
         CHECK(kw_thread_abort(&th[0]) == KW_OK);
         usleep(5000);
@@ -492,11 +526,13 @@ static void test_smp_call_abort(void)
         CHECK(GET(held_arg) == 0x600Du && GET(held_in) == 1u);
         if (way == PREEMPTED)
             CHECK(kw_thread_join(&th[1], KW_FOREVER) == KW_OK);
-        start(2, held_caller, KW_CORE(2));  /* held_go is 1: it only has to come through */
+        start(2, held_caller, KW_CORE(2));  /* held_go is 1: it only has to come through
+                                             * held_go가 1이므로 통과하기만 하면 된다 */
         CHECK(kw_thread_join(&th[2], KW_FOREVER) == KW_OK);
         CHECK(GET(held_in) == 99u);
     }
-    for (i = 0; i < 200u; i++) {            /* the abort meets the way into the call, too */
+    for (i = 0; i < 200u; i++) {            /* the abort meets the way into the call, too
+                                             * 호출 진입 경로에서도 중단을 시도한다 */
         held_in = held_arg = 0;
         start(0, held_caller, KW_CORE(2));
         kw_busy_wait(i % 40u);
@@ -509,9 +545,12 @@ static void test_smp_call_abort(void)
 }
 #endif
 
-/* ---- masking ------------------------------------------------------------ */
+/* ---- masking ------------------------------------------------------------
+ * 마스킹 */
 /* Two host threads raise interrupts on the core of the runner. No handler may run while the runner has them masked, and
- * never two at once. */
+ * never two at once.
+ * 호스트 스레드 두 개가 테스트 실행 코어에 인터럽트를 발생시킨다. 실행 스레드가 마스킹한 동안에는 핸들러가 실행되면 안 되며
+ * 둘이 동시에 실행돼서도 안 된다. */
 static uint32_t in_isr, overlap, isr_runs;
 static int inject;
 
@@ -529,7 +568,8 @@ static void *injector(void *arg)
 {
     while (GET(inject)) {
         kw_sim_isr((uint32_t)(uintptr_t)arg, slow_isr, NULL);
-        usleep(50);                 /* waiting handlers and the thread get the core in no order: leave it a gap */
+        usleep(50);                 /* waiting handlers and the thread get the core in no order: leave it a gap
+                                     * 대기 중인 핸들러와 스레드가 코어를 얻는 순서가 정해져 있지 않아 틈을 둔다 */
     }
     return NULL;
 }
@@ -546,13 +586,14 @@ static void test_masking(void)
     for (i = 0; i < 40; i++) {
         key = kw_irq_lock();
         before = GET(isr_runs);
-        CHECK(GET(in_isr) == 0);                    /* the mask waited for the one that ran */
+        CHECK(GET(in_isr) == 0);                    /* the mask waited for the one that ran
+                                                     * 마스킹할 때 실행 중이던 핸들러를 기다렸다 */
         usleep(300);
         CHECK(GET(isr_runs) == before && GET(in_isr) == 0);
         kw_irq_unlock(key);
         usleep(100);
     }
-    for (i = 0; i < 2000 && GET(isr_runs) <= 10u; i++)      /* unmasked: they do run */
+    for (i = 0; i < 2000 && GET(isr_runs) <= 10u; i++)      /* unmasked: they do run / 마스킹을 풀면 실제로 실행된다 */
         usleep(1000);
     PUT(inject, 0);
     for (i = 0; i < 2; i++)
@@ -562,11 +603,14 @@ static void test_masking(void)
     stay(KW_AFFINITY_ANY);
 }
 
-/* ---- interrupt lines ---------------------------------------------------- */
-#if KW_CFG_DRIVER_MODEL                 /* the driver core masks and counts a line that no driver serves */
+/* ---- interrupt lines ----------------------------------------------------
+ * 인터럽트 라인 */
+#if KW_CFG_DRIVER_MODEL                 /* the driver core masks and counts a line that no driver serves
+                                         * 드라이버가 처리하지 않는 라인은 드라이버 코어가 마스킹하고 횟수를 센다 */
 #include <kw/device.h>
 #define RUNS() GET(kw_irq_spurious)
-#else                                   /* without it the port calls this one, which also looks at the context */
+#else                                   /* without it the port calls this one, which also looks at the context
+                                         * 드라이버 코어가 없으면 포트가 이 함수를 호출한다. 호출 문맥도 확인한다 */
 static uint32_t line_runs;
 void kw_irq_dispatch(uint32_t line)
 {
@@ -579,14 +623,15 @@ void kw_irq_dispatch(uint32_t line)
 
 static uint32_t line_of(uint32_t i) { return 5u + (i & 1u); }
 
-/* Delivery number n has been made and its handler, that of line l, has returned. */
+/* Delivery number n has been made and its handler, that of line l, has returned.
+ * n번째 전달이 끝나 라인 l의 핸들러가 복귀했다. */
 static int wait_runs(uint32_t n, uint32_t l)
 {
     int i;
 
     for (i = 0; i < 2000 && RUNS() != n; i++)
         (void)kw_thread_sleep(1);
-    kw_arch_irq_sync(l);                        /* the line is masked after the count */
+    kw_arch_irq_sync(l);                        /* the line is masked after the count / 횟수를 센 뒤 라인을 마스킹한다 */
     return RUNS() == n;
 }
 
@@ -594,7 +639,7 @@ static void test_lines(void)
 {
     uint32_t key, c, n = RUNS(), i, after;
 
-    kw_sim_irq_raise(5);                                    /* disabled: stays latched */
+    kw_sim_irq_raise(5);                                    /* disabled: stays latched / 비활성화해도 래치 상태를 유지한다 */
     (void)kw_thread_sleep(5);
     CHECK(RUNS() == n);
     CHECK(kw_arch_irq_enable(5, 1) == KW_OK && wait_runs(++n, 5));
@@ -604,13 +649,15 @@ static void test_lines(void)
             CHECK(kw_arch_irq_enable(line_of(i), 1) == KW_OK);
             key = kw_spin_lock(&sl);
             if ((i & 2u) != 0u)
-                kw_arch_irq_pend(line_of(i));               /* a request of software, or */
+                kw_arch_irq_pend(line_of(i));               /* a request of software, or / 소프트웨어 요청 또는 */
             else
-                kw_sim_irq_raise(line_of(i));               /* as the model of a device would, masked */
-            CHECK(c != KW_CFG_IRQ_CORE || RUNS() == n);     /* latched only */
+                kw_sim_irq_raise(line_of(i));               /* as the model of a device would, masked
+                                                             * 장치 모델처럼 마스킹된 상태에서 요청한다 */
+            CHECK(c != KW_CFG_IRQ_CORE || RUNS() == n);     /* latched only / 래치만 됐다 */
             kw_spin_unlock(&sl, key);
-            CHECK(c != KW_CFG_IRQ_CORE || RUNS() == n + 1u);        /* taken at the unlock, not some time later */
-            CHECK(wait_runs(++n, line_of(i)));              /* exactly once */
+            CHECK(c != KW_CFG_IRQ_CORE || RUNS() == n + 1u);        /* taken at the unlock, not some time later
+                 * 나중으로 미루지 않고 잠금을 풀 때 처리한다 */
+            CHECK(wait_runs(++n, line_of(i)));              /* exactly once / 정확히 한 번 */
         }
         for (i = 0; i < 200; i++) {
             CHECK(kw_arch_irq_enable(line_of(i), 1) == KW_OK);
@@ -619,15 +666,18 @@ static void test_lines(void)
             kw_arch_irq_sync(line_of(i));
             after = RUNS();
             usleep(20);
-            CHECK(RUNS() == after);                         /* no handler runs or starts after the sync */
+            CHECK(RUNS() == after);                         /* no handler runs or starts after the sync
+                                                             * 동기화 후 실행 중이거나 새로 시작하는 핸들러는 없다 */
         }
-        n = RUNS();                                         /* both lines are off, their latches may be set */
+        n = RUNS();                                         /* both lines are off, their latches may be set
+                                                             * 두 라인 모두 꺼져 있지만 래치는 설정돼 있을 수 있다 */
         for (i = 0; i < 2; i++) {
             kw_sim_irq_raise(line_of(i));
             CHECK(kw_arch_irq_enable(line_of(i), 1) == KW_OK && wait_runs(++n, line_of(i)));
         }
     }
-    /* The thread on the interrupt core makes no kernel call: the line interrupts it all the same, at the next tick. */
+    /* The thread on the interrupt core makes no kernel call: the line interrupts it all the same, at the next tick.
+     * 인터럽트 코어의 스레드가 커널을 전혀 호출하지 않아도 다음 틱에 라인이 스레드를 인터럽트한다. */
     stay(KW_CORE(KW_CFG_IRQ_CORE));
     CHECK(kw_arch_irq_enable(5, 1) == KW_OK);
     kw_sim_irq_raise(5);

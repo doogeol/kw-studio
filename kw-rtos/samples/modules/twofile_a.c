@@ -1,4 +1,5 @@
-/* Example driver module in two source files. Its other half may use a function that the firmware does not have. */
+/* Example driver module in two source files. Its other half may use a function that the firmware does not have.
+ * 두 소스 파일로 된 예제 드라이버 모듈이다. 나머지 한쪽은 펌웨어에 없는 함수를 쓸 수도 있다. */
 #include <kw/kw_module.h>
 #include "modhost.h"
 #include "twofile.h"

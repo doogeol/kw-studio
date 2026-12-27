@@ -8,6 +8,7 @@ from .model import c_ident, node_ident
 from .stdprops import cpu_address, reg_entries, why_disabled
 
 # The driver core: part of every image with the driver model.
+# 드라이버 코어는 드라이버 모델을 쓰는 모든 이미지에 들어간다.
 CORE = ['core/kw_device.c', 'core/kw_irq.c', 'core/kw_drv_wait.c', 'core/kw_dma_map.c']
 
 
@@ -55,6 +56,8 @@ def emit(gen, src_name, src_dir='.'):
             irq_prio[line] = gen.prio(prio)
     # The table reaches up to the highest line of a device or of other described hardware. The
     # inter-processor interrupt is not counted: the architecture adds its line by itself.
+    # 테이블은 장치나 기술된 다른 하드웨어의 가장 높은 라인 번호까지 담는다. 프로세서 간 인터럽트는 아키텍처에서 직접 라인을
+    # 추가하므로 세지 않는다.
     hw_lines = [(l, gen.prio(p)) for n, specs in gen.hw_irqs if 'ipi' not in n.labels for l, p in specs]
     lines = list(irq_owner) + [l for l, _ in hw_lines]
     n_irqs = max(lines) + 1 if lines else 0
@@ -64,6 +67,7 @@ def emit(gen, src_name, src_dir='.'):
     has_board = bool(getattr(gen.root, 'created', None))
 
     # ---- facts: numbers for C, assembly and the link script template ----
+    # C, 어셈블리와 링커 스크립트 템플릿용 수치
     f = [made, ' * Plain numbers only: read by C, by assembly and by the link script template. */',
          '#ifndef KW_DEVICETREE_FACTS_H', '#define KW_DEVICETREE_FACTS_H', '']
     rows = []
@@ -81,6 +85,7 @@ def emit(gen, src_name, src_dir='.'):
         rows.append(('KW_DT_IRQ_LINES', '%d' % num['kw,irq-lines'], 'lines of the interrupt controller'))
     rows.append(('KW_DT_NUM_IRQS', '%d' % n_irqs, 'highest line used by this image + 1, without the IPI'))
     # The line of the triggers is not counted either: kw_irq_dispatch() serves it, and not kw_soc_irq().
+    # 트리거 라인도 세지 않는다. kw_soc_irq()가 아니라 kw_irq_dispatch()가 처리한다.
     soft_lines = sum(len(specs) for n, specs in gen.hw_irqs if 'trig_soft' in n.labels)
     rows.append(('KW_DT_NUM_HW_IRQS', '%d' % (len(hw_lines) - soft_lines), 'lines of hardware without a driver, the IPI apart'))
     if has_board:
@@ -111,6 +116,7 @@ def emit(gen, src_name, src_dir='.'):
     f.append('#endif /* KW_DEVICETREE_FACTS_H */')
 
     # ---- header ----
+    # 헤더
     h = [banner, '#ifndef KW_DEVICETREE_GENERATED_H', '#define KW_DEVICETREE_GENERATED_H', '',
          '#include "devicetree_facts.h"', '#include <kw/class.h>', '']
     rows = []
@@ -261,6 +267,7 @@ def emit(gen, src_name, src_dir='.'):
     h += ['#endif /* KW_CFG_DRIVER_MODEL */', '', '#endif /* KW_DEVICETREE_GENERATED_H */']
 
     # ---- source ----
+    # 소스
     c = [banner, '#include "devicetree_generated.h"', '', '#if KW_CFG_DRIVER_MODEL', '#include <kw/dma_map.h>']
     seen = []
     for d in devs:
@@ -399,8 +406,10 @@ def emit(gen, src_name, src_dir='.'):
     c.append('#endif /* KW_CFG_DRIVER_MODEL */')
 
     # ---- CMake fragment: which drivers this image needs, facts for the build ----
+    # CMake 조각으로 이미지에 필요한 드라이버와 빌드 정보를 담는다.
     drivers, sources, module_drivers, class_names, class_sources = [], [], [], [], list(CORE)
     outside = []        # drivers directories of other roots
+                        # 다른 루트의 drivers 디렉터리
     for d in devs:
         b = d.binding
         name = b['driver']
@@ -438,6 +447,7 @@ def emit(gen, src_name, src_dir='.'):
         cm.append('set(KW_DT_LOADER_RAM_SIZE 0x%08x)' % num['kw,loader-ram-size'])
 
     # ---- the same for tools and tests ----
+    # 도구와 테스트에도 같은 정보 제공
     facts = {
         'image': gen.image, 'source': src_name, 'placeholder': bool(placeholder),
         'devices': [{
@@ -465,6 +475,7 @@ def emit(gen, src_name, src_dir='.'):
         'dma_grants': [{'owner': g['owner'].ident, 'dma': g['dma'].ident, 'chan': g['chan'], 'dirs': g['dir'], 'reg': g['reg']}
                        for g in gen.dma_grants],
         # What may send a command to an eMMC, from the root of the tree on: scripts/kwlint.py.
+        # 트리 루트 기준으로 eMMC에 명령을 보낼 수 있는 곳이다(scripts/kwlint.py).
         'mmc_sources': sorted({os.path.normpath(os.path.join('drivers', x)).replace(os.sep, '/')
                                for x in gen.classes['mmc']['sources'] + [s for b in {id(d.binding): d.binding for d in hosts}.values()
                                                                          for s in b['_sources']]}) if hosts else [],
@@ -474,6 +485,7 @@ def emit(gen, src_name, src_dir='.'):
     }
 
     # ---- report ----
+    # 보고서
     rep = ['devicetree report for %s  (%s)' % (src_name, what), '', 'devices, in probe order:']
     for i, d in enumerate(devs):
         rep.append(('  %2d  %-9s %-36s %-9s class %-9s%s%s%s%s%s' % (
@@ -511,6 +523,8 @@ def emit(gen, src_name, src_dir='.'):
                 for g in gen.dma_grants]
     rep += ['', 'notes:'] + (['  ' + n for n in gen.notes] or ['  (none)'])
     # A driver may size its data by the largest table of the image. One that is loadable here may not: see emit_dtcfg().
+    # 드라이버는 이미지에서 가장 큰 표에 맞춰 데이터 크기를 정할 수 있다. 여기서 로드 가능한 드라이버는 그렇게 하면 안
+    # 된다(emit_dtcfg() 참조).
     own = {}
     closed = (gen.dma_closed[0][0], gen.dma_closed[-1][0] + gen.dma_closed[-1][1] - 1) if gen.dma_closed else None
     for b in gen.bindings.values():

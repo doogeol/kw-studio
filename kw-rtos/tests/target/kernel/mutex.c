@@ -1,6 +1,9 @@
 /* Three threads of different priority with one mutex and every kind of call: without limit, with a limit that runs out, as
  * an attempt, with interrupts masked, twice, and an unlock by somebody else. tests/emu/kernel/run_mutex.py looks at the
- * mutex and the threads whenever no core has interrupts masked. */
+ * mutex and the threads whenever no core has interrupts masked.
+ * 우선순위가 다른 스레드 세 개가 mutex 하나로 모든 호출 방식을 사용한다. 무제한 대기, 시간 초과, 즉시 시도, 인터럽트 마스킹,
+ * 두 번 획득, 다른 쪽에서 잠금 해제를 시험한다. tests/emu/kernel/run_mutex.py가 모든 코어의 인터럽트 마스킹이 풀릴 때마다
+ * mutex와 스레드를 살핀다. */
 #include "test_image.h"
 
 #define WORKERS 3u
@@ -12,7 +15,8 @@ static uint32_t stacks[WORKERS][192];
 static uint32_t inside, running = WORKERS;
 static kw_mutex_t done_lock;
 
-/* The runner reads these: where things are, and how often each end of a call was seen. */
+/* The runner reads these: where things are, and how often each end of a call was seen.
+ * 실행기가 각 위치와 호출 종료 방식별 관측 횟수를 읽는다. */
 KW_USED const uint32_t *volatile places;
 KW_USED volatile uint32_t bad, taken, refused, timed_out, masked_out;
 static uint32_t table[9 + WORKERS];
@@ -45,7 +49,7 @@ static void worker(void *arg)
             if (kind == 3u && (kw_mutex_lock(&mutex, KW_FOREVER) != KW_OK || kw_mutex_unlock(&mutex) != KW_OK))
                 add(&bad);
             if (kind == 4u && (seed >> 20) % 8u == 0u)
-                kw_thread_sleep(2);                     /* the limit of the others runs out */
+                kw_thread_sleep(2);                     /* the limit of the others runs out / 다른 쪽의 제한 시간이 끝난다 */
             inside--;
             if (kw_mutex_unlock(&mutex) != KW_OK)
                 add(&bad);

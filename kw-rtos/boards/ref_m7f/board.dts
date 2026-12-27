@@ -1,5 +1,7 @@
 /* Reference board, Cortex-M7 with FPU: DesignWare Mobile Storage Host with DMA, boot from NOR flash. The SoC is
- * made up: see soc/kwref_arm/soc.dtsi. */
+ * made up: see soc/kwref_arm/soc.dtsi.
+ * FPU가 있는 Cortex-M7 기준 보드다. DesignWare Mobile Storage Host는 DMA를 쓰고 NOR 플래시로 부팅한다. 가상의
+ * SoC다(soc/kwref_arm/soc.dtsi 참조). */
 /dts-v1/;
 #define KWREF_CPU_M7F		/* TEMPORARY: the placeholder SoC stands for four chips, see its soc.dtsi */
 #include "soc.dtsi"
@@ -52,7 +54,7 @@
 			partition@0 {
 				label = "fs";
 				kw,index = <0>;
-				reg = <0x0 0x0 0x1 0x00000000>;	/* 4 GiB, in bytes */
+				reg = <0x0 0x0 0x1 0x00000000>;	/* 4 GiB, in bytes / 4 GiB를 바이트로 표시한 값 */
 			};
 		};
 	};
@@ -61,14 +63,16 @@
 &spi0 {
 	status = "okay";
 
-	/* TEMPORARY, as the rest of the board: GigaDevice GD25Q64E: 64 Mbit. Another part has the same ID. */
+	/* TEMPORARY, as the rest of the board: GigaDevice GD25Q64E: 64 Mbit. Another part has the same ID.
+	 * 보드의 나머지와 마찬가지로 임시 설정이다. GigaDevice GD25Q64E는 64 Mbit다. 다른 부품도 같은 ID를 쓴다. */
 	nor0: flash@0 {
 		compatible = "jedec,spi-nor";
 		reg = <0>;
-		size = <KB(8192)>;		/* capacity in BYTES: the partitions are checked against it */
+		size = <KB(8192)>;		/* capacity in BYTES: the partitions are checked against it
+                                                 * 바이트 단위 용량으로 파티션을 검사한다. */
 		spi-max-frequency = <50000000>;
 		kw,part = <KW_NOR_GD25Q64E>;
-		spi-rx-bus-width = <4>;		/* IO2 and IO3 go to the controller only */
+		spi-rx-bus-width = <4>;		/* IO2 and IO3 go to the controller only / IO2와 IO3은 컨트롤러에만 연결한다. */
 		spi-tx-bus-width = <4>;
 
 		partitions {
@@ -110,5 +114,6 @@
 &wdt0 {
 	status = "okay";
 	timeout-sec = <5>;
-	kw,always-on;			/* keeps running in kw_pm_suspend(), and so does its clock */
+	kw,always-on;			/* keeps running in kw_pm_suspend(), and so does its clock
+                                         * kw_pm_suspend() 중에도 클록과 함께 계속 동작한다. */
 };

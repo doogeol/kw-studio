@@ -1,7 +1,7 @@
 /*
  * The four boot slots on a NOR chip, medium 3 of the boot contract. Behind boards/sim/board.dts and
  * tests/drivers/spi/spi.overlay.dts.
- */
+ * 부트 규약의 매체 3인 NOR 칩에 부트 slot 4개를 둔다. boards/sim/board.dts와 tests/drivers/spi/spi.overlay.dts 뒤에 적용한다. */
 &spi0 {
 	nor0: flash@0 {
 		compatible = "jedec,spi-nor";

@@ -1,4 +1,5 @@
-/* One command of the block; the caller has the device for itself. KW_OK; KW_ETIMEOUT, KW_EISR: the command was stopped. */
+/* One command of the block; the caller has the device for itself. KW_OK; KW_ETIMEOUT, KW_EISR: the command was stopped.
+ * 블록 명령 하나를 실행하며 호출자가 장치를 독점한다. 성공하면 KW_OK, 명령이 중단되면 KW_ETIMEOUT 또는 KW_EISR이다. */
 static int @NAME@_run(const struct kw_device *dev, uint32_t cmd, uint32_t cell, uint32_t *data)
 {
     struct @NAME@_data *d = dev->data;
@@ -12,7 +13,8 @@ static int @NAME@_run(const struct kw_device *dev, uint32_t cmd, uint32_t cell, 
     wr(dev, @UP@_CMD, cmd);
     r = kw_drv_wait(&d->wait, dev, @NAME@_isr, 10000u);
     if (r != KW_OK) {
-        key = kw_drv_spin_lock(&d->irq_lock);       /* the command may end now: no later wait may see that */
+        key = kw_drv_spin_lock(&d->irq_lock);       /* the command may end now: no later wait may see that
+                                                     * 지금 명령이 끝날 수 있으므로 이후의 대기에서는 이 완료를 보면 안 된다. */
         wr(dev, @UP@_CMD, @UP@_CMD_ABORT);
         wr(dev, @UP@_STATUS, @UP@_ST_DONE);
         kw_drv_spin_unlock(&d->irq_lock, key);

@@ -1,7 +1,8 @@
 /*
  * A chip with another integration of the DMA-250, behind dma250.overlay.dts: the context memory is tied off, each channel has
  * its own line, its clock has a gate, and nobody vouches for the size of a trigger block.
- */
+ * dma250.overlay.dts 뒤에 적용할 다른 DMA-250 통합 구성의 칩이다. 문맥 메모리 연결은 고정돼 있고 채널마다 선이 있다. 클록에는
+ * 게이트가 있으며 트리거 블록 크기를 보장하지 않는다. */
 / {
 	osc: clock-48000000 {
 		compatible = "fixed-clock";

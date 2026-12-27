@@ -1,4 +1,5 @@
-/* Cases of T4 for the recovery stream (contract 3.3): the image file in blocks of 512 bytes, each asked for with '?'. */
+/* Cases of T4 for the recovery stream (contract 3.3): the image file in blocks of 512 bytes, each asked for with '?'.
+ * 복구 스트림에 대한 T4 사례(규약 3.3). 이미지 파일을 512바이트 블록으로 나누고 블록마다 '?'로 요청한다. */
 #include "harness.h"
 #include "tests.h"
 #include "mkimg.h"
@@ -13,7 +14,8 @@ static void send(const struct img *i)
     uart.len = img_len(i);
 }
 
-/* The ROM must have answered with n times '?' and then this, `code` < 0: 'K'; else 'E' and the code. */
+/* The ROM must have answered with n times '?' and then this, `code` < 0: 'K'; else 'E' and the code.
+ * ROM은 '?'를 n번 보낸 뒤 `code` < 0이면 'K'를, 그 외에는 'E'와 해당 코드를 보내야 한다. */
 static void answered(uint32_t n, int code)
 {
     uint32_t i;
@@ -54,7 +56,8 @@ static void images(void)
     expect_start(4, 0, 4, 0);
     answered(8 + 1 + 2, -1);
 
-    for (what = 0; what < 4; what++) {                  /* refused before or after the payload */
+    for (what = 0; what < 4; what++) {                  /* refused before or after the payload
+                                                         * 페이로드를 읽기 전이나 읽은 뒤에 거부한다 */
         static const uint32_t code[] = { 0x13, 0x17, 0x1A, 0x21 };
 
         t_case("stream: reject code %02x", code[what]);
@@ -72,7 +75,8 @@ static void images(void)
 static void line_errors(void)
 {
     static const struct { uint32_t at, ms, n, code; } gap[] = {
-        { 0, 1900, 0, 0 }, { 0, 2100, 1, 0x10 },        /* 2 s for the first byte of a block, 1 s for each other one */
+        { 0, 1900, 0, 0 }, { 0, 2100, 1, 0x10 },        /* 2 s for the first byte of a block, 1 s for each other one
+                                                         * 블록의 첫 바이트는 2 s, 나머지는 바이트마다 1 s */
         { 100, 900, 0, 0 }, { 100, 1100, 1, 0x10 },
         { 512, 1900, 0, 0 }, { 512, 2100, 2, 0x10 },
         { 4096, 1900, 0, 0 }, { 4096, 2100, 9, 0x20 },
@@ -116,7 +120,8 @@ static void line_errors(void)
     expect_start(4, 0, 4, 1);
 
 #ifdef KW_TEST_ENV
-    /* No storage between two attempts: the next one sets up the UART at once, and 'E' and the code must have left the line. */
+    /* No storage between two attempts: the next one sets up the UART at once, and 'E' and the code must have left the line.
+     * 두 시도 사이에 저장 장치 접근이 없다. 다음 시도에서 UART를 즉시 설정하므로 그 전에 'E'와 코드의 전송이 끝나야 한다. */
     for (n = 0; n < 2; n++) {
         t_case("stream: refused %s the payload, then the next attempt without storage between", n ? "after" : "before");
         world_new();
@@ -148,7 +153,8 @@ static void line_errors(void)
     t_case("stream: the transmitter is dead");
     world_new();
     uart.tx_dead = 1;
-    start.max_rounds = 2;               /* the longest time without a service lies between two rounds */
+    start.max_rounds = 2;               /* the longest time without a service lies between two rounds
+                                         * 서비스 간격은 두 회차 사이가 가장 길다 */
     boot();
     CHECK(run.outcome == GAVE_UP && !run.answer_len, "outcome %d", run.outcome);
     CHECK(run.kick_gap < MS(12), "%u ms without a service of the watchdog", (unsigned)(run.kick_gap / MS(1)));

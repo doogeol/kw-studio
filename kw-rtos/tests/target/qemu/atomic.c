@@ -1,17 +1,22 @@
 /* The atomic operations of one core, with LDREX / STREX (KW_ATOMIC_NATIVE) or with the interrupts masked (KW_ATOMIC_UP):
  * their results, and that none gets lost when threads that preempt each other and an interrupt handler add to one word.
  * The handler comes from a timer whose period has nothing to do with the loop, so it meets every instruction of an
- * operation, also the one between LDREX and STREX. */
+ * operation, also the one between LDREX and STREX.
+ * 단일 코어에서 LDREX / STREX(KW_ATOMIC_NATIVE) 또는 인터럽트 마스킹(KW_ATOMIC_UP)을 쓰는 원자 연산을 시험한다. 연산 결과와
+ * 서로 선점하는 스레드 및 인터럽트 핸들러가 한 워드에 더할 때 유실이 없는지 확인한다. 핸들러의 타이머 주기는 루프와 무관하므로
+ * LDREX와 STREX 사이의 명령을 포함해 연산의 모든 명령에서 인터럽트가 발생한다. */
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 
 #ifndef ADDS
-#define ADDS     60000u         /* of each thread; fewer on a slow machine */
+#define ADDS     60000u         /* of each thread; fewer on a slow machine / 각 스레드의 횟수다. 느린 장비에서는 줄인다 */
 #endif
 #define THREADS  3u
-#define TIMER0   ((volatile uint32_t *)KW_DT_TIMER0_REG_BASE)      /* CTRL, VALUE, RELOAD, INTCLEAR */
+#define TIMER0   ((volatile uint32_t *)KW_DT_TIMER0_REG_BASE)      /* CTRL, VALUE, RELOAD, INTCLEAR
+     * 레지스터는 CTRL, VALUE, RELOAD, INTCLEAR다 */
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, handled, lost;
 
 static kw_atomic_t sum, flags;
@@ -73,7 +78,8 @@ static void adder(void *arg)
 
     for (i = 0; i < ADDS; i++) {
         (void)kw_atomic_inc(&sum);
-        if (kw_atomic_or(&flags, bit) & bit)            /* its own bit: nobody else changes it */
+        if (kw_atomic_or(&flags, bit) & bit)            /* its own bit: nobody else changes it
+                                                         * 자기 비트는 다른 쪽이 바꾸지 않는다 */
             bad(__LINE__);
         if (!(kw_atomic_and(&flags, ~bit) & bit))
             bad(__LINE__);
@@ -90,7 +96,7 @@ void kw_irq_dispatch(uint32_t line)
     kw_key_t key;
 
     if (line != TEST_LINE)
-        finish(0xDEADu);                                /* the time limit of bench.c */
+        finish(0xDEADu);                                /* the time limit of bench.c / bench.c의 제한 시간 */
     TIMER0[3] = 1u;
     (void)kw_atomic_inc(&sum);
     (void)kw_atomic_xor(&flags, 0x80000000u);

@@ -57,6 +57,7 @@ def test(ctx, a):
         return min(ctx.run([*ctest, '-N']), 1)
     make = ['cmake', '--build', ctx.path(tree)]
     if choice and not ctx.dry:                      # only the programs that the chosen tests run
+                                                    # 선택한 테스트가 실행하는 프로그램만
         status, text = capture([*ctest, '--show-only=json-v1'])
         try:
             commands = [t.get('command', []) for t in json.loads(text)['tests']]
@@ -137,6 +138,7 @@ def clean(ctx, a):
         names = sorted(os.listdir(top)) if os.path.isdir(top) else []
     else:
         for name in a.board:                        # the board itself may be gone, its tree not
+                                                    # 보드 자체가 없어져도 트리는 남아 있을 수 있다.
             if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
                 raise Stop(f'"{name}" is not the name of a board')
         names = [n + suffix for b in a.board for n in ['host' if b == 'sim' else b] for suffix in ('', '-make')]

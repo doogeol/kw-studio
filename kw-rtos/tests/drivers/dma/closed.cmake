@@ -1,5 +1,7 @@
 # The register blocks that are closed to DMA (kw/drivers/dma.h), on every controller: the class core, the drivers, and a judge at the
 # bus of the controller.
+# 모든 컨트롤러에서 DMA 접근을 막은 레지스터 블록(kw/drivers/dma.h)을 검사한다. 클래스 코어와 드라이버 외에 컨트롤러 버스에서도
+# 판정한다.
 include(${CMAKE_CURRENT_LIST_DIR}/dma.inc)
 include(${KW_ROOT}/tests/harness/guard_controls.inc)
 set(dir ${CMAKE_CURRENT_LIST_DIR})
@@ -21,6 +23,7 @@ foreach(ip sim pl080 pl330 dma250)
 endforeach()
 
 # kw_dma_closed_on(<area> <ip>): behind kw_add_host_test(): which controller it is, for the source of the test.
+# kw_add_host_test() 뒤 kw_dma_closed_on(<area> <ip>)으로 테스트 소스에 어떤 컨트롤러인지 알린다.
 function(kw_dma_closed_on area ip)
   target_compile_definitions(t_${area}_c01 PRIVATE CLOSED_ON=${number_${ip}})
 endfunction()
@@ -36,6 +39,9 @@ endforeach()
 # Controls of what no layer stands for: the pass is left open behind a driver that has not asked; every transfer has the same pass; a
 # stranger's call takes the pass away; the unit is not judged; a copy of a device passes for the device; a handler that does not look
 # again; a driver that has forgotten the question.
+# 어느 계층도 대신 막아 주지 않는 결함을 확인하는 대조군이다. 드라이버가 확인하지 않은 허가가 열린 채 남는 경우, 전송마다 같은
+# 허가를 쓰는 경우, 다른 호출이 허가를 빼앗는 경우, 전송 단위를 검사하지 않는 경우, 장치 사본을 실제 장치로 인정하는 경우,
+# 핸들러가 재검사하지 않는 경우, 드라이버가 검사를 빼먹는 경우다.
 set(core ${KW_ROOT}/drivers/dma/dma_core.c)
 function(kw_dma_closed_defect name ip file good bad)
   kw_dma_control(dma_closed_${name}_control ${file} "${good}" "${bad}" ${closed_${ip}})
@@ -48,6 +54,7 @@ kw_dma_closed_defect(wrap sim ${core} "len == 0u || len - 1u > UINT32_MAX - at" 
 kw_dma_closed_defect(empty sim ${core} "len == 0u || len - 1u > UINT32_MAX - at" "len - 1u > UINT32_MAX - at && len != 0u")
 kw_dma_closed_defect(twin sim ${core} "DMA_LIFE, i < KW_DT_NUM_DEVICES && " "DMA_LIFE, ")
 # The driver gets the words of the caller, which may change under it (PL080 has read them before it touches a register).
+# 호출자의 워드를 드라이버에 직접 넘겨 처리 도중 바뀔 수 있게 한다. PL080은 레지스터 접근 전에 이미 읽는다.
 foreach(ip sim pl330 dma250)
   kw_dma_closed_defect(copies_${ip} ${ip} ${core} "    x = &own;\n" "    (void)&own;\n")
 endforeach()

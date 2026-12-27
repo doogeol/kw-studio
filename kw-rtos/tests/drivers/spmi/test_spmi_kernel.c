@@ -1,18 +1,22 @@
 /* Host test of class spmi on the REAL kernel, with one and with several simulated cores: the common cases, where threads
- * sleep and interrupts wake them, and what needs several threads. Time of the hardware moves with the ticks. */
+ * sleep and interrupts wake them, and what needs several threads. Time of the hardware moves with the ticks.
+ * 시뮬레이션 코어 하나와 여러 개로 실제 커널에서 spmi 클래스를 호스트 테스트한다. 스레드가 잠들고 인터럽트가 깨우는 공통
+ * 케이스와 여러 스레드가 필요한 경우를 시험한다. 하드웨어 시간은 틱에 따라 흐른다. */
 #include <unistd.h>
 #include "spmi_world.h"
 #include "kw_sim.h"
 #include "../i2c/late_entry.h"
 #include <kw/dtcfg/xspmi.h>
 
-/* Shared between threads. */
+/* Shared between threads.
+ * 스레드 간에 공유한다. */
 static int  get(const int *p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
 static void set(int *p, int v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
 static int  add(int *p) { return __atomic_add_fetch(p, 1, __ATOMIC_SEQ_CST); }
 static int wrong;
 
-/* The module loader: every caller of this test is firmware. */
+/* The module loader: every caller of this test is firmware.
+ * 모듈 로더에서 이 테스트의 모든 호출자는 펌웨어다. */
 const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }
 
@@ -22,8 +26,10 @@ void kw_test_boot(void)
     world_power_on();
 }
 
-/* ---- a bus that is not there yet --------------------------------------------------------------------------- */
-/* Its data is zeroed memory without a mutex: two threads that met there would make the kernel follow a NULL list. */
+/* ---- a bus that is not there yet ---------------------------------------------------------------------------
+ * 아직 없는 버스 */
+/* Its data is zeroed memory without a mutex: two threads that met there would make the kernel follow a NULL list.
+ * 장치 데이터는 mutex 없이 0으로 채운 메모리다. 두 스레드가 여기서 만나면 커널이 NULL 목록을 따라가게 된다. */
 static void knock(void *arg)
 {
     uint8_t b = 0;
@@ -52,7 +58,8 @@ static void test_cases(void)
     spmi_cases();
 }
 
-/* A thread that has asked for the lock before the driver went still has it when the next one is probed. */
+/* A thread that has asked for the lock before the driver went still has it when the next one is probed.
+ * 드라이버가 내려가기 전에 잠금을 요청한 스레드는 다음 드라이버를 probe할 때도 계속 잠금을 보유한다. */
 static void test_replaced_driver(void)
 {
     uint8_t v;
@@ -63,15 +70,18 @@ static void test_replaced_driver(void)
     CHECK(kw_spmi_read(BUS, 3, 0, &v, 1) == KW_OK && spmi0_data()->bus.lock.owner == NULL);
 }
 
-/* ---- several threads ---------------------------------------------------------------------------------------------- */
-/* Each thread flips its own bit of one register: an update that is torn apart loses the bit of the other one. */
+/* ---- several threads ----------------------------------------------------------------------------------------------
+ * 여러 스레드 */
+/* Each thread flips its own bit of one register: an update that is torn apart loses the bit of the other one.
+ * 각 스레드가 한 레지스터에서 자기 비트를 뒤집는다. 갱신이 중간에 끊기면 다른 스레드의 비트가 사라진다. */
 static void flipper(void *arg)
 {
     uint8_t bit = (uint8_t)(1u << (uintptr_t)arg);
     int i;
 
     for (i = 1; i <= 2000; i++) {
-        if (((spmi_slave_reg(s3, 0xA0) & bit) != 0u) == (i & 1))            /* not as this thread has left it */
+        if (((spmi_slave_reg(s3, 0xA0) & bit) != 0u) == (i & 1))            /* not as this thread has left it
+             * 이 스레드가 남긴 값과 다르다. */
             (void)add(&wrong);
         if (kw_spmi_update(BUS, 3, 0xA0, bit, (i & 1) ? bit : 0u) != KW_OK || ((spmi_slave_reg(s3, 0xA0) & bit) != 0u) != (i & 1))
             (void)add(&wrong);
@@ -87,7 +97,8 @@ static void test_updates(void)
     CHECK(get(&wrong) == 0 && spmi_slave_reg(s3, 0xA0) == 0u && spmi0_data()->bus.lock.owner == NULL);
 }
 
-/* ---- the driver goes and comes, the system sleeps and wakes, and threads use the bus ----------------------------------- */
+/* ---- the driver goes and comes, the system sleeps and wakes, and threads use the bus -----------------------------------
+ * 드라이버가 내려가고 올라오며 시스템이 잠들고 깨는 동안 스레드가 버스를 쓴다. */
 static int stop_load, moved;
 static void load(void *arg)
 {
@@ -101,7 +112,8 @@ static void load(void *arg)
         if (r == KW_OK && v == 0x3D)
             (void)add(&moved);
         else if (r == KW_ENODEV)
-            (void)kw_thread_sleep(1);       /* a refused call reaches no point at which this port switches threads */
+            (void)kw_thread_sleep(1);       /* a refused call reaches no point at which this port switches threads
+                                             * 거부된 호출은 이 포트에서 스레드를 전환하는 지점까지 가지 않는다. */
         else
             (void)add(&wrong);
     }
@@ -132,8 +144,10 @@ static void test_under_load(void)
     CHECK(get(&wrong) == 0 && get(&moved) > 0 && clockless == 0u);
 }
 
-/* ---- a handler that comes late ------------------------------------------------------------------------------------------ */
-static int late_armed, late_state;          /* 1: a handler stands in front of its lock; 2: it goes on, and the clock is off */
+/* ---- a handler that comes late ------------------------------------------------------------------------------------------
+ * 늦게 오는 핸들러 */
+static int late_armed, late_state;          /* 1: a handler stands in front of its lock; 2: it goes on, and the clock is off
+                                             * 1이면 핸들러가 잠금 직전에 멈춰 있다. 2이면 계속 진행하며 클록은 꺼져 있다. */
 void late_entry(void)
 {
     uint32_t i;
@@ -148,7 +162,9 @@ void late_entry(void)
 }
 
 /* The handler of the bus has been entered and stands in front of its lock when another core suspends the system: it gets the
- * lock when the block has no clock any more. No tick comes meanwhile, so this thread looks by itself. */
+ * lock when the block has no clock any more. No tick comes meanwhile, so this thread looks by itself.
+ * 버스 핸들러가 진입해 잠금 직전에 서 있을 때 다른 코어가 시스템을 중단한다. 블록의 클록이 꺼진 뒤에야 핸들러가 잠금을 잡는다.
+ * 그사이에 틱이 오지 않아 이 스레드가 직접 확인한다. */
 static void suspend_past_the_handler(void)
 {
     uint32_t i;
@@ -170,7 +186,8 @@ static void test_late_handler(void)
     CHECK(kw_spmi_read(BUS, 3, 0xB0, &v, 1) == KW_OK && v == 0x3D);
     set(&late_state, 0);
     set(&late_armed, 1);
-    kw_sim_irq_raise(KW_DT_SPMI0_IRQ);          /* a second entry for the same cause, as behind a slow write to the bus */
+    kw_sim_irq_raise(KW_DT_SPMI0_IRQ);          /* a second entry for the same cause, as behind a slow write to the bus
+                                                 * 버스 쓰기가 느릴 때처럼 같은 원인으로 두 번째 진입한다. */
     suspend_past_the_handler();
     CHECK(kw_spmi_read(BUS, 3, 0xB0, &v, 1) == KW_OK && v == 0x3D && clockless == 0u);
     CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);

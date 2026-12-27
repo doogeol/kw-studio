@@ -10,12 +10,19 @@
  * QEMU has the three as machines mps2-an385, mps2-an386 and mps2-an500.
  *
  * A device is off until a board enables it.
- */
+ * Arm V2M-MPS2 보드의 FPGA에 구현한 칩들은 Cortex-M 코어 하나와 Cortex-M System Design Kit(CMSDK)의 주변장치를 공통으로 쓴다.
+ * 코어 종류와 그에 따른 차이는 파생 칩의 soc.dtsi에 있다. 수치는 실제 문서에서 가져왔다. AN385(Arm DAI 0385D, V2M-MPS2의
+ * Cortex-M3 SMM)의 표 3-1 메모리 맵, 3-3 APB, 4-2 클록, 5-1 인터럽트와 AN386(Arm DAI 0386C, V2M-MPS2의 Cortex-M4 SMM)의 같은
+ * 표를 참고했다. AN500(Arm DAI 0500B, V2M-MPS2+의 Cortex-M7 SMM)의 같은 표에는 UART1이 없다. CMSDK는 Arm DDI 0479D의 4.2 APB
+ * 타이머, 4.3 APB UART, 4.4 듀얼 타이머를 참고했다. QEMU에는 세 칩이 각각 mps2-an385, mps2-an386, mps2-an500으로 있다. 보드가
+ * 활성화하기 전까지 장치는 꺼져 있다. */
 #include "armv7-m.dtsi"
 
 &nvic {
 	/* The notes do not say it. 3 is the least that ARMv7-M allows (DDI 0403, B1.5.4), so it is right whatever the
-	 * chip has: further bits stay 0. QEMU has 8. */
+	 * chip has: further bits stay 0. QEMU has 8.
+	 * 문서에 명시되지 않았다. 3은 ARMv7-M이 허용하는 최솟값(DDI 0403, B1.5.4)이므로 추가 비트를 0으로 두면 모든 칩에서
+	 * 맞는다. QEMU에는 8비트가 있다. */
 	arm,num-irq-priority-bits = <3>;
 };
 
@@ -26,30 +33,36 @@
 	chosen {
 		kw,code-ram = &ssram1;
 		kw,data-ram = &ssram23;
-		kw,loader-ram-size = <0x4000>;	/* as on the other boards; QEMU and the MPS2 load without a loader in RAM */
+		kw,loader-ram-size = <0x4000>;	/* as on the other boards; QEMU and the MPS2 load without a loader in RAM
+                                                 * 다른 보드와 같다. QEMU와 MPS2는 RAM에 로더를 두지 않고 로드한다. */
 		kw,irq-lines = <32>;
 	};
 
 	/* The core starts here: the board controller of the MPS2 maps this RAM to address 0 (zbt_boot_ctrl). It lies in
-	 * the region Code and is used as program memory. There is no other place for a program, so no kw,rom. */
+	 * the region Code and is used as program memory. There is no other place for a program, so no kw,rom.
+	 * 코어는 여기서 시작한다. MPS2 보드 컨트롤러가 이 RAM을 주소 0에 매핑한다(zbt_boot_ctrl). Code 영역에 있어 프로그램
+	 * 메모리로 쓴다. 프로그램을 둘 다른 공간이 없어 kw,rom은 없다. */
 	ssram1: memory@0 {
 		device_type = "memory";
-		reg = <0x00000000 0x400000>;		/* 4 MB (ZBTSRAM 1), seen a second time at 0x00400000 */
+		reg = <0x00000000 0x400000>;		/* 4 MB (ZBTSRAM 1), seen a second time at 0x00400000
+                                                         * 4 MB(ZBTSRAM 1)로 0x00400000에도 보인다. */
 	};
 
 	ssram23: memory@20000000 {
 		device_type = "memory";
-		reg = <0x20000000 0x400000>;		/* 4 MB (ZBTSRAM 2 and 3), seen a second time at 0x20400000 */
+		reg = <0x20000000 0x400000>;		/* 4 MB (ZBTSRAM 2 and 3), seen a second time at 0x20400000
+                                                         * 4 MB(ZBTSRAM 2와 3)로 0x20400000에도 보인다. */
 	};
 
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		cpu0: cpu@0 { reg = <0>; };		/* compatible: the derived chip */
+		cpu0: cpu@0 { reg = <0>; };		/* compatible: the derived chip / compatible은 파생 칩을 지정한다. */
 	};
 
-	/* SYSCLK: clock of the core and of the APB peripherals. */
+	/* SYSCLK: clock of the core and of the APB peripherals.
+	 * SYSCLK는 코어와 APB 주변장치의 클록이다. */
 	sysclk: clock-25000000 {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -63,7 +76,9 @@
 		ranges;
 
 		/* Priorities (second cell) are the choice of this file, not a fact of the chip: 0 most urgent .. 7. One for all
-		 * lines: every further level needs more handler stack (drivers/core/kw_irq.c). */
+		 * lines: every further level needs more handler stack (drivers/core/kw_irq.c).
+		 * 우선순위(두 번째 셀)는 칩에 고정된 값이 아니라 이 파일에서 정한다. 범위는 0(가장 높음)~7이다. 단계가 늘
+		 * 때마다 핸들러 스택이 더 필요하므로 모든 라인에 한 단계만 쓴다(drivers/core/kw_irq.c). */
 		timer0: timer@40000000 {
 			compatible = "arm,cmsdk-timer";
 			reg = <0x40000000 0x1000>;
@@ -81,7 +96,9 @@
 		};
 
 		/* Line 12, one for the overrun of the UARTs 0, 1 and 2 together, belongs to no node: a line has one device.
-		 * An overrun is seen in the STATE register as well. */
+		 * An overrun is seen in the STATE register as well.
+		 * 라인 12는 UART 0, 1, 2의 오버런을 함께 처리한다. 라인 하나에는 장치 하나만 연결하므로 어느 노드에도 할당하지
+		 * 않는다. 오버런은 STATE 레지스터에서도 확인할 수 있다. */
 		uart0: serial@40004000 {
 			compatible = "arm,cmsdk-uart";
 			reg = <0x40004000 0x1000>;

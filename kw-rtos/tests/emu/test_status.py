@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 from kwcli import ident, link, run, status                                      # noqa: E402
 
 STEPS = 2_000_000_000                                   # a limit only: the test ends the program
+                                                        # 상한일 뿐이며 테스트가 프로그램을 끝낸다.
 ELF, DT = '', ''
 
 
@@ -50,7 +51,9 @@ class Status(unittest.TestCase):
         for d in r['devices']:
             self.assertEqual((d['state'], d['error']), ('ready', None))
             self.assertNotIn('device ', d['name'])          # every one has the name of its label
+                                                            # 각각 레이블과 이름이 같다.
         # Loads: while this shell sleeps in between, the cores have nothing to do.
+        # 부하를 본다. 셸이 중간에 잠든 동안 코어는 할 일이 없다.
         end = self.device.now() + 1
         while self.device.now() < end:
             self.device.read(0.2)

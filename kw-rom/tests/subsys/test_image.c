@@ -1,4 +1,5 @@
-/* T3: every check of contract 2.3 at its edge, and the order of the checks. T9: what a start may write to RAM. */
+/* T3: every check of contract 2.3 at its edge, and the order of the checks. T9: what a start may write to RAM.
+ * T3에서 규약 2.3의 각 검사에 대해 경곗값과 검사 순서를 확인한다. T9에서는 시동 시 RAM에 써도 되는 범위를 확인한다. */
 #include "harness.h"
 #include "tests.h"
 #include "mkimg.h"
@@ -7,20 +8,24 @@
 #define MEDIUM (KW_DT_BOOT_NOR ? 3u : (uint32_t)KW_DT_BOOT_EMMC)
 #define BASE   ((uint32_t)KW_DT_CODE_RAM_BASE)
 #define SIZE   ((uint32_t)KW_DT_CODE_RAM_SIZE)
-#define BL1_MAX 61440u                  /* slot size - 4096: contract 3 */
+#define BL1_MAX 61440u                  /* slot size - 4096: contract 3 / 규약 3에서 정한 slot 크기 - 4096 */
 #define FW_MAX  454656u
 
 static struct img im;
 static uint32_t im_slot;
 
-static void good(uint32_t slot)         /* begins a case: an image that passes, to be spoiled by the test */
+static void good(uint32_t slot)         /* begins a case: an image that passes, to be spoiled by the test
+                                         * 테스트를 시작할 때 검사를 통과하는 이미지를 만든다. 테스트에서 이 이미지를
+                                         * 손상시킨다 */
 {
     im_slot = slot;
     img_init(&im, slot, 5);
 }
 
 /* Runs the image alone on the medium. code 0: it must start. Else it must be refused with that code; a code below 0x20
- * also means that nothing was loaded, which boot() checks. */
+ * also means that nothing was loaded, which boot() checks.
+ * 매체에 이 이미지만 두고 실행한다. code가 0이면 반드시 시동해야 한다. 그 외에는 해당 코드로 거부해야 한다. 코드가 0x20
+ * 미만이면 아무것도 적재하지 않아야 하며 boot()에서 이를 확인한다. */
 static void verdict(uint32_t code, const char *what)
 {
     t_case("%s", what);
@@ -66,7 +71,8 @@ static void sizes(void)
     }
 }
 
-/* Sizes that would wrap in 32 bits. */
+/* Sizes that would wrap in 32 bits.
+ * 32비트로 계산하면 오버플로가 나는 크기 */
 static void wrapping_sizes(void)
 {
     static const uint32_t size[] = { 0xFFFFFFFF, 0xFFFFFE00, 0xFFFFFE01, 0x80000000, 0xFFFFF000 };
@@ -81,7 +87,8 @@ static void wrapping_sizes(void)
 
 static void window(void)
 {
-    const uint32_t n = 2048;            /* bytes that the image in good(3) takes when its size is n */
+    const uint32_t n = 2048;            /* bytes that the image in good(3) takes when its size is n
+                                         * good(3)의 이미지 크기가 n일 때 이미지가 차지하는 바이트 수 */
 
     good(3); at(BASE);                                      verdict(0, "at the base of code RAM");
     good(3); at(BASE - 4);                                  verdict(0x18, "4 bytes below code RAM");
@@ -148,11 +155,13 @@ static void identities(void)
     uint32_t n;
 
     good(3); im.n_ids = 0;                                  verdict(0x17, "n_ids 0");
-    for (n = 7; n <= 9; n++) {                              /* the only match is the last entry there is */
+    for (n = 7; n <= 9; n++) {                              /* the only match is the last entry there is
+                                                             * 마지막 항목만 일치한다 */
         good(3); im.ids[0] = 0x4B7Eu; im.ids[7] = KW_DT_CHIP_ID; im.n_ids = (uint8_t)n;
         verdict(n < 8 ? 0x17 : 0, "match in the entry 7");
     }
-    good(3); im.ids[0] = 0x4B7Eu; im.n_ids = 255; im.reserved = 0;      /* must not read on behind the table */
+    good(3); im.ids[0] = 0x4B7Eu; im.n_ids = 255; im.reserved = 0;      /* must not read on behind the table
+         * 표 끝을 넘어 계속 읽으면 안 된다 */
     verdict(0x17, "n_ids 255 without a match");
     good(3); im.ids[0] = 0x4B7Eu | (uint32_t)KW_DT_CHIP_ID << 16; verdict(0x17, "the chip id in the place of a board id");
 #ifdef KW_TEST_ENV
@@ -175,7 +184,9 @@ static void identities(void)
 #endif
 }
 
-/* "In this order; the first failure is the slot's reject code": two faults in one header, every pair of checks. */
+/* "In this order; the first failure is the slot's reject code": two faults in one header, every pair of checks.
+ * "이 순서로 검사하며 처음 실패한 검사의 코드가 그 slot의 거부 코드다." 헤더 하나에 결함 두 개를 넣고 가능한 모든 검사 쌍을
+ * 시험한다. */
 static void spoil(uint32_t check)
 {
     switch (check) {
@@ -220,7 +231,9 @@ void test_limits(void)
 }
 
 /* T9. boot() compares RAM after every scenario of every test. Here are the starts that write in the most
- * places: a refused candidate, the edges of code RAM, padding and signature blocks. */
+ * places: a refused candidate, the edges of code RAM, padding and signature blocks.
+ * T9. 모든 테스트의 각 시나리오가 끝나면 boot()에서 RAM을 비교한다. 여기서는 거부한 후보, 코드 RAM 양 끝, 패딩, 서명 블록 등
+ * 쓰기 위치가 가장 다양한 시동 사례를 다룬다. */
 void test_ram(void)
 {
     uint32_t slot;

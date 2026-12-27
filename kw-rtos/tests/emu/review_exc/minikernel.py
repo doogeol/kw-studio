@@ -12,6 +12,7 @@ its registers must be what they were when it was interrupted, and the switches m
 from .support import Checks, Rig, assemble, program
 
 STACK = 512                                       # bytes per thread, naturally aligned: one MPU region
+                                                  # 스레드당 바이트 수다. 크기에 맞게 정렬한 MPU 영역 하나다.
 
 
 def hog(name, index, seed, step, privileged):
@@ -323,6 +324,7 @@ class Watch:
         cpu, read = self.cpu, self.machine.read32
         if cpu.ipsr:
             if self.in_thread:                    # first instruction of the handler: rebuild the thread's registers
+                                                  # 핸들러의 첫 명령에서 스레드 레지스터를 복원한다.
                 frame = cpu.psp
                 word = [read(frame + 4 * i) for i in range(8)]
                 sp = frame + 0x20 + (word[7] >> 7 & 4)
@@ -336,6 +338,7 @@ class Watch:
                 self.resumed += 1
                 now = cpu.regs[:15] + [pc, cpu.xpsr]
                 first = 1 if self.machine.read16(pc - 2) == 0xDF01 else 0     # SVC #1 returns a value in r0
+                    # SVC #1은 r0에 값을 반환한다.
                 if now[first:] != before[first:] or cpu.msp != self.top:
                     self.wrong.append((hex(pc), [hex(v) for v in now], [hex(v) for v in before], hex(cpu.msp)))
 
@@ -357,6 +360,7 @@ def check_schedule(log):
 def run(out, quick):
     checks, switches = Checks("a preemptive kernel"), 300 if quick else 1800
     variants = {                                  # period, SHPR2, SHPR3, CONTROL, machine options
+                                                  # 주기, SHPR2, SHPR3, CONTROL, 머신 옵션
         'lockstep': (211, 0, 0xC0C00000, 2, {}),
         'tick-above-pendsv': (173, 0x80000000, 0x40C00000, 2, {}),
         'cycles': (307, 0, 0xC0C00000, 2, {'schedule': 'cycles'}),
@@ -374,6 +378,7 @@ def run(out, quick):
             text = source(period + 14 * i, shpr2, shpr3, switches, control, options.get('mpu', False), 0x20008000 + 0x10000 * i)
             paths.append(assemble(out, f"minikernel_{i}", text, rom=0x10000 * i, ram=0x20000000 + 0x10000 * i))
         for watched in (True, False):             # with the trace hook, and at full speed
+                                                  # 추적 훅을 켠 경우와 최고 속도로 실행하는 경우
             rig = Rig(*paths, ncores=cores, bases=[0x10000 * i for i in range(cores)], **options)
             watches = [Watch(rig.machine, cpu, elf) for cpu, elf in zip(rig.machine.cores, rig.elfs)]
             if watched:
@@ -391,6 +396,7 @@ def run(out, quick):
                 checks.check(not check_schedule(log), ident + "-order", f"round robin: {check_schedule(log)[:3]}")
                 if watched:
                     # Fewer resumptions than switches: a tick during PendSV switches again before the thread runs.
+                    # PendSV 도중 틱이 오면 스레드가 실행되기 전에 다시 전환하므로 재개 횟수가 전환 횟수보다 적다.
                     checks.check(not watches[i].wrong and watches[i].resumed > switches // 2, ident + "-registers",
                                  f"registers after an interruption: {watches[i].wrong[:1]}, {watches[i].resumed} resumptions")
                     resumed += watches[i].resumed

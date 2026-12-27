@@ -1,4 +1,5 @@
-/* A firmware whose first thread copies a block with every function of class dma: a consumer without a devicetree node. */
+/* A firmware whose first thread copies a block with every function of class dma: a consumer without a devicetree node.
+ * 첫 스레드가 dma 클래스의 모든 함수로 블록을 복사하는 펌웨어다. 사용자의 devicetree 노드는 없다. */
 #include <kw/kw.h>
 #include <kw/dma_map.h>
 #include <kw/drivers/dma.h>
@@ -29,7 +30,7 @@ static int copy(const struct kw_device *dev)
         if (r == KW_OK)
             r = kw_dma_wait(dev, 7u, 1000u);
         if (kw_dma_status(dev, 7u, NULL) == KW_DMA_BUSY || kw_dma_stop(dev, 7u, &left) == KW_ETIMEOUT)
-            return KW_ETIMEOUT;                 /* the buffers stay mapped */
+            return KW_ETIMEOUT;                 /* the buffers stay mapped / 버퍼 매핑을 유지한다 */
         kw_dma_unmap(to, sizeof to, KW_DMA_FROM_DEVICE, x.dst);
     }
     kw_dma_unmap(from, sizeof from, KW_DMA_TO_DEVICE, x.src);

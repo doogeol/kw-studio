@@ -1,6 +1,6 @@
 /*
  * Derived chip, behind pl330_combined.overlay.dts: a DMA-330 with four channels, so copies move to the highest one.
- */
+ * pl330_combined.overlay.dts 위에 적용하는 파생 칩이다. DMA-330의 채널이 네 개라 복사를 가장 높은 채널로 옮긴다. */
 &dmatest0 {
 	dmas = <&dma0 3 0>, <&dma0 1 3>;
 };

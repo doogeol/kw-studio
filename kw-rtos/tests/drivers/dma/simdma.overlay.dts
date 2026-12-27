@@ -1,12 +1,12 @@
 /*
  * The synthetic DMA controller of tests/models/simdma_model.h.
- */
+ * tests/models/simdma_model.h의 가상 DMA 컨트롤러 */
 &bus {
 	dma0: dma@20000 {
 		compatible = "kw,sim-dma";
 		reg = <0x20000 0x1000>;
 		interrupts = <41 2>;
-		#dma-cells = <2>;		/* channel, request */
+		#dma-cells = <2>;		/* channel, request / 채널, 요청 */
 	};
 };
 

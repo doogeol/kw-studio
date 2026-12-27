@@ -1,5 +1,7 @@
 /* On one core, where nobody uses the inter-processor interrupt: the soft stage has the least urgent priority of three bits, that
- * of the context switch and of the tick. */
+ * of the context switch and of the tick.
+ * 프로세서 간 인터럽트를 쓰지 않는 단일 코어에서는 소프트 단계가 문맥 전환과 틱처럼 3비트로 표현할 수 있는 가장 낮은
+ * 우선순위를 갖는다. */
 &ipi {
 	interrupts = <31 7>;
 };

@@ -1,12 +1,14 @@
-/* doc/locks/kernel-lock.md: which calls take the kernel lock. Built with KW_CFG_LOCK_STATS=1 for one core. */
+/* doc/locks/kernel-lock.md: which calls take the kernel lock. Built with KW_CFG_LOCK_STATS=1 for one core.
+ * doc/locks/kernel-lock.md의 예제다. 어떤 호출이 커널 잠금을 잡는지 본다. 코어 하나에 KW_CFG_LOCK_STATS=1로 빌드한다. */
 #include "doc_snip.h"
 
 /* doc:begin count */
-extern uint32_t kw_lock_stat;                       /* kernel/kw_internal.h: times the kernel lock was taken */
+extern uint32_t kw_lock_stat;                       /* kernel/kw_internal.h: times the kernel lock was taken
+                                                     * kernel/kw_internal.h의 커널 잠금 획득 횟수 */
 
 #define COUNT(what, call) do { \
         uint32_t key_ = kw_irq_lock(), before_ = kw_lock_stat, n_; \
-        (void)(call);                               /* masked: no tick in between */ \
+        (void)(call);                               /* masked: no tick in between / 마스킹돼 있어 중간에 틱이 끼지 않는다. */ \
         n_ = kw_lock_stat - before_; \
         kw_irq_unlock(key_); \
         doc_print("%-28s %u\n", what, n_); \

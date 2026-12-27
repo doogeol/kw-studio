@@ -1,3 +1,5 @@
 /* RISC-V with a writable mtvec: an image installs its own handler, so the ROM relays no trap: kw,vector-relay stays
- * absent, and there is nothing to add to the tree. */
+ * absent, and there is nothing to add to the tree.
+ * mtvec에 쓸 수 있는 RISC-V에서는 이미지가 자체 핸들러를 설치해 ROM이 트랩을 전달하지 않는다. kw,vector-relay를 두지 않으며
+ * 트리에 더할 것도 없다. */
 / { cpus { }; };

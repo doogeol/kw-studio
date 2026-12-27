@@ -7,6 +7,7 @@ from .world import EmuError, Machine, Report, harness
 
 NAMES = {2: 'nmi', 3: 'hardfault', 11: 'svcall', 14: 'pendsv', 16: 'irq0'}
 RAM_SIZE = 0x1040                                 # the vector table at 0x20001000 ends in front of IRQ0
+                                                  # 0x20001000의 벡터 테이블은 IRQ0 바로 앞에서 끝난다.
 SCRIPT = f"SECTIONS {{ .text 0 : {{ *(.text) }} .last {0x20000000 + RAM_SIZE - 8:#x} : {{ *(.last) }} }}"
 CASES = []
 

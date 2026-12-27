@@ -1,4 +1,5 @@
-/* doc/kernel/event.md: wait for several conditions at once; bits that belong to a thread. */
+/* doc/kernel/event.md: wait for several conditions at once; bits that belong to a thread.
+ * doc/kernel/event.md의 예제다. 여러 조건을 동시에 기다리며 스레드에 속한 비트를 쓴다. */
 #include "doc_snip.h"
 
 /* doc:begin flags */
@@ -7,7 +8,7 @@
 #define EV_STOP   0x4u
 static kw_evt_t status;
 
-static void link_up(void *arg) { (void)arg; (void)kw_evt_set(&status, EV_LINK); }       /* interrupt handler */
+static void link_up(void *arg) { (void)arg; (void)kw_evt_set(&status, EV_LINK); }       /* interrupt handler / 인터럽트 핸들러 */
 
 static void wait_ready(void)
 {
@@ -34,13 +35,14 @@ static void driver_main(void *arg)
 
     (void)arg;
     while (all != (N_RX | N_TX)) {
-        (void)kw_thread_notify_wait(N_RX | N_TX, KW_FOREVER, &bits);    /* any of them; they are cleared */
+        (void)kw_thread_notify_wait(N_RX | N_TX, KW_FOREVER, &bits);    /* any of them; they are cleared
+             * 어느 하나라도 해당하면 된다. 비트는 지운다. */
         all |= bits;
     }
     doc_print("driver: rx and tx\n");
 }
 
-static void rx(void *arg) { (void)arg; (void)kw_thread_notify(&driver, N_RX); }         /* interrupt handler */
+static void rx(void *arg) { (void)arg; (void)kw_thread_notify(&driver, N_RX); }         /* interrupt handler / 인터럽트 핸들러 */
 /* doc:end notify */
 
 void doc_main(void)

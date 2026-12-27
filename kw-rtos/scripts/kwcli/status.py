@@ -14,9 +14,12 @@ from .run import Stop
 STT_FILE = 4
 TRIES = 3
 MEMORY = {1: 'heap', 2: 'queue', 3: 'modules'}      # KW_DIAG_MEM_* of include/kw/diag.h
+                                                    # include/kw/diag.h의 KW_DIAG_MEM_*
 RECORD = ('none', 'new', 'saved')
 LEVELS = ('normal', 'safe', 'last')                 # KW_RECOVERY_*
+                                                    # KW_RECOVERY_* 복구 수준
 # Word of a $KS line: names of its numbers. A device that is newer may send more, which are ignored.
+# $KS 행의 단어별 숫자 이름이다. 최신 장치가 더 보내는 값은 무시한다.
 FIELDS = {
     'up': 'tick cores faults abnormal_starts crash_record crash_age recovery_level',
     'boot': 'rom start slots reject bl1_version',
@@ -27,6 +30,7 @@ FIELDS = {
     'mem': 'kind object size now mark',
 }
 NAMED = ('thr', 'sup')                              # those with a string at the end
+                                                    # 끝에 문자열이 있는 항목
 
 
 class Incomplete(Exception):
@@ -46,6 +50,7 @@ def parse(lines):
                 s['V'] = ident.from_line(line)
             elif word == 'up':
                 s['up'], count = _numbers(line, 'up'), 0        # what came before belongs to an answer that was cut off
+                                                                # 앞서 온 내용은 중간에 잘린 응답에 속한다.
                 s.update({'boot': None, 'N': {}, **{w: [] for w in FIELDS if w not in ('up', 'boot')}})
             elif s['up'] is None:
                 continue
@@ -94,6 +99,7 @@ def sample(device):
 
 
 # ---- names
+# 이름
 
 class Names:
     """Symbols of an ELF file by address. Without one everything has its number."""
@@ -105,9 +111,11 @@ class Names:
         low, high = elf.symbol('__kw_cnt_start'), elf.symbol('__kw_cnt_end')
         source = ''
         for y in elf.symbols:                               # the local symbols of a file follow its STT_FILE entry
+                                                            # 파일의 지역 심볼은 STT_FILE 항목 뒤에 온다.
             if y.type == STT_FILE:
                 source = y.name
             elif y.type == 1 and y.shndx and y.shndx < 0xFF00:             # STT_OBJECT, in a section
+                # 섹션 안의 STT_OBJECT
                 if low is not None and low <= y.value < high:
                     self.counters[(y.value - low) // 4] = f'{y.name} ({source})'
                 self.objects.setdefault(y.value, y.name)
@@ -137,6 +145,7 @@ def names_of(ctx, a, who):
 
 
 # ---- what the numbers mean
+# 숫자의 의미
 
 def difference(new, old):
     return (new - old) & 0xFFFFFFFF
@@ -256,6 +265,7 @@ def table(head, rows):
 
 
 # ---- the command
+# 명령
 
 def again(ctx, device, a, first):
     """Sample after sample, with the loads in between, until the stream ends or Ctrl-C."""
@@ -264,6 +274,7 @@ def again(ctx, device, a, first):
         end = device.now() + a.watch
         while (left := end - device.now()) > 0:
             if device.read(min(left, 0.2)) is None:             # keeps the pipe of a program empty, too
+                                                                # 프로그램의 파이프도 비워 둔다.
                 return 0
         s = sample(device)
         if s['V'] and before['V'] and s['V'].build_id != before['V'].build_id:

@@ -1,5 +1,7 @@
 /* Host test of the partition layer on the real kernel: windows, arguments, geometry, littlefs on partitions of a NOR chip and
- * of a RAM disk, two file systems on one chip, and a power cut at many places of a write and in every program and erase. */
+ * of a RAM disk, two file systems on one chip, and a power cut at many places of a write and in every program and erase.
+ * 실제 커널에서 파티션 계층을 검사하는 호스트 테스트다. 접근 범위, 인수, 장치 구조, NOR 칩과 RAM 디스크 파티션의 littlefs, 한
+ * 칩에 파일 시스템 두 개를 둔 경우를 다룬다. 쓰기의 여러 지점과 모든 프로그램 및 지우기 작업에서 전원을 끊는다. */
 #include "kw_test_pool.h"
 #include <devicetree_generated.h>
 #include <kw/guard.h>
@@ -11,12 +13,14 @@
 #include "spi_world.h"
 
 const void *kw_mod_base(const void *addr);
-const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
+     * 모든 호출자가 펌웨어다. */
 
 static struct nor_chip hw0, hw1;
 static uint8_t array0[1 << 22], array1[1 << 18], copy[1 << 18];
 static struct kw_sim_env env;
-/* The clock of the chips: it goes on with every look at it, so a wait for a chip ends without host time. */
+/* The clock of the chips: it goes on with every look at it, so a wait for a chip ends without host time.
+ * 칩 클록은 읽을 때마다 진행되므로 호스트 시간이 흐르지 않아도 칩 대기가 끝난다. */
 static uint64_t chip_us;
 static uint64_t now(void *host) { (void)host; return __atomic_add_fetch(&chip_us, 1u, __ATOMIC_SEQ_CST); }
 
@@ -35,7 +39,8 @@ static void chip(struct nor_chip *hw, const char *name, uint8_t *array, uint32_t
     nor_chip_init(hw, &env, &cfg);
     hw->t_w = hw->t_pp = 3;
     hw->t_4k = hw->t_64k = 20;
-    hw->t_rst = 0;                      /* the driver waits for it by the time of the kernel, which this clock does not follow */
+    hw->t_rst = 0;                      /* the driver waits for it by the time of the kernel, which this clock does not follow
+                                         * 드라이버는 커널 시간에 따라 기다리지만 이 클록은 커널 시간을 따르지 않는다 */
     xspi_model_attach(&spi_hw[0], cs, &hw->pins);
 }
 
@@ -73,7 +78,8 @@ static void test_find(void)
     CHECK(kw_part_find(9) == NULL && kw_part_find(0) == NULL && kw_part_find(0xFFFFFFFFu) == NULL && kw_part_find(259) == NULL);
 }
 
-/* The partitions that do not fit are bad, and nothing else is the worse for it. */
+/* The partitions that do not fit are bad, and nothing else is the worse for it.
+ * 범위에 맞지 않는 파티션만 잘못된 것으로 처리하고 나머지는 영향을 받지 않는다. */
 static void test_attach(void)
 {
     static const uint32_t bad[] = { KW_PART_ODD, KW_PART_BIG, KW_PART_OFF, KW_PART_PART };
@@ -89,11 +95,13 @@ static void test_attach(void)
     }
     CHECK(hw1.cycles == cycles);
     CHECK(kw_part_geometry(&kw_partitions[KW_PART_CUT], &g) == KW_OK && kw_part_read(&kw_partitions[KW_PART_CUT], 0x7FFF, buf, 1) == KW_OK);
-    /* the device itself, where a bad partition begins, and its last byte */
+    /* the device itself, where a bad partition begins, and its last byte
+     * 장치 자체와 잘못된 파티션의 시작점, 마지막 바이트 */
     CHECK(kw_flash_write(&kw_dev_nor1, 0x30000, "x", 1) == KW_OK && kw_flash_erase(&kw_dev_nor1, 0x3F000, 0x1000) == KW_OK);
     CHECK(kw_flash_write(&kw_dev_nor1, 0x3FFFF, "y", 1) == KW_OK && array1[0x30000] == 'x' && array1[0x3FFFF] == 'y');
     CHECK(kw_flash_erase(&kw_dev_nor1, 0x30000, 0x10000) == KW_OK);
-    /* "b" is a boot slot by its number. The tests behind this one use it as any other partition. */
+    /* "b" is a boot slot by its number. The tests behind this one use it as any other partition.
+     * "b"는 번호상 부트 slot이다. 이후 테스트에서는 일반 파티션처럼 쓴다. */
     CHECK(kw_part_write(b, 0, buf, 1) == KW_EPERM && kw_part_erase(b, 0, 0x1000) == KW_EPERM);
     CHECK(kw_guard_open(KW_GUARD_ID_B, KW_GUARD_KEY(KW_GUARD_ID_B)) == KW_OK);
 }
@@ -115,7 +123,7 @@ static void test_window(void)
     }
     CHECK(kw_part_write(a, 0, buf, 1) == KW_EPERM && kw_part_erase(a, 0, 4096) == KW_EPERM);
     CHECK(kw_part_write(ram_head, 0, buf, 1) == KW_EPERM && kw_part_erase(ram_head, 0, 1) == KW_EPERM);
-    CHECK(hw0.cycles == cycles);                            /* none of them has reached the chip */
+    CHECK(hw0.cycles == cycles);                            /* none of them has reached the chip / 칩까지 전달된 것은 없다 */
     CHECK(kw_part_read(a, 0, buf, 1) == KW_OK && kw_part_sync(a) == KW_OK && kw_part_sync(b) == KW_OK);
 }
 
@@ -125,12 +133,13 @@ static void test_flash(void)
     CHECK(kw_part_erase(b, 0x1F000, 0x1000) == KW_OK);
     CHECK(count_of(array0, 0x60000, 0xFF) == 4096 && count_of(array0 + 192512, 4096, 0xFF) == 4096);
     memset(buf, 0x3C, 300);
-    CHECK(kw_part_write(b, 0x1F0FF, buf, 300) == KW_OK);    /* bytes, over page borders */
+    CHECK(kw_part_write(b, 0x1F0FF, buf, 300) == KW_OK);    /* bytes, over page borders / 페이지 경계를 넘는 바이트 */
     CHECK(array0[192512 + 0xFE] == 0xFF && count_of(array0 + 192512 + 0xFF, 300, 0x3C) == 300 && array0[192512 + 0xFF + 300] == 0xFF);
     memset(buf, 0xC5, 1);
-    CHECK(kw_part_write(b, 0x1F0FF, buf, 1) == KW_OK && array0[192512 + 0xFF] == (0x3C & 0xC5));       /* old AND new */
+    CHECK(kw_part_write(b, 0x1F0FF, buf, 1) == KW_OK && array0[192512 + 0xFF] == (0x3C & 0xC5));       /* old AND new
+         * 기존 값과 새 값의 AND */
     CHECK(kw_part_erase(b, 0x1F800, 0x800) == KW_EINVAL && kw_part_erase(b, 0x1F000, 0x800) == KW_EINVAL);
-    CHECK(kw_part_write(b, 0, buf, 0) == KW_EINVAL);        /* the answer of the class */
+    CHECK(kw_part_write(b, 0, buf, 0) == KW_EINVAL);        /* the answer of the class / 클래스의 응답 */
 }
 
 static void test_geometry(void)
@@ -156,11 +165,15 @@ static void test_blockdev(void)
 
     CHECK(kw_blockdev_from_partition(b, &pb, 8192) == KW_OK && pb.bd.block_size == 8192 && pb.bd.block_count == 16);
     CHECK(kw_blockdev_from_partition(b, &pb, 0x20000) == KW_OK && pb.bd.block_count == 1);
-    CHECK(kw_blockdev_from_partition(b, &pb, 0x21000) == KW_EINVAL);                   /* not one block fits */
+    CHECK(kw_blockdev_from_partition(b, &pb, 0x21000) == KW_EINVAL);                   /* not one block fits
+         * 한 블록도 들어가지 않는다 */
     CHECK(kw_blockdev_from_partition(b, &pb, 6000) == KW_EINVAL && kw_blockdev_from_partition(b, &pb, 512) == KW_EINVAL);
-    CHECK(kw_blockdev_from_partition(&kw_partitions[KW_PART_ODD], &pb, 0) == KW_EINVAL);        /* starts inside an erase block */
-    CHECK(kw_blockdev_from_partition(&kw_partitions[KW_PART_BIG], &pb, 0) == KW_EINVAL);        /* ends behind the chip */
-    CHECK(kw_blockdev_from_partition(&kw_partitions[KW_PART_OFF], &pb, 0) == KW_EINVAL);        /* starts behind it */
+    CHECK(kw_blockdev_from_partition(&kw_partitions[KW_PART_ODD], &pb, 0) == KW_EINVAL);        /* starts inside an erase block
+         * 지우기 블록 안에서 시작한다 */
+    CHECK(kw_blockdev_from_partition(&kw_partitions[KW_PART_BIG], &pb, 0) == KW_EINVAL);        /* ends behind the chip
+         * 칩 끝을 넘어 끝난다 */
+    CHECK(kw_blockdev_from_partition(&kw_partitions[KW_PART_OFF], &pb, 0) == KW_EINVAL);        /* starts behind it
+         * 칩 끝을 넘어 시작한다 */
 
     CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && pb.bd.read_size == 512 && pb.bd.prog_size == 512);
     CHECK(pb.bd.block_size == 4096 && pb.bd.block_count == 4);
@@ -169,7 +182,9 @@ static void test_blockdev(void)
 }
 
 /* A block number whose unit number goes round in 32 bits, and a piece that leaves its block or does not lie on units: refused,
- * and neither chip nor disk is touched. */
+ * and neither chip nor disk is touched.
+ * 단위 번호가 32비트에서 오버플로하는 블록 번호와 블록을 벗어나거나 단위 경계에 맞지 않는 조각은 거부한다. 칩과 디스크는
+ * 건드리지 않는다. */
 static void test_blockdev_range(void)
 {
     static const uint32_t parts[][2] = { { 0, 4097 }, { 4095, 2 }, { 4096, 1 }, { 4097, 0 }, { 0xFFFFFFFFu, 2 }, { 1, 0xFFFFFFFFu } };
@@ -179,7 +194,8 @@ static void test_blockdev_range(void)
     CHECK(kw_blockdev_from_partition(b, &pb, 0) == KW_OK && pb.bd.block_size == 4096);
     memset(array0, 0x42, 0x60000);
     cycles = hw0.cycles;
-    CHECK(pb.bd.erase(pb.bd.ctx, 1u << 20) == KW_EINVAL && pb.bd.erase(pb.bd.ctx, (1u << 20) + 5u) == KW_EINVAL);    /* 4 GiB */
+    CHECK(pb.bd.erase(pb.bd.ctx, 1u << 20) == KW_EINVAL && pb.bd.erase(pb.bd.ctx, (1u << 20) + 5u) == KW_EINVAL);    /* 4 GiB
+         * 크기 4 GiB */
     CHECK(pb.bd.prog(pb.bd.ctx, 1u << 20, 0, buf, 16) == KW_EINVAL && pb.bd.read(pb.bd.ctx, 1u << 20, 0, back, 16) == KW_EINVAL);
     CHECK(pb.bd.prog(pb.bd.ctx, 32, 0, buf, 16) == KW_EINVAL && pb.bd.erase(pb.bd.ctx, 0xFFFFFFFFu) == KW_EINVAL);
     for (i = 0; i < sizeof parts / sizeof parts[0]; i++) {
@@ -201,7 +217,8 @@ static void test_blockdev_range(void)
     CHECK(kw_part_read(ram, 0, back, 16) == KW_OK && count_of(back, 8192, 0x24) == 8192);
     CHECK(pb.bd.prog(pb.bd.ctx, 1, 3584, buf, 512) == 0 && pb.bd.read(pb.bd.ctx, 1, 3584, back, 512) == 0 && count_of(back, 512, 0x99) == 512);
     memset(back, 0, 8192);
-    CHECK(kw_part_write(ram, 0, back, 16) == KW_OK);        /* as the tests behind this one expect it */
+    CHECK(kw_part_write(ram, 0, back, 16) == KW_OK);        /* as the tests behind this one expect it
+                                                             * 이후 테스트가 기대하는 상태 */
 }
 
 static void test_ram_disk(void)
@@ -211,13 +228,15 @@ static void test_ram_disk(void)
     for (i = 0; i < 1024; i++)
         buf[i] = (uint8_t)(i * 5 + (i >> 8));
     CHECK(kw_part_write(ram, 30, buf, 2) == KW_OK && kw_part_sync(ram) == KW_OK);
-    CHECK(kw_part_erase(ram, 0, 32) == KW_OK);              /* nothing to do, and nothing done */
+    CHECK(kw_part_erase(ram, 0, 32) == KW_OK);              /* nothing to do, and nothing done
+                                                             * 할 일이 없어 아무것도 하지 않았다 */
     CHECK(kw_part_read(ram, 30, back, 2) == KW_OK && memcmp(back, buf, 1024) == 0);
     CHECK(kw_part_write(ram, 0, buf, 1) == KW_OK && kw_part_read(ram_head, 0, back, 8) == KW_OK && count_of(back, 4096, 0) == 4096);
     CHECK(kw_part_read(ram, 31, buf, 2) == KW_EINVAL && kw_part_write(ram, 32, buf, 1) == KW_EINVAL);
 }
 
-/* ---- file systems ---------------------------------------------------------------------------------------------- */
+/* ---- file systems ----------------------------------------------------------------------------------------------
+ * 파일 시스템 */
 static void pattern(uint8_t *p, uint32_t len, uint32_t seed)
 {
     uint32_t i;
@@ -225,13 +244,14 @@ static void pattern(uint8_t *p, uint32_t len, uint32_t seed)
     for (i = 0; i < len; i++)
         p[i] = (uint8_t)(i * 13u + (i >> 7) + seed * 31u);
 }
-/* Mounts, writes, mounts again and reads. n: bytes of the larger file. */
+/* Mounts, writes, mounts again and reads. n: bytes of the larger file.
+ * 마운트 후 쓰고 다시 마운트해 읽는다. n은 더 큰 파일의 바이트 수다. */
 static int round_trip(kw_fs_t *f, struct kw_part_blockdev *d, uint8_t *tx, uint8_t *rx, uint32_t n, uint32_t seed)
 {
     int ok = kw_fs_mount(f, &d->bd, 1) == KW_OK;
 
     pattern(tx, n, seed);
-    ok = ok && (kw_fs_mkdir(f, "/d") | KW_EEXIST) == KW_EEXIST;         /* there from an earlier trip */
+    ok = ok && (kw_fs_mkdir(f, "/d") | KW_EEXIST) == KW_EEXIST;         /* there from an earlier trip / 앞선 실행에서 남아 있다 */
     ok = ok && kw_fs_write_file(f, "/d/big", tx, n) == KW_OK && kw_fs_write_file(f, "/s", "small", 5) == KW_OK;
     ok = ok && kw_fs_unmount(f) == KW_OK && kw_fs_mount(f, &d->bd, 0) == KW_OK;
     memset(rx, 0, n);
@@ -248,7 +268,8 @@ static void test_fs_on_flash(void)
     CHECK(kw_blockdev_from_partition(b, &pb, 0) == KW_OK && round_trip(&fs, &pb, buf, back, 8000, 1));
     for (i = 0; i < 0x60000; i++)
         beside += (i < 0x10000 || i >= 0x30000) && array0[i] != 0xA7;
-    CHECK(beside == 0);                                     /* the file system stayed in its window */
+    CHECK(beside == 0);                                     /* the file system stayed in its window
+                                                             * 파일 시스템이 지정 범위를 벗어나지 않았다 */
     CHECK(kw_blockdev_from_partition(b, &pb, 8192) == KW_OK && round_trip(&fs, &pb, buf, back, 8000, 2));
     CHECK(kw_blockdev_from_partition(a, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) != KW_OK && count_of(array0, 0x10000, 0xA7) == 0x10000);
 }
@@ -256,14 +277,16 @@ static void test_fs_on_flash(void)
 static void test_fs_on_ram_disk(void)
 {
 #if KW_CFG_FS_CACHE >= 512
-    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) == KW_OK);           /* the smallest one: 4 blocks */
+    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) == KW_OK);           /* the smallest one: 4 blocks
+         * 가장 작은 것은 4블록이다 */
     CHECK(kw_fs_write_file(&fs, "/s", "small", 5) == KW_OK && kw_fs_unmount(&fs) == KW_OK);
     CHECK(kw_fs_mount(&fs, &pb.bd, 0) == KW_OK && kw_fs_read_file(&fs, "/s", back, 8) == 5 && memcmp(back, "small", 5) == 0);
     CHECK(kw_fs_unmount(&fs) == KW_OK);
     CHECK(kw_blockdev_from_partition(ram, &pb, 512) == KW_OK && round_trip(&fs, &pb, buf, back, 5000, 4));
     CHECK(kw_part_read(ram_head, 0, back, 8) == KW_OK && count_of(back, 4096, 0) == 4096);
 #else
-    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) == KW_EINVAL);       /* the cache is too small */
+    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) == KW_EINVAL);       /* the cache is too small
+         * 캐시가 너무 작다 */
 #endif
 }
 
@@ -288,11 +311,13 @@ static void test_two_file_systems(void)
     CHECK(trips[0] == 4 && trips[1] == 4);
 }
 
-/* ---- power cut ------------------------------------------------------------------------------------------------- */
+/* ---- power cut -------------------------------------------------------------------------------------------------
+ * 전원 차단 */
 #define CUT_LEN 900u
 static uint8_t old_text[CUT_LEN], new_text[CUT_LEN];
 
-/* Power is back: the chip starts anew (what it was writing when the power went is garbage), and so does its driver. */
+/* Power is back: the chip starts anew (what it was writing when the power went is garbage), and so does its driver.
+ * 전원이 돌아오면 칩과 드라이버가 다시 시작한다. 전원이 끊길 때 칩이 쓰던 내용은 무효다. */
 static int start_again(void)
 {
     nor_chip_power_cycle(&hw1);
@@ -306,7 +331,10 @@ static int holds(const uint8_t *text)
 
 /* The file is replaced, and the power fails: at the n-th clock on the bus (work = 0), or while the chip works on the n-th program
  * or erase, which then leaves garbage of kind `seed`. The file has the old or the new contents afterwards, and the new ones if
- * the write had returned KW_OK. Returns 0 if not. */
+ * the write had returned KW_OK. Returns 0 if not.
+ * 파일을 교체하면서 버스의 n번째 클록(work = 0) 또는 칩이 n번째 프로그램이나 지우기 작업을 수행할 때 전원을 끊는다. 후자에서는
+ * `seed`가 정한 형태의 손상된 데이터가 남는다. 이후 파일에는 이전 내용이나 새 내용이 있어야 하며 쓰기가 KW_OK를 반환했다면 새
+ * 내용이어야 한다. 그렇지 않으면 0을 반환한다. */
 static uint32_t runs, kept, replaced;
 static int cut_at(uint32_t n, int work, uint32_t seed)
 {
@@ -322,7 +350,8 @@ static int cut_at(uint32_t n, int work, uint32_t seed)
     hw1.seed = seed;
     r = kw_fs_write_file(&fs, "/cfg", new_text, CUT_LEN);
     runs += hw1.dead;
-    if (!start_again() || kw_fs_mount(&fs, &pb.bd, 0) != KW_OK)     /* takes the place of the mount that broke off */
+    if (!start_again() || kw_fs_mount(&fs, &pb.bd, 0) != KW_OK)     /* takes the place of the mount that broke off
+         * 도중에 중단된 마운트를 대신한다 */
         return 0;
     if (holds(new_text))
         replaced++;
@@ -330,7 +359,8 @@ static int cut_at(uint32_t n, int work, uint32_t seed)
         kept++;
     else
         return 0;
-    return kw_fs_write_file(&fs, "/cfg", old_text, CUT_LEN) == KW_OK && holds(old_text);        /* and it can be written again */
+    return kw_fs_write_file(&fs, "/cfg", old_text, CUT_LEN) == KW_OK && holds(old_text);        /* and it can be written again
+         * 다시 쓸 수도 있다 */
 }
 
 static void test_power_cut(void)

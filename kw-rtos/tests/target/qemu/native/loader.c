@@ -1,5 +1,7 @@
 /* The same applications as program files: the runner puts them into the PSRAM of the machine (Arm DAI 0385D, table 3-1),
- * each as a word with the size and the file behind it, 64 KB apart. */
+ * each as a word with the size and the file behind it, 64 KB apart.
+ * 같은 애플리케이션을 프로그램 파일로 사용한다. 실행기가 장비의 PSRAM(Arm DAI 0385D, 표 3-1)에 64 KB 간격으로 크기를 담은 워드
+ * 하나와 그 뒤에 파일을 넣는다. */
 #include <kw/app.h>
 #include <kw/blockdev.h>
 #include <kw/drivers/serial.h>
@@ -8,9 +10,11 @@
 #include <kw/kw_module.h>
 #include "../../kernel/test_image.h"
 
-#define ENDS 8u                 /* unloads of talker.c; native_apps.py knows the number */
+#define ENDS 8u                 /* unloads of talker.c; native_apps.py knows the number
+                                 * talker.c의 언로드 횟수다. native_apps.py가 이 수를 안다 */
 
-/* PSRAM: 16 MB, from the build; the runner puts the files there. */
+/* PSRAM: 16 MB, from the build; the runner puts the files there.
+ * 빌드에서 정한 PSRAM 16 MB에 실행기가 파일을 넣는다. */
 #define FILE_AT(n) (PSRAM + 0x10000u * (n))
 
 KW_USED volatile uint32_t failed_at, missing;
@@ -50,7 +54,8 @@ static uint32_t references(void) { return kw_console_dev()->state->refs; }
 
 static void print_line(void *arg) { MUST(kw_printf("%s\n", (const char *)arg) > 0); }
 
-/* In a thread of its own: it would wait for ever if the line lock had died with a thread of the program. */
+/* In a thread of its own: it would wait for ever if the line lock had died with a thread of the program.
+ * 별도 스레드에서 실행한다. 프로그램 스레드가 종료될 때 줄 잠금도 사라졌다면 무한정 기다리게 된다. */
 static void firmware_prints(const char *text)
 {
     MUST(kw_thread_create(&after, "after", print_line, (void *)(uintptr_t)text, after_stack, sizeof after_stack, 1,
@@ -78,18 +83,22 @@ static void first_thread(void *arg)
     quitter_code = code;
     MUST(kw_mod_free_bytes() == empty && references() == before);
 
-    /* Killed with all it holds: nothing of it is left. */
+    /* Killed with all it holds: nothing of it is left.
+     * 자원을 모두 보유한 채 강제 종료해도 아무것도 남지 않는다. */
     MUST(load(2, 0, NULL) == KW_OK);
     (void)kw_thread_sleep(KW_MS(50));
     MUST(references() == before + 1u);
-    MUST(kw_fs_stat(&fs, "/held", &st) == KW_OK && st.size == 0u);      /* open: its text is not in the file yet */
+    MUST(kw_fs_stat(&fs, "/held", &st) == KW_OK && st.size == 0u);      /* open: its text is not in the file yet
+         * 열려 있어 아직 텍스트가 파일에 반영되지 않았다 */
     MUST(kw_mod_unload("holder") == KW_OK);
     MUST(references() == before && kw_mod_free_bytes() == empty);
     MUST(kw_dev_purge(lo, hi) == 0u && kw_fs_purge(lo, hi) == 0u && kw_timer_purge_range(lo, hi) == 0u);
-    MUST(kw_fs_stat(&fs, "/held", &st) == KW_OK && st.size == 4u);      /* closed, not only forgotten */
+    MUST(kw_fs_stat(&fs, "/held", &st) == KW_OK && st.size == 4u);      /* closed, not only forgotten
+         * 잊기만 한 것이 아니라 실제로 닫았다 */
     MUST(kw_fs_unmount(&fs) == KW_OK);
 
-    /* Ended in the middle of a line: the line is written to its end, and the next one of the firmware comes out. */
+    /* Ended in the middle of a line: the line is written to its end, and the next one of the firmware comes out.
+     * 줄 중간에서 종료돼도 끝까지 출력되고 이어서 펌웨어의 다음 줄이 나온다. */
     for (i = 0; i < ENDS; i++) {
         MUST(load(3, 0, NULL) == KW_OK);
         (void)kw_thread_sleep(3u + i);
@@ -97,7 +106,8 @@ static void first_thread(void *arg)
         firmware_prints("unloaded");
     }
 
-    /* A fault in kw_printf(), alone and with two threads of another program that wait for the line. */
+    /* A fault in kw_printf(), alone and with two threads of another program that wait for the line.
+     * 단독 실행 및 다른 프로그램의 두 스레드가 줄을 기다리는 상황에서 kw_printf() 안의 폴트를 시험한다. */
     for (i = 0; i < 2u; i++) {
         MUST(i == 0u || load(3, 0, NULL) == KW_OK);
         MUST(load(4, 0, NULL) == KW_OK);

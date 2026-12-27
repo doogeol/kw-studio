@@ -1,9 +1,11 @@
 @ Start code of the multi-core test programs: every core gets 1 KiB of stack and calls smp_main(core number).
+@ 멀티코어 테스트 프로그램의 시작 코드다. 코어마다 스택 1 KiB를 받고 smp_main(코어 번호)을 호출한다.
     .syntax unified
     .cpu cortex-m0
     .thumb
 
     .macro VECTOR name              @ handlers the C file does not define end in 'unexpected'
+                                    @ C 파일이 정의하지 않은 핸들러는 'unexpected'로 간다.
     .weak \name
     .thumb_set \name, unexpected
     .word \name
@@ -36,6 +38,7 @@ vectors:
     .global reset_handler
 reset_handler:
     ldr r0, =0x40001000             @ COREID
+                                    @ COREID 레지스터
     ldr r0, [r0]
     lsls r1, r0, #10
     mov r2, sp
@@ -47,6 +50,7 @@ reset_handler:
 
     .thumb_func
 unexpected:                         @ exit code 0xBAD00 + exception number
+                                    @ 종료 코드는 0xBAD00 + 예외 번호다.
     mrs r0, ipsr
     ldr r1, =0xBAD00
     adds r0, r0, r1

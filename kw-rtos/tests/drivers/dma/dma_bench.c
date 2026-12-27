@@ -1,4 +1,5 @@
-/* The common part of the bench. See dma_bench.h. */
+/* The common part of the bench. See dma_bench.h.
+ * 테스트 환경의 공통 부분. dma_bench.h 참고 */
 #include <string.h>
 #include <kw/device.h>
 #include <kw/drv_arch.h>
@@ -13,7 +14,8 @@ static uint32_t fail_bus, fail_len, written, refused;
 static struct { uint32_t base, size; } closed[8];
 static uint32_t nclosed, trespasses;
 
-/* ---- accesses of the controller to the bus ---- */
+/* ---- accesses of the controller to the bus ----
+ * 컨트롤러의 버스 접근 */
 static int fails(void *host, uint32_t addr, uint32_t len)
 {
     uint32_t i;
@@ -58,7 +60,8 @@ static int env_master_read(void *host, uint32_t addr, uint32_t width, uint32_t *
     return fails(host, addr, width) ? -1 : count(kw_sim_host_env.master_read(host, addr, width, value), 0u);
 }
 
-/* Registers other than those of the peripheral, such as the memory for channel contexts, are no destination of a transfer. */
+/* Registers other than those of the peripheral, such as the memory for channel contexts, are no destination of a transfer.
+ * 채널 문맥 메모리 등 주변 장치 레지스터 이외의 레지스터는 전송 목적지가 아니다. */
 static int env_master_write(void *host, uint32_t addr, uint32_t width, uint32_t value)
 {
     int data = addr >= 0x80000000u || (addr >= KW_DT_DMADEV0_REG_BASE && addr < KW_DT_DMADEV0_REG_BASE + DMADEV_SIZE);
@@ -85,7 +88,8 @@ void dma_bench_closed(uint32_t base, uint32_t size)
     closed[nclosed++].size = size;
 }
 
-/* ---- accesses of the CPU to the controller ---- */
+/* ---- accesses of the CPU to the controller ----
+ * CPU의 컨트롤러 접근 */
 static const struct kw_sim_model_ops *real_ops;
 static uint32_t accesses, writes, fault_at;
 static enum dma_bench_fault fault;
@@ -123,7 +127,8 @@ void dma_bench_fault(enum dma_bench_fault what, uint32_t n)
 uint32_t dma_bench_accesses(void) { return accesses; }
 uint32_t dma_bench_writes(void) { return writes; }
 
-/* ---- the world ---- */
+/* ---- the world ----
+ * 시뮬레이션 환경 */
 static void place(struct kw_sim_region *r)
 {
     if (kw_sim_bus_map(r) != KW_OK)

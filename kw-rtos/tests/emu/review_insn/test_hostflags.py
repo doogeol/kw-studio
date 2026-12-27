@@ -13,6 +13,8 @@ from .world import BOUNDARY, Machine, Report, harness
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 #        name     encoding    flags: 'NZCV' all from the host, 'NZ' keep C and V, 'shift' count < 32 and N, Z only, '' none
+# 이름, 인코딩, 플래그 순이다. 'NZCV'는 모두 호스트 값을 쓰고 'NZ'는 C와 V를 유지한다. 'shift'는 이동량이 32 미만이며 N, Z만
+# 확인하고 빈 문자열이면 플래그를 확인하지 않는다.
 OPS = (("adds", 0x1888, 'NZCV'), ("subs", 0x1A88, 'NZCV'), ("adcs", 0x4151, 'NZCV'), ("sbcs", 0x4191, 'NZCV'),
        ("rsbs", 0x4250, 'NZCV'), ("muls", 0x4351, 'NZ'), ("ands", 0x4011, 'NZ'), ("orrs", 0x4311, 'NZ'),
        ("eors", 0x4051, 'NZ'), ("bics", 0x4391, 'NZ'), ("mvns", 0x43D0, 'NZ'), ("lsls", 0x4091, 'shift'),
@@ -20,6 +22,7 @@ OPS = (("adds", 0x1888, 'NZCV'), ("subs", 0x1A88, 'NZCV'), ("adcs", 0x4151, 'NZC
        ("sxtb", 0xB250, ''), ("uxth", 0xB290, ''), ("uxtb", 0xB2D0, ''), ("rev", 0xBA10, ''), ("rev16", 0xBA50, ''),
        ("revsh", 0xBAD0, ''))
 COMPARES = {"adds": ("cmn", 0x42D1), "subs": ("cmp", 0x4291), "ands": ("tst", 0x4211)}      # same flags, no result
+    # 플래그는 같고 결과는 없다.
 CONDITIONS = "eq ne cs cc mi pl vs vc hi ls ge lt gt le".split()
 
 
@@ -51,6 +54,7 @@ def run(out, quick, seed=1):
 
     for number, (a, b, carry) in enumerate(records):
         nzcv = carry << 1 | number & 0b1101                               # the other flags must not matter
+            # 나머지 플래그는 영향을 주면 안 된다.
         for i, (name, encoding, kind) in enumerate(OPS):
             at = 2 * (number * len(OPS) + i)
             result, flags = words[at], words[at + 1]
@@ -58,12 +62,14 @@ def run(out, quick, seed=1):
                 continue
             expected = [0x5EED, a, b]
             expected[encoding & 7] = result                               # r0 or, for two-operand forms, r1
+                # r0을 쓰며 피연산자가 두 개인 형식은 r1을 쓴다.
             if kind != 'NZCV':
                 flags = nzcv if not kind else (result >> 31) << 3 | (result == 0) << 2 | nzcv & 3
             got, got_flags = execute(i, a, b, nzcv)
             report.checks += 1
             if kind == 'shift':
                 got_flags, flags = got_flags & 0b1101, flags & 0b1101     # the host does not tell the carry
+                    # 호스트가 캐리를 알려 주지 않는다.
             if got != expected or got_flags != flags:
                 report.mismatch(name, f"a = {a:#x}, b = {b:#x}, NZCV = {nzcv:04b}: {got} {got_flags:04b}, host {expected} {flags:04b}")
             if name in COMPARES:

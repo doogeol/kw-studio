@@ -21,10 +21,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kwm_model as model  # noqa: E402
 
 EXPORTS = {0x11: 0x101, 0x2223: 0x20000005, 0x80000001: 0xFFFFFFF0}      # the table of the harness
+    # 테스트 하네스의 표
 NAMES = {model.OK: 'OK', model.EINVAL: 'EINVAL', model.ENOMEM: 'ENOMEM', model.ENOEXEC: 'ENOEXEC',
          model.EVERSION: 'EVERSION', model.ENOSYM: 'ENOSYM'}
 SIZE_FIELDS = 'image_words text_words bss_words unit_count entry exit stack_words'.split()
 HARNESS_CPU = 120                       # seconds for one process of the harness, far more than BATCH files need
+                                        # 하네스 프로세스 하나의 제한 시간(초)이다. BATCH개 파일에 필요한 시간보다 훨씬 길다
 BATCH = 5000
 
 
@@ -36,6 +38,7 @@ def one_file(r):
     words = [r.choice(keys) if r.random() < .4 else r.getrandbits(32) for _ in range(n)]
     units = [r.randrange(n) | (0x8000 if r.random() < .4 else 0) for _ in range(r.randint(0, 25))]
     if r.random() < .6:                 # as the packer makes them: a word has one unit, an import a key that exists
+                                        # 패커가 만드는 대로 워드에는 단위 하나가 있고 임포트에는 실제로 존재하는 키가 있다
         units = [u & 0x7FFF if u & 0x8000 and words[u & 0x7FFF] | 1 not in EXPORTS else u for u in units]
         units = list({u & 0x7FFF: u for u in units}.values())
     text = r.randint(1, n)
@@ -48,6 +51,7 @@ def one_file(r):
     kind = r.randrange(12)
     name = b'mod'
     if kind == 0:                       # one field of the header is wrong, or happens to be right
+                                        # 헤더 필드 하나가 틀리거나 우연히 맞는다
         f[r.choice([k for k in model.FIELDS if k != 'magic'])] = r.choice([0, 1, 2, 3, 6, 31, 32, 254, 0xFF])
     elif kind == 1:
         f[r.choice(SIZE_FIELDS)] = r.choice([0, 0x7FFF, 0x8000, 0x8001, 0xFFFF, n, n + 1, 2 * n, r.getrandbits(16)])
@@ -56,6 +60,7 @@ def one_file(r):
     elif kind == 3:
         name = r.choice([b'a' * 15, b'a' * 16, b'', b'x\0y'])
     elif kind == 4:                     # around the largest block of the heap
+                                        # 힙의 최대 블록 크기 부근
         f['bss_words'] = min(0xFFFF, (1 << 16) - n - r.randint(0, 150))
     data = bytearray(model.build(name, words, units, **f))
     if kind == 5:
@@ -75,6 +80,7 @@ def run_harness(path, files):
     """Lines of one process, without the head, and the bytes in front of the image."""
     def limits():
         hard = resource.getrlimit(resource.RLIMIT_CPU)[1]           # a tighter limit of the caller stays
+            # 호출자의 제한이 더 엄격하면 유지한다
         most = HARNESS_CPU if hard == resource.RLIM_INFINITY else min(HARNESS_CPU, hard)
         resource.setrlimit(resource.RLIMIT_CPU, (most, hard))
 
@@ -100,6 +106,7 @@ def compare(path, cases, seed):
     files = [(r.choice([1, 2, 3, 5, 7, 16, 64, 4096]), one_file(r)) for _ in range(cases)]
     lines, head = [], None
     while len(lines) < cases:           # a driver that cannot be unloaded ends the process: start again behind it
+                                        # 언로드할 수 없는 드라이버에서 프로세스가 끝나면 그 다음부터 다시 시작한다
         part, head = run_harness(path, files[len(lines):][:BATCH])
         lines += part
     bad, count = 0, {}

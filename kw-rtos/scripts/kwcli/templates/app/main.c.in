@@ -4,13 +4,14 @@
 #include <kw/kw_arch.h>
 
 static kw_thread_t thread;
-static uint32_t stack[256];                 /* 1024 bytes */
-uint32_t seconds;                           /* for a debugger */
+static uint32_t stack[256];                 /* 1024 bytes / 1024바이트 */
+uint32_t seconds;                           /* for a debugger / 디버거용 */
 
 static void run(void *arg)
 {
     (void)arg;
-    (void)kw_dev_init(1);                   /* the devices that need a thread; one that fails: kw_dev_error() */
+    (void)kw_dev_init(1);                   /* the devices that need a thread; one that fails: kw_dev_error()
+                                             * 스레드가 필요한 장치다. 실패한 장치는 kw_dev_error()로 확인한다. */
     for (;;) {
         (void)kw_thread_sleep(KW_MS(1000));
         seconds++;
@@ -20,7 +21,8 @@ static void run(void *arg)
 int main(void)
 {
     kw_kernel_init();
-    (void)kw_dev_init(0);                   /* the devices that everything needs: clocks, console */
+    (void)kw_dev_init(0);                   /* the devices that everything needs: clocks, console
+                                             * 모두에게 필요한 클록과 콘솔 장치 */
     if (kw_thread_create(&thread, "@NAME@", run, NULL, stack, sizeof stack, KW_PRIO_LOWEST - 1, KW_AFFINITY_ANY) != KW_OK)
         kw_fatal_hook(2, &thread);
     (void)kw_arch_start_secondaries();

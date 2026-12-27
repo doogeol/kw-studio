@@ -13,6 +13,7 @@ from .test_cases import FIRST, SCRIPT, differences, random_state
 
 GROUPS = [name for name in cases.GROUPS if name not in ('branches', 'IT')]
 STACK = world.RAM + 0x10000                         # of the interrupted programs, away from the data window
+                                                    # 인터럽트가 발생한 프로그램용이다. 데이터 구간과 떨어져 있다.
 PRELUDE = f"""
     .syntax unified
     .thumb
@@ -129,6 +130,7 @@ class Program:
         def leap(s):
             if condition(code, s):
                 s.next = None                       # walk() goes to the target
+                                                    # walk()가 목적지로 간다.
         self.items[at] = (f"b{CONDITIONS[code]}.{self.rng.choice('nw')}", leap, len(self.items))
 
 
@@ -141,6 +143,7 @@ def source(programs):
             lines += [f"{label}: {text}{f' L{number}_{target}' if target else ''}",
                       '.pushsection .sizes, "a"', f'.word {label}', '.popsection']
     return '\n'.join(lines + ['.space 5000, 0xa5', ''])     # literal loads read beyond the last program
+                                                            # 리터럴 읽기가 마지막 프로그램 뒤까지 이어진다.
 
 
 def walk(program, addresses, state):
@@ -204,6 +207,7 @@ def run(out, quick, seed=1):
         m.set_schedule(schedule)
         m.reset()
         m.run(100)                                  # the start code; it ends in a loop
+                                                    # 시작 코드는 루프로 끝난다.
     restart('lockstep')
     schedule = 'lockstep'
     for number, program in enumerate(programs):
@@ -230,6 +234,7 @@ def run(out, quick, seed=1):
             try:
                 reason = m.run(steps * 60 + 1000, until=addresses[-1])
                 if number % 2:                      # let the events that are left over pass
+                                                    # 남은 이벤트를 흘려보낸다.
                     ahead = at - m.steps + 60
                     if ahead > 0:
                         m.run(ahead)

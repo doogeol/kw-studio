@@ -1,0 +1,3 @@
+@INCLUDE         = docs/doxygen/Doxyfile
+OUTPUT_LANGUAGE  = Korean
+OUTPUT_DIRECTORY = docs/doxygen/Korean

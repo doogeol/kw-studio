@@ -1,4 +1,5 @@
 # A shell over the serial class, with and without rings.
+# serial 클래스 위에서 링 버퍼를 쓸 때와 쓰지 않을 때의 셸을 검사한다.
 set(shell
   SOURCES     ${CMAKE_CURRENT_SOURCE_DIR}/test_serial_shell.c ${KW_TEST_POOL} ${KW_ROOT}/tests/models/xuart_model.c
               ${KW_ROOT}/tests/models/kw_regfile.c

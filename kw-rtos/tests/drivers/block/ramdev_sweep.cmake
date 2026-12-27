@@ -1,5 +1,7 @@
 # Requests that leave the RAM disk of driver ramdev, and the same without each of its checks. The test compiles the driver itself, to
 # reach the last check.
+# ramdev 드라이버의 RAM 디스크 범위를 벗어나는 요청을 검사한다. 각 검사를 하나씩 뺀 상태에서도 같은 요청을 보낸다. 마지막 검사까지
+# 도달하도록 테스트가 드라이버를 직접 컴파일한다.
 set(sweep VARIANTS c01 SOURCES test_ramdev_sweep.c ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc
     DTS full DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/ramdev_sweep.overlay.dts CONFIG KW_CFG_RAMDISK_BYTES=8192)
 include(${KW_ROOT}/tests/harness/guard_controls.inc)

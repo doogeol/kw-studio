@@ -1,5 +1,7 @@
 /* A module that takes nothing back: a job in every frame, one that is far away, a standing list, and a trigger of its own to
- * which the firmware posts. The loader has to clean up. */
+ * which the firmware posts. The loader has to clean up.
+ * 아무것도 회수하지 않는 모듈이다. 매 프레임 실행하는 작업, 먼 미래의 작업 하나, 상시 목록, 펌웨어가 작업을 등록하는 자체
+ * 트리거를 남긴다. 로더가 정리해야 한다. */
 #include <kw/kw_module.h>
 #include <kw/kw_trig.h>
 #include "trigmod.h"
@@ -30,7 +32,8 @@ static int left_init(void)
     kw_trig_job_init(&j_far, &e_left, 0, 0);
     r = kw_trig_attach(vs, &j_each, &got);
     if (r != KW_OK)
-        return r;                                   /* the firmware does not allow it: KW_EPERM */
+        return r;                                   /* the firmware does not allow it: KW_EPERM
+                                                     * 펌웨어가 허용하지 않아 KW_EPERM을 반환한다 */
     trigmod_from(got);
     (void)kw_trig_post_in(vs, &j_far, 1000, NULL);
     (void)kw_trig_set_swap(vs, &list, NULL);

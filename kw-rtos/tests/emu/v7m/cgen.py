@@ -11,6 +11,7 @@ TYPES = {f"{'' if signed else 'u'}int{bits}_t": (bits, signed) for bits in (8, 1
 LITERALS = ('0', '1', '3', '-1', '-7', '0x80', '0xffu', '0x8000', '0xffffu', '0x7fffffff', '0x80000000u', '0xffffffffu', '0x00ff00ffu',
             '0xab00ab00u', '0x5a5a5a5au', '0x3fc00u', '4095', '4096', '0x123456789all', '0xfedcba9876543210ull', '0x8000000000000000ull')
 CALLS = 10                                          # per function
+                                                    # 함수당 개수
 
 
 class Shape:
@@ -19,6 +20,7 @@ class Shape:
     def __init__(self, rng, number):
         self.name, self.members, lines = f"struct s{number}", [], []
         self.cast = {}                              # of the wide bit fields
+                                                    # 폭이 넓은 비트 필드의 값
         for i in range(rng.randrange(1, 4)):
             kind = rng.choice(list(TYPES))
             self.members.append(f"m{i}")
@@ -118,6 +120,7 @@ class Function:
         if kind < 0.52:
             return [f"s.v[({self.leaf()}) & {self.shape.size - 1}] = {self.value(2)};"]
         if kind < 0.68:                             # an access to an address of any alignment
+                                                    # 어떤 정렬의 주소든 접근한다.
             of = rng.choice(('uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t'))
             at = rng.choice((str(rng.randrange(16)), f"((uint32_t){self.leaf()} & 15)"))
             if rng.random() < 0.5:

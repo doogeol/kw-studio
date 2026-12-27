@@ -1,4 +1,5 @@
-/* Driver of the test device of qtimer.h, by the rules of doc/drivers.md. */
+/* Driver of the test device of qtimer.h, by the rules of doc/drivers.md.
+ * doc/drivers.md의 규칙에 따른 qtimer.h 테스트 장치의 드라이버. */
 #include "qtimer.h"
 #include <kw/dtcfg/qtimer.h>
 #include <kw/kw.h>
@@ -68,7 +69,7 @@ static void qtimer_remove(const struct kw_device *dev) { (void)qtimer_hw_init(de
 static int qtimer_suspend(const struct kw_device *dev)
 {
     struct qtimer_data *d = dev->data;
-    int r = kw_drv_mutex_lock(&d->lock);        /* waits for an operation in progress */
+    int r = kw_drv_mutex_lock(&d->lock);        /* waits for an operation in progress / 진행 중인 작업을 기다린다. */
 
     if (r < 0)
         return r;

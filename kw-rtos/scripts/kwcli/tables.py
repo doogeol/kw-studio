@@ -6,6 +6,7 @@ import re
 from .run import Stop
 
 # table: (header, names without their prefix)
+# 표별 (헤더, 접두사를 뺀 이름들)
 HEADERS = {
     'result': ('kw/kw_err.h', r'KW_(OK|E[A-Z]+)'),
     'reset': ('kw/boot_share.h', r'KW_BOOT_RESET_(\w+)'),
@@ -18,6 +19,7 @@ HEADERS = {
 }
 
 # Why a loader did not start the image of a slot: boot contract 1.0, section 2.3. No header of the firmware names them.
+# 로더가 slot의 이미지를 시작하지 않은 이유는 부팅 계약 1.0의 2.3절에 있다. 펌웨어 헤더에는 이 이름들이 없다.
 REJECT = {
     0x00: 'slot not examined',
     0x01: 'slot started',

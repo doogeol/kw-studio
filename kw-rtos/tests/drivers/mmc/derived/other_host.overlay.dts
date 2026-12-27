@@ -1,5 +1,7 @@
 /* A derived board with the other controller: the node of the first one is switched off, that of sdhci.overlay.dts is under the same
- * alias. Comes behind the overlays of both. */
+ * alias. Comes behind the overlays of both.
+ * 다른 컨트롤러를 쓰는 파생 보드다. 첫 번째 노드는 끄고 같은 별칭에 sdhci.overlay.dts의 노드를 연결한다. 두 오버레이 뒤에
+ * 적용한다. */
 &emmc {
 	status = "disabled";
 };

@@ -13,6 +13,7 @@ BL1, FIRMWARE = 1, 2
 KIND = {BL1: "BL1", FIRMWARE: "firmware"}
 MAGIC = 0x474D494B
 HEADER = struct.Struct("<I4B2H6I2H2I16H44sI")          # 128 bytes [2.2]
+                                                       # 128바이트 [2.2]
 FIELDS = ("magic", "hdr_version", "type", "cpu", "n_ids", "flags_opt", "flags_req", "payload_size", "load_addr", "entry", "version",
           "rollback", "min_bl1", "min_rom", "sig_size", "stamp", "payload_crc")
 STATE_AT, PAYLOAD_AT, BLOCK = 0x200, 0x1000, 512
@@ -20,13 +21,18 @@ MAX_SIG = 4096
 SLOT_SIZE = {BL1: 0x10000, FIRMWARE: 0x70000}
 SLOT_TYPE = {1: BL1, 2: BL1, 3: FIRMWARE, 4: FIRMWARE}
 CONFIRM, TRIAL, TRIED = 0x4B4F4B4F, 0x4C495254, 0x44495254                      # a state word is one of these ^ hdr_crc [2.5]
+    # 상태 워드는 다음 값 중 하나와 hdr_crc를 XOR한 값이다 [2.5].
 CPU = {0x01: "Cortex-M0", 0x02: "Cortex-M0+", 0x03: "Cortex-M3", 0x04: "Cortex-M4", 0x05: "Cortex-M4 FPv4-SP", 0x06: "Cortex-M7",
        0x07: "Cortex-M7 FPv5-SP", 0x08: "Cortex-M7 FPv5-DP", 0x10: "RV32IMC"}   # [9.1]
+           # 규약 [9.1]
 CPU_RISCV = 0x10
 TEST_CHIPS = range(0x4B70, 0x4B80)                                              # never a real part [9.2]
+    # 실제 부품에는 절대 쓰지 않는다 [9.2].
 
 # Storage [3]. Medium code -> name, files that hold it (name ending, byte of the medium where the file begins, bytes), and for each
 # slot the number of its file and the byte in it. The user area is not written from byte 0: what lies before the slots is not ours.
+# 저장장치 [3]. 매체 코드별로 이름, 내용을 담은 파일들(이름 접미사, 매체에서 파일이 시작하는 바이트 위치, 바이트 수), slot별 파일
+# 번호와 파일 안의 바이트 위치를 기록한다. slot 앞은 우리 영역이 아니므로 사용자 영역의 0바이트부터 쓰지 않는다.
 MEDIA = {
     1: ("eMMC, boot areas", ((".boot1", 0, 0x80000), (".boot2", 0, 0x80000)),
         {1: (0, 0), 2: (1, 0), 3: (0, 0x10000), 4: (1, 0x10000)}),
@@ -59,6 +65,7 @@ class Image:
         self.hdr_crc_right = crc32(head[:124])
         self.payload = self.data[PAYLOAD_AT:PAYLOAD_AT + self.payload_size]
         self.loaded = rnd(self.payload_size) + rnd(self.sig_size)               # bytes a loader writes to RAM: "T" [2.3]
+            # 로더가 RAM에 쓰는 바이트 "T" [2.3]
 
     def state(self):
         """(confirm set, trial set, number of tried words set) [2.5]"""

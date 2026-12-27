@@ -41,10 +41,14 @@ MARGIN, LEAST, LOOSE = 0.02, 4, 0.15
 NAMES = {'cycles': 'Cycles', 'masked': 'Masked', 'bytes': 'Bytes', 'jumps': 'Jumps', 'locks': 'Locks', 'reads': 'State reads'}
 LOCKS = {'KW_ATOMIC_SWLOCK': 'software lock', 'KW_ATOMIC_SYNCLOCK': 'lock cell', 'KW_ATOMIC_NATIVE': 'exclusive accesses'}
 LINE_ROW = 'line to handler'                                                    # ends at the first instruction of the handler
+    # 핸들러의 첫 명령에서 끝난다.
 BYTE_ROW = 'byte to its reader and back'
 STATE = 4                                                                       # sizeof(struct kw_devstate)
+    # sizeof(struct kw_devstate) 크기
 SLICE = 32                                                                      # steps between two looks of the models at the time
+    # 모델이 시간을 다시 확인할 때까지의 단계 수
 IMPORT_ROW = 'import of a module, extra'                                        # what the call of a function costs more there
+    # 그곳에서 함수 호출에 추가로 드는 비용
 
 
 class Budgets:
@@ -97,6 +101,7 @@ def measure(stub, firmware, module):
     m.write_bytes(symbol('path_file'), data)
     m.set_var('path_file_size', len(data))
     word = symbol('kw_cur_up') or symbol('kw_cpus')             # several cores: `current` is the first member of a kw_cpu
+                                                                # 코어가 여럿이면 current가 kw_cpu의 첫 멤버다.
     takes = [a for a in (symbol('kw_lock'), symbol('kw_spin_acquire')) if a] if image.cores > 1 else ()
     if image.cores > 1 and len(takes) < 2:
         raise EmuError('kw_lock() or kw_spin_acquire() is no function of this image: the locks cannot be counted')
@@ -110,15 +115,18 @@ def measure(stub, firmware, module):
         hw = DrvHw(m, image, models)
 
     for i in range(fw.sizes['kw_devices'] // 4):                # the state object: fourth member of struct kw_device
+                                                                # 상태 객체는 struct kw_device의 네 번째 멤버다.
         tracer.watch(m.read32(m.var('kw_devices', i) + 12), STATE)
 
     def pend():                                                 # like hardware, during the NOP of run_line(): 1 cycle
+                                                                # 하드웨어처럼 run_line()의 NOP 도중에 처리한다. 1사이클이다.
         m.cores[0].set_pending(m.var('path_line'))
         return 1
     tracer.on_start[LINE_ROW] = pend
     tracer.ends_at[LINE_ROW] = symbol('pathdev_isr') & ~1
 
     def arrive():                                               # the same with the line of the UART
+                                                                # UART 라인에도 같은 작업을 한다.
         if hw.feed(b'x') != 1:
             raise EmuError('the UART had no room for a byte')
         hw.sim.tick()
@@ -126,9 +134,11 @@ def measure(stub, firmware, module):
     tracer.on_start[BYTE_ROW] = arrive
 
     # The tables of the firmware and of the module are complete when the first path is called.
+    # 첫 경로를 호출할 때 펌웨어와 모듈의 테이블이 모두 완성돼 있다.
     for _ in range(20_000_000 // SLICE):
         why = m.run(SLICE, until=symbol('path_call'))
         if why == 'max_steps' and m.cores[0].pc == symbol('path_call') & ~1:    # with its last step; the next run would go past it
+            # 마지막 단계까지 포함한다. 한 번 더 실행하면 지나친다.
             why = 'until'
         if why != 'max_steps':
             break
@@ -154,6 +164,7 @@ def measure(stub, firmware, module):
         out[name] = {'cycles': r['cycles'], 'masked': r['masked'], 'bytes': sum(size for _, size, _ in gone),
                      **{c: r[c] for c in EXACT}, 'functions': sorted(n for _, _, n in gone)}
     here, there = out['kw_sem_give'], out['kw_sem_give, module']        # the same function by BL and through a literal
+        # 같은 함수를 BL과 리터럴 두 방식으로 호출한다.
     out[IMPORT_ROW] = {**{c: there[c] - here[c] for c in COLUMNS}, 'functions': there['functions']}
     return out
 
@@ -194,6 +205,7 @@ def limit(value):
 
 
 # ---- the page of the documentation ------------------------------------------------------------------------------------
+# ---- 문서 페이지
 HEAD = '''<!-- Generated: tests/emu/paths/test_paths.py --doc (target doc-paths). Do not edit. -->
 # Cost of the most frequent calls
 

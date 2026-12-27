@@ -1,2 +1,3 @@
-/* For its register base: the program measures with it, and no driver takes it. */
+/* For its register base: the program measures with it, and no driver takes it.
+ * 레지스터 시작 주소가 필요하다. 프로그램이 측정에 사용하므로 드라이버는 사용하지 않는다. */
 &timer0 { status = "okay"; };

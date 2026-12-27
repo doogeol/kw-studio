@@ -1,5 +1,7 @@
 /* kw-bl1: driver "dw_mshc", class mmc: Synopsys DW MSHC (legacy IP), polling, 1 bit, single blocks. "base" in the functions
- * below is the address of the registers. */
+ * below is the address of the registers.
+ * kw-bl1의 mmc 클래스 드라이버 "dw_mshc"는 Synopsys DW MSHC(기존 IP)를 폴링, 1비트, 단일 블록 방식으로 사용한다. 아래 함수의
+ * "base"는 레지스터 주소다. */
 #include <kw/bl1.h>
 #include <kw/drivers/mmc.h>
 #include "dw_mshc.h"
@@ -12,8 +14,8 @@ enum { CTRL = 0x00, PWREN = 0x04, CLKDIV = 0x08, CLKSRC = 0x0C, CLKENA = 0x10, T
 #define CMD_DATA    0x00000200u
 #define INT_CD      0x0004u
 #define INT_DTO     0x0008u
-#define INT_CERR    0x1142u             /* HLE, RTO, RCRC, RE */
-#define INT_DERR    0xAA80u             /* EBE, SBE, FRUN, DRTO, DCRC */
+#define INT_CERR    0x1142u             /* HLE, RTO, RCRC, RE / HLE, RTO, RCRC, RE 플래그 */
+#define INT_DERR    0xAA80u             /* EBE, SBE, FRUN, DRTO, DCRC / EBE, SBE, FRUN, DRTO, DCRC 플래그 */
 #define ST_BUSY     0x0200u
 
 static int wait_clear(uint32_t base, uint32_t off, uint32_t mask, uint32_t n)
@@ -40,7 +42,8 @@ static int wait_int(uint32_t base, uint32_t mask, uint32_t err)
 
 static int upd_clk(uint32_t base)
 {
-    wr32(base + CMD, CMD_START | CMD_UPD_CLK);          /* at once: it must be taken while a device holds DAT0 low */
+    wr32(base + CMD, CMD_START | CMD_UPD_CLK);          /* at once: it must be taken while a device holds DAT0 low
+                                                         * 장치가 DAT0을 낮게 유지하는 동안에도 받아야 하므로 즉시 처리한다 */
     return wait_clear(base, CMD, CMD_START, TMO(100));
 }
 
@@ -49,8 +52,10 @@ static int dw_mshc_set_clock(const struct kw_device *dev, uint32_t div)
     const struct dw_mshc_cfg *c = dev->cfg;
     uint32_t base = c->base;
 
-    wr32(base + CLKENA, 0);             /* never a wait for "not busy" here: a device that was cut */
-    if (upd_clk(base))                  /* off inside a block lets DAT0 go only when clocks come */
+    wr32(base + CLKENA, 0);             /* never a wait for "not busy" here: a device that was cut
+                                         * 여기서는 busy 해제를 기다리지 않는다. 블록 도중에 중단된 장치는 */
+    if (upd_clk(base))                  /* off inside a block lets DAT0 go only when clocks come
+                                         * 클럭이 들어와야 DAT0을 놓기 때문이다 */
         return -1;
     wr32(base + CLKDIV, div);
     wr32(base + CLKSRC, 0);
@@ -67,7 +72,7 @@ static int dw_mshc_init(const struct kw_device *dev)
 
     soc_emmc_clock_on();
     wr32(base + PWREN, 1);
-    wr32(base + CTRL, 7);               /* controller, FIFO and DMA reset */
+    wr32(base + CTRL, 7);               /* controller, FIFO and DMA reset / 컨트롤러, FIFO와 DMA 리셋 */
     if (wait_clear(base, CTRL, 7, TMO(100)))
         return -1;
     wr32(base + RINTSTS, 0xFFFFFFFFu);
@@ -93,7 +98,8 @@ static int dw_mshc_cmd(const struct kw_device *dev, uint32_t word, uint32_t arg,
         *resp = rd32(base + RESP0);
     if (word & CMD_DATA)
         return 0;
-    return wait_clear(base, STATUS, ST_BUSY, TMO(3000));    /* R1b: the IP does not signal the end of busy */
+    return wait_clear(base, STATUS, ST_BUSY, TMO(3000));    /* R1b: the IP does not signal the end of busy
+                                                             * R1b에서 이 IP는 busy 종료를 알리지 않는다 */
 }
 
 static int dw_mshc_read512(const struct kw_device *dev, uint8_t *dst)
@@ -128,7 +134,7 @@ static int dw_mshc_write512(const struct kw_device *dev, const uint8_t *src)
     while (left) {
         if (rd32(base + RINTSTS) & INT_DERR)
             return -1;
-        if (rd32(base + STATUS) & 8u) { /* FIFO full */
+        if (rd32(base + STATUS) & 8u) { /* FIFO full / FIFO가 가득 찼다. */
             kw_wdt_feed();
             if (!--n)
                 return -1;

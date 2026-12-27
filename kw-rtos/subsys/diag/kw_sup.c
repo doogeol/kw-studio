@@ -1,5 +1,7 @@
 /* Supervision (kw/supervise.h): a kernel timer looks at every client in every period, and feeds the hardware watchdog while
- * none is late. */
+ * none is late.
+ * 감시 기능이다(kw/supervise.h). 커널 타이머가 매 주기에 모든 클라이언트를 확인하고 늦은 클라이언트가 없는 동안 하드웨어
+ * watchdog을 갱신한다. */
 #include <stddef.h>
 #include "diag.h"
 #include <kw/crash.h>
@@ -11,26 +13,30 @@
 #if KW_CFG_DRIVER_MODEL && KW_DT_CLASS_WATCHDOG > 0
 #define HAS_WDT 1
 #include <kw/drivers/watchdog.h>
-#else                               /* no device that anybody could pass to kw_sup_start() */
+#else                               /* no device that anybody could pass to kw_sup_start()
+                                     * kw_sup_start()에 넘길 수 있는 장치가 없다 */
 #define HAS_WDT 0
 #endif
 
-/* `left` is written under the lock only, `seen` is a byte of its own: a check-in is one store, and none gets lost. */
+/* `left` is written under the lock only, `seen` is a byte of its own: a check-in is one store, and none gets lost.
+ * `left`는 잠금을 잡은 상태에서만 쓰며 `seen`은 독립된 한 바이트다. 한 번의 쓰기로 생존을 알리고 어떤 알림도 놓치지 않는다. */
 struct client {
-    const char *name;               /* NULL: free */
-    uint8_t period, left;           /* runs of the timer: the time-out, and what is left of it */
+    const char *name;               /* NULL: free / NULL이면 빈 항목 */
+    uint8_t period, left;           /* runs of the timer: the time-out, and what is left of it
+                                     * 타이머 실행 횟수로 표시한 타임아웃과 남은 시간 */
     volatile uint8_t seen;
 };
 
 static struct client clients[KW_CFG_SUP_CLIENTS];
 static struct {
     kw_timer_t timer;
-    kw_spinlock_t lock;             /* the clients and period_ms */
+    kw_spinlock_t lock;             /* the clients and period_ms / 클라이언트와 period_ms */
 #if HAS_WDT
-    const struct kw_device *wdt;    /* NULL: there is none to feed */
+    const struct kw_device *wdt;    /* NULL: there is none to feed / NULL이면 갱신할 watchdog이 없다 */
 #endif
-    uint32_t period_ms;             /* 0: not started */
-    uint8_t tripped;                /* a client was late: nobody feeds from there on */
+    uint32_t period_ms;             /* 0: not started / 0이면 시작 전 */
+    uint8_t tripped;                /* a client was late: nobody feeds from there on
+                                     * 한 클라이언트가 늦었으므로 이제부터 아무도 갱신하지 않는다 */
 } sup;
 
 __attribute__((weak)) void kw_sup_miss_hook(int id, const char *name)
@@ -43,7 +49,9 @@ __attribute__((weak)) void kw_sup_miss_hook(int id, const char *name)
 }
 
 /* The kernel timer. A client is late between `period` and `period` + 1 runs after its last check-in, never earlier: the first
- * run after a check-in only starts the count. */
+ * run after a check-in only starts the count.
+ * 커널 타이머다. 마지막 생존 알림 뒤 타이머가 `period`번에서 `period` + 1번 실행되는 사이에 클라이언트가 늦었다고 판단하며 그
+ * 전에는 늦었다고 보지 않는다. 알림 직후 첫 실행에서는 횟수만 세기 시작한다. */
 static void tick(void *arg)
 {
     uint32_t i, key, late = KW_CFG_SUP_CLIENTS;
@@ -92,7 +100,8 @@ int kw_sup_start(const struct kw_device *wdt, uint32_t period_ms)
     if (wdt != NULL) {
         uint32_t limit;
 
-        if (kw_wdt_trial_hold())        /* the watchdog belongs to the loader until the trial is confirmed: no access */
+        if (kw_wdt_trial_hold())        /* the watchdog belongs to the loader until the trial is confirmed: no access
+                                         * 시험 부팅이 확정될 때까지 watchdog은 로더 소유이므로 접근하지 않는다 */
             return KW_EPERM;
         limit = kw_wdt_get_timeout(wdt);
         if (limit != 0u && limit < 3u * period_ms)
@@ -111,7 +120,9 @@ int kw_sup_start(const struct kw_device *wdt, uint32_t period_ms)
         return r;
 #if HAS_WDT
     /* At the last level a failure is to halt with its record in RAM: a watchdog would end that. One that an earlier stage has
-     * started would end every run after its time-out, with nobody to feed it: it is stopped, or fed if that cannot be done. */
+     * started would end every run after its time-out, with nobody to feed it: it is stopped, or fed if that cannot be done.
+     * 마지막 단계에서는 실패 시 RAM에 기록을 남기고 정지해야 하는데 watchdog이 이를 끝낼 수 있다. 이전 단계가 시작한
+     * watchdog은 갱신할 주체가 없어 타임아웃마다 실행을 끝내므로 정지시키고, 정지할 수 없으면 갱신한다. */
     if (wdt != NULL && (kw_recovery_level() != KW_RECOVERY_LAST || kw_wdt_stop(wdt) != KW_OK)) {
         r = kw_recovery_level() != KW_RECOVERY_LAST ? kw_wdt_start(wdt) : KW_OK;
         if (r != KW_OK) {
@@ -121,7 +132,8 @@ int kw_sup_start(const struct kw_device *wdt, uint32_t period_ms)
         sup.wdt = wdt;
     }
 #endif
-    /* KW_MS(period_ms) without its division of 64 bits, which is a function of 600 bytes on a Cortex-M0. */
+    /* KW_MS(period_ms) without its division of 64 bits, which is a function of 600 bytes on a Cortex-M0.
+     * KW_MS(period_ms)를 64비트 나눗셈 없이 계산한다. Cortex-M0에서 그 나눗셈은 600바이트짜리 함수다. */
     ticks = period_ms * (KW_CFG_TICK_HZ / 1000u) + (period_ms * (KW_CFG_TICK_HZ % 1000u) + 999u) / 1000u;
     kw_timer_init(&sup.timer, tick, NULL);
     return kw_timer_start(&sup.timer, ticks, ticks);

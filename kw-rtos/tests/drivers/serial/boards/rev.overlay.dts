@@ -1,2 +1,3 @@
-/* The base board with a later revision of the chip, whose transmitter has the erratum. */
+/* The base board with a later revision of the chip, whose transmitter has the erratum.
+ * 송신기에 정오표에 나온 문제가 있는 후속 리비전 칩을 기본 보드에 쓴다. */
 &uart0 { kw,erratum-tx-stall; };

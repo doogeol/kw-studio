@@ -49,6 +49,7 @@ class Files(litetree.LiteTest):
                 r = self.new(*args)
                 after = files(self.at('root'))
                 self.assertEqual(len(after) - len(before), len(r.stdout.split()))       # it names every file that it has written
+                    # 작성한 모든 파일의 이름을 표시한다.
                 self.new(*args, status=1, text='exists|belongs to .*gadget')
                 self.assertEqual(files(self.at('root')), after)
 
@@ -92,6 +93,7 @@ class Files(litetree.LiteTest):
         self.new('board', 'two', '--soc', 'chip', '--board-id', '7', status=1, text='0x0007 is taken')
         self.new('board', 'two', '--soc', 'chip', '--board-id', '0', status=1, text='0 stands for every board')
         self.new('board', 'two', '--soc', 'chip')                           # the CPU kind of the other board of the chip
+            # 같은 칩을 쓰는 다른 보드의 CPU 종류
         self.new('board', 'three', '--soc', 'chip')
         ports = kwport.ports(run.Context(ROOT, roots=[self.at('root')]))
         self.assertEqual([ports[b].identity() for b in ('one', 'two', 'three')], [(0x1234, 7), (0x1234, 1), (0x1234, 2)])
@@ -161,6 +163,7 @@ class Builds(litetree.LiteTest):
             for variant in ('c01', 'c02'):
                 self.assertRegex(r.stdout, rf'drivers_my_{c}\.{variant} \.+ +Passed')
         # negative control: the test of a driver whose block reads where it should write
+        # 음성 대조군으로 써야 할 곳에서 읽는 블록을 가진 드라이버를 테스트한다.
         path = self.at('tree/drivers', CLASSES[0], f'my_{CLASSES[0]}.h')
         with open(path, encoding='utf-8') as f:
             text = f.read()
@@ -186,6 +189,7 @@ class Builds(litetree.LiteTest):
 
         empty = self.app()
         for board in boards:                                                # a new board has no console yet; else nothing is missing
+            # 새 보드에는 아직 콘솔이 없다. 그 외에 빠진 것은 없다.
             r = self.kw('--app', empty, '--root', root, 'port', 'check', board, status=1)
             self.assertEqual(re.findall(r'^MISSING +(\S+)', r.stdout, re.M), ['board.console'], board)
             self.assertRegex(r.stdout, r'PLACEHOLDER +rule\.dt\.placeholder')

@@ -9,25 +9,32 @@ VALID, UNDEFINED, NO_COPROCESSOR = 'valid', 'undefined', 'no coprocessor'
 def classify16(op):
     top = op >> 8
     if op >> 12 == 11:                              # miscellaneous 16-bit instructions
+                                                    # 기타 16비트 명령
         kind = op >> 5 & 0x7F
         if kind == 0b0110011:
             return None                             # CPS changes the masks
+                                                    # CPS가 마스크를 바꾼다.
         # SP plus or minus, CB(N)Z in four places, extensions, PUSH, REV and REV16, REVSH, POP, BKPT, hints
+        # SP 덧셈과 뺄셈, 네 위치의 CB(N)Z, 확장, PUSH, REV와 REV16, REVSH, POP, BKPT, 힌트
         if not (kind >> 3 in (0, 1, 3, 9, 11, 14, 15) or kind >> 2 == 0b00100 or kind >> 2 == 0b00101 or
                 kind >> 4 in (0b010, 0b110) or kind >> 2 == 0b10100 or kind >> 1 == 0b101011):
             return UNDEFINED
         if top in (0xB4, 0xBC) and not op & 0xFF or top == 0xBE:
             return None                             # empty register lists; BKPT
+                                                    # 빈 레지스터 목록과 BKPT
         if top == 0xBF:                             # hints and IT: WFE, WFI sleep; no judgement on IT AL with an E
+                                                    # 힌트와 IT를 다룬다. WFE와 WFI는 잠든다. E가 있는 IT AL은 판정하지 않는다.
             return None if op & 0xF or op in (0xBF20, 0xBF30) else VALID
         return VALID
     if top == 0xDE:
         return UNDEFINED
     if top == 0xDF:
         return None                                 # SVC
+                                                    # SVC 명령
     if op >> 12 == 12 and not op & 0xFF:
         return None
     if op >> 8 == 0x47:                             # BX, BLX
+                                                    # BX, BLX 명령
         return VALID if not op & 7 and op >> 3 & 15 not in (13, 15) else None
     if op >> 8 in (0x44, 0x45, 0x46):
         low = not op & 0xC0
@@ -58,6 +65,7 @@ def single(size, load, signed, first, second):
     if n == 15:
         return registers(t) if load else UNDEFINED
     if first >> 7 & 1:                              # 12-bit offset
+                                                    # 12비트 오프셋
         return registers(t, n)
     if not second >> 11 & 1:
         return UNDEFINED if second >> 6 & 31 else registers(t, n, second & 15)
@@ -71,6 +79,7 @@ def classify32(first, second):
     group, op = first >> 11 & 3, first >> 4 & 0x7F
     n, high, d, m = first & 15, second >> 12, second >> 8 & 15, second & 15
     if group != 2 and op & 0x40:                    # coprocessors
+                                                    # 보조 프로세서
         return None if op & 0x30 == 0x30 or op & 0x3E == 0 else NO_COPROCESSOR
     if group == 1:
         if op & 0x20:
@@ -86,12 +95,14 @@ def classify32(first, second):
             return VALID
         index, kind = op >> 3 & 3, op & 3
         if index == 0 and kind == 0:                # STREX: status, value and address
+                                                    # STREX의 상태, 값, 주소
             return None if d in (n, high) else registers(n, high, d)
         if index == 0 and kind == 1:
             return registers(n, high) if d == 15 else None
         if index == 1 and kind < 2:
             which = second >> 4 & 15
             if kind == 1 and which < 2:             # TBB, TBH
+                                                    # TBB, TBH 명령
                 return registers(m) if second >> 8 == 0xF0 and n != 13 else None
             if which not in (4, 5):
                 return UNDEFINED
@@ -130,12 +141,14 @@ def classify32(first, second):
             if second & 0x20 or first & 0x400:
                 return None
             if which in (18, 26) and not low:       # SSAT16 and USAT16
+                                                    # SSAT16과 USAT16 명령
                 return UNDEFINED
             if which in (20, 28) and low + last > 31 or which == 22 and last < low:
                 return None
             return registers(d) if which == 22 and n == 15 else registers(d, n)
         return UNDEFINED
     # group 3
+    # 그룹 3
     if op & 0x60 == 0:
         if not op & 1:
             return UNDEFINED if op & 0x10 else single(op >> 1 & 3, 0, 0, first, second)

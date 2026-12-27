@@ -1,4 +1,5 @@
-/* Simulated SPI NOR flash chip (spi_nor_model.h). */
+/* Simulated SPI NOR flash chip (spi_nor_model.h).
+ * 모의 SPI NOR 플래시 칩이다(spi_nor_model.h). */
 #include <string.h>
 #include "spi_nor_model.h"
 
@@ -9,7 +10,8 @@ static void bad(struct norsim *s, const char *what)
         s->env->violation(s->env->host, what, s->cmd, s->addr);
 }
 
-/* [a, a + n) is changed. */
+/* [a, a + n) is changed.
+ * [a, a + n) 범위가 변경된다. */
 static void judge(struct norsim *s, uint32_t a, uint32_t n)
 {
     if (s->forbid_lo < s->forbid_hi && a < s->forbid_hi && a + n > s->forbid_lo)
@@ -31,7 +33,7 @@ void norsim_select(void *ctx, int on)
     } else if (s->selected && !s->dead) {
         if (s->cmd == 0x06) {
             s->wel = 1;
-        } else if (s->cmd == 0x20 && s->n == 4) {      /* sector erase */
+        } else if (s->cmd == 0x20 && s->n == 4) {      /* sector erase / 섹터 지우기 */
             uint32_t base = s->addr & ~4095u & (NOR_SIZE - 1), len = 4096;
             if ((s->addr & 4095u) != 0u)
                 bad(s, "norsim: the address of an erase is no sector");
@@ -39,7 +41,7 @@ void norsim_select(void *ctx, int on)
                 bad(s, "norsim: erase without write enable");
             else {
                 judge(s, base, 4096);
-                if (s->ops_left == 0) {                 /* power fails mid-erase */
+                if (s->ops_left == 0) {                 /* power fails mid-erase / 지우는 도중 전원이 끊긴다. */
                     len = 1500;
                     s->dead = 1;
                 } else if (s->ops_left > 0) {
@@ -65,7 +67,7 @@ static void nor_byte(struct norsim *s, uint8_t out, uint8_t *in)
         s->cmd = out;
         if (out == 0x02 && s->wel) {
             if (s->ops_left == 0)
-                s->dead = 1;                            /* fails before the data */
+                s->dead = 1;                            /* fails before the data / 데이터 전에 실패한다. */
             else if (s->ops_left > 0)
                 s->ops_left--;
             s->programs++;
@@ -75,13 +77,13 @@ static void nor_byte(struct norsim *s, uint8_t out, uint8_t *in)
     }
     switch (s->cmd) {
     case 0x9F: {
-        static const uint8_t id[3] = { 0xEF, 0x40, 0x12 };  /* 2^18 = 256 KiB */
+        static const uint8_t id[3] = { 0xEF, 0x40, 0x12 };  /* 2^18 = 256 KiB / 용량은 2^18 = 256 KiB다. */
         if (s->n <= 3)
             *in = id[s->n - 1];
         break;
     }
     case 0x05:
-        *in = (uint8_t)(s->wel << 1);                   /* never busy */
+        *in = (uint8_t)(s->wel << 1);                   /* never busy / 사용 중 상태가 되지 않는다. */
         break;
     case 0x03:
     case 0x02:
@@ -109,7 +111,8 @@ static void nor_byte(struct norsim *s, uint8_t out, uint8_t *in)
             }
             if (s->n - 3 > s->max_page_run)
                 s->max_page_run = s->n - 3;
-            /* The address wraps inside the page, like the real part. */
+            /* The address wraps inside the page, like the real part.
+             * 실제 부품처럼 주소가 페이지 안에서 처음으로 돌아간다. */
             s->addr = (s->addr & ~255u) | ((s->addr + 1) & 255u);
             if ((s->addr & 255u) == 0 && s->n - 3 > 0 && s->n - 3 < 256 &&
                 ((a & 255u) != 255u))

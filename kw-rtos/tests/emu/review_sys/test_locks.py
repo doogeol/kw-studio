@@ -24,6 +24,7 @@ def start(elf_path, worker, rounds, ncores=NCORES, delays=None, **options):
     machine.map_rom(0, 0x8000)
     machine.map_ram(RAM, RAM_SIZE)
     machine.map_mmio(0x40002000, 4)               # ignored, see test_semaphore()
+                                                  # 무시한다. test_semaphore()를 본다.
     elf = machine.load_elf(elf_path)
     machine.write32(4, elf.symbol("worker_" + worker))
     machine.write32(elf.symbol("rounds"), rounds)
@@ -52,6 +53,7 @@ def find_livelock(machine, limit):
             return None
         key = hash(repr(snapshot(machine)))
         if key in seen:                           # confirm it with the states themselves, not only their hashes
+                                                  # 해시뿐 아니라 상태 자체도 확인한다.
             before, period = snapshot(machine), machine.steps - seen[key]
             for _ in range(period):
                 machine.step()
@@ -79,6 +81,7 @@ def test_livelock(out, quick):
                 found = find_livelock(machine, 200000) if worker == 'sum' else None
                 counter = elf.symbol("counter")
                 if worker == 'sum':               # identical path on every core: must never make progress
+                                                  # 모든 코어의 경로가 같아 절대 진행되면 안 된다.
                     group.check(found and machine.read32(counter) == 0, f"{worker} {level} {schedule}: {found}")
                     prefix, period = found
                     group.note(f"{worker} {level} {schedule}: livelock from step {prefix} on, period {period} steps, counter 0 of "
@@ -90,6 +93,9 @@ def test_livelock(out, quick):
                     # informational, no outcome of that is a failure: a livelock (from which step, how long), the end after so many
                     # steps, neither of the two within the limit.  Checked is what holds in all cases: the lock excludes, and if
                     # the cores finish, no increment is lost.
+                    # 경로가 코어마다 달라 컴파일러가 만든 코드를 살펴본다. 두 잠금이 진행되는지는 참고용이다. 라이브락(시작
+                    # 단계와 지속 시간), 일정 단계 후 종료, 한도 안에 둘 다 발생하지 않음 중 어떤 결과도 실패로 보지 않는다. 모든
+                    # 경우에 성립해야 할 상호 배제와, 코어가 끝났다면 증가분 손실이 없는지를 검사한다.
                     try:
                         small, elf = start(path, worker, 20, schedule=schedule)
                         found = find_livelock(small, 100000)
@@ -160,6 +166,7 @@ def test_burns_lynch(out, quick):
             group.note(f"burns_lynch {level} {schedule} (seed {seed}): {words[0]} increments, {words[1]} violations, "
                        f"{machine.steps} steps")
     # The same harness without a lock has to lose updates, or the checks above prove nothing.
+    # 같은 테스트 환경에서 잠금을 빼면 갱신이 유실돼야 한다. 그렇지 않으면 위 검사로 아무것도 입증할 수 없다.
     path = build(out, '-Os')
     for schedule in ('lockstep', 'cycles', 'random'):
         machine, elf = start(path, 'none', rounds, schedule=schedule)
@@ -168,6 +175,7 @@ def test_burns_lynch(out, quick):
         group.check(rounds <= count < NCORES * rounds and violations, f"no lock, {schedule}: updates must get lost ({count})")
         group.note(f"no lock, {schedule}: {count} of {NCORES * rounds} increments survive")
     # From outside: never two cores between the entry of critical_section() and its return.
+    # 외부에서 볼 때 critical_section() 진입과 반환 사이에 코어 두 개가 동시에 있으면 안 된다.
     machine, elf = start(path, 'burns_lynch', 100)
     first = elf.symbol("critical_section") & ~1
     last, inside, worst = first + elf.sizes["critical_section"], set(), 0

@@ -8,10 +8,13 @@ devices, the system control space, pages that a memory covers only in part, RAM 
 import sys
 
 if sys.byteorder != 'little':                   # the halfword and word views have the byte order of the build machine
+                                                # 하프워드와 워드 뷰는 빌드 머신의 바이트 순서를 따른다.
     raise ImportError('kwemu needs a little-endian machine')
 
 PAGE = 8                                        # log2 of the page size
+                                                # 페이지 크기의 log2 값
 SCS_BASE, SCS_END = 0xE000E000, 0xE000F000      # system control space
+                                                # 시스템 제어 공간
 
 
 class Fault(Exception):
@@ -37,8 +40,11 @@ class Bus:
         code_written(addr, size): a write hit a page that holds decoded instructions."""
         self.regions = []
         self.found = {}                         # address -> region of the device registers used so far
+                                                # 주소별로 지금까지 사용한 장치 레지스터 영역
         self.rpages = {}                        # page number -> (byte, halfword, word) views of a readable page
+                                                # 페이지 번호별로 읽을 수 있는 페이지의 (바이트, 하프워드, 워드) 뷰
         self.wpages = {}                        # the same, only for RAM pages without decoded instructions
+                                                # 위와 같되 디코딩한 명령어가 없는 RAM 페이지만 해당한다.
         self.code_pages = set()
         self.code_written = code_written
         self._make_accessors(scs_read, scs_write)
@@ -67,6 +73,7 @@ class Bus:
         except KeyError:
             region = next((r for r in self.regions if r.base <= addr < r.end), None)
             if region is not None and region.data is None:      # only device registers: they are few and polled
+                                                                # 장치 레지스터만 해당한다. 수가 적고 폴링으로 접근한다.
                 self.found[addr] = region
             return region
 

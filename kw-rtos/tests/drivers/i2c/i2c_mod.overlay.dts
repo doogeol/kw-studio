@@ -1,6 +1,6 @@
 /*
  * A second bus, whose driver is loaded at run time.
- */
+ * 실행 중에 드라이버를 로드하는 두 번째 버스 */
 &bus {
 	i2c1: i2c {
 		compatible = "kw,sim-i2c-basic";

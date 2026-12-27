@@ -25,6 +25,7 @@ from kwemu import EmuError, Machine
 M = 0xFFFFFFFF
 CPU = ['-mcpu=cortex-m3', '-mthumb']
 UNMAPPED = 0x30000000                             # normal memory of the default map, but nothing is there
+                                                  # 기본 맵의 일반 메모리지만 그 위치에 아무것도 없다.
 
 
 def machine(ncores=1, **options):
@@ -43,6 +44,7 @@ def assemble(out, name, source):
 
 
 # ---- decoder ------------------------------------------------------------------------------------------------------
+# ---- 디코더
 
 SPELLING = ((r'@ (0x[0-9a-f]+|<unpredictable>)$', ''), (r'@ 0x[0-9a-f]+$', ''), (r'0x([0-9a-f]+)', lambda x: str(int(x[1], 16))),
             (r'[#;@]', ' '), (r'\s+', ' '), (r'^ | $', ''), (r'\bsl\b', 'r10'), (r'\bfp\b', 'r11'), (r'\bip\b', 'r12'),
@@ -58,6 +60,7 @@ SPELLING = ((r'@ (0x[0-9a-f]+|<unpredictable>)$', ''), (r'@ 0x[0-9a-f]+$', ''), 
             (r'\bapsr_nzcvq\b', 'apsr'), (r'^dbg (\d+)$', r'dbg \1'), (r' $', ''))
 BARRIERS = {'oshld': 1, 'oshst': 2, 'osh': 3, 'nshld': 5, 'unst': 6, 'un': 7, 'ishld': 9, 'ishst': 10, 'ish': 11, 'ld': 13, 'st': 14}
 # What the 32-bit encodings of ARMv7-M are called.
+# ARMv7-M의 32비트 인코딩 이름이다.
 KNOWN = re.compile(r'(adc|add|and|asr|bic|eor|lsl|lsr|mov|mvn|orn|orr|ror|rrx|rsb|sbc|sub)s?$|(addw|subw|adr|movw|movt|tst|teq|cmp|cmn'
                    r'|[su]bfx|bfi|bfc|[su]sat|clz|rbit|rev|rev16|revsh|[su]xt[bh]|mul|mla|mls|[su]mull|[su]mlal|[su]div|ldrs?[bh]?t?'
                    r'|str[bh]?t?|ldrd|strd|ldrex[bh]?|strex[bh]?|clrex|tb[bh]|ldmia|ldmdb|stmia|stmdb|push|pop|b|bl|b(eq|ne|cs|cc|mi'
@@ -98,18 +101,24 @@ def decoded(cpu, code, addr, size):
 def refused16(code):
     """16-bit encodings that the manual calls UNPREDICTABLE, outside of an IT block."""
     return (code & 0xFFC0 == 0x4500 or code >> 8 == 0x45 and (code & 0x87 == 0x87 or code & 0x78 == 0x78) or        # CMP
+        # CMP 명령
             code >> 8 == 0x47 and code & 7 != 0 or code in (0x47F8, 0x44FF) or                                      # BX, BLX PC, ADD PC, PC
+                # BX, BLX PC, ADD PC, PC 명령
             code in (0xB400, 0xBC00) or code & 0xF0FF == 0xC000 or                                                  # empty lists
+                # 빈 목록
             code & 0xFFE0 == 0xB660 and (code & 0xC or not code & 3))                                               # CPS
+                # CPS 명령
 
 
 def outside(code, text):
     """32-bit encodings that objdump names, but ARMv7-M leaves UNDEFINED, although the name exists there."""
     first, second = code >> 16, code & 0xFFFF
     if first >> 9 == 0x7C:                        # loads and stores with bits 11:6 or P, W that no form has
+                                                  # 비트 11:6이나 P, W가 어떤 형식에도 맞지 않는 읽기 및 저장 명령
         return first & 0x80 == 0 and first & 15 != 15 and (second & 0xFC0 != 0 and second & 0x800 == 0 or second & 0xD00 == 0x800) \
             or first & 0x11F == 0x00F or first & 0x60 == 0x60 or first & 0x150 == 0x140 or first & 0x110 == 0x100
     return (text.startswith('subs pc, lr') or first >> 11 == 30 and second >> 14 == 3 and not second >> 12 & 1 or   # ERET, BLX
+        # ERET, BLX 명령
             text in ('esb', 'csdb'))
 
 
@@ -117,6 +126,7 @@ def takes_sp_or_pc(text):
     """True if an instruction with SP or PC among its operands is one that may have them (A5.1.2, A5.1.3)."""
     name, _, operands = text.partition(' ')
     plain = re.sub(r'\[(sp|pc)', '[', operands)   # the base of a memory access; checked with the rest below
+                                                  # 메모리 접근의 기준 주소다. 아래에서 나머지와 함께 검사한다.
     if name in ('b', 'bl') or not re.search(r'\b(sp|pc)\b', operands):
         return True
     if name.startswith(('str', 'stm')) and '[pc' in operands or name.startswith(('ldrex', 'tb')) and ('[pc' if name[0] == 'l' else '[sp') in operands:
@@ -134,6 +144,7 @@ def takes_sp_or_pc(text):
     if name == 'mov':
         return re.match(r'(sp, (r\d+|lr)|(r\d+|lr), sp)$', operands) is not None
     if name in ('add', 'adds', 'addw', 'sub', 'subs', 'subw'):          # SP may be the first operand, and then the result
+        # SP를 첫 피연산자로 쓸 수 있고 이때 결과도 SP에 둘 수 있다.
         match = re.match(r'(\w+), sp, (\w+)(, (\w+)( \d+)?)?$', operands)
         return match is not None and match[1] != 'pc' and match[2] not in ('sp', 'pc') and \
             (match[1] != 'sp' or match[3] is None or match[4] == 'lsl' and int(match[5]) <= 3)
@@ -147,8 +158,10 @@ def refusal(code, text):
     registers = re.findall(r'\br\d+\b|\bsp\b|\blr\b|\bpc\b', operands)
     base = re.search(r'\[(\w+)', operands)
     if name.startswith(('ldm', 'stm', 'push', 'pop')):                           # one register, or the base in the list and updated
+        # 레지스터 하나이거나 기준 레지스터가 목록에 있으면서 갱신되는 경우
         return (second & 0xDFFF).bit_count() < 2 or second & 0x2000 != 0 or '!' in operands and second >> (first & 15) & 1 == 1
     if name in ('tt', 'tta', 'ttt', 'ttat', 'clrm'):                            # of ARMv8-M: STREX with PC, LDM with PC as the base
+        # ARMv8-M의 명령이다. PC를 쓰는 STREX와 PC를 기준으로 쓰는 LDM이다.
         return True
     if name.startswith('strex'):
         return registers[0] in registers[1:] or name != 'strex' and second >> 8 & 15 != 15
@@ -164,8 +177,10 @@ def refusal(code, text):
             name in ('bfi', 'bfc') and second & 31 < (second >> 10 & 28 | second >> 6 & 3) or
             name in ('sbfx', 'ubfx') and (second & 31) + (second >> 10 & 28 | second >> 6 & 3) > 31 or
             first >> 11 == 30 and second & 0x80FF == 0 and second >> 12 & 7 in (1, 2, 3) and first & 0x600 == 0 or       # 0x00000000 repeated
+                # 0x00000000 반복
             name in ('pld', 'pli', 'hint') and first & 0x80 == 0 and first & 15 != 15 and second >> 8 & 15 not in (0, 12) or
             name == 'hint' and first & 0x10F == 0x00F or should_be(code))                       # table A5-19: LDRH (literal), Rt = 15
+                # 표 A5-19의 LDRH(리터럴)에서 Rt = 15인 경우
 
 
 def should_be(code):
@@ -180,6 +195,7 @@ def should_be(code):
 
 def test_decoder_16(group, out):
     codes = [0xBF00 if code >> 8 == 0xBF and code & 15 else code for code in range(0xE800)]                         # IT: see test_it()
+        # IT는 test_it()을 본다.
     want, cpu = objdump(out, codes, 2), machine().cores[0]
     for top in range(0xE8):
         wrong = []
@@ -217,17 +233,21 @@ def test_decoder_32(group, out, count):
         name, kind = theirs.split(' ')[0], got if got in ('undefined', 'refused', 'coprocessor') else 'decoded'
         count_of[kind] = count_of.get(kind, 0) + 1
         if coprocessor:                           # op1 = 00000x and 11xxxx are UNDEFINED (A5.3.18)
+                                                  # op1이 00000x나 11xxxx이면 UNDEFINED다(A5.3.18).
             right = kind == ('undefined' if code >> 21 & 0x1F == 0 or code >> 24 & 3 == 3 else 'coprocessor')
         elif kind == 'decoded':
             if match := re.match(r'(add|sub)w (\w+), pc, (\d+)$', theirs):         # ADR
+                # ADR 명령
                 offset = int(match[3]) * (1 if match[1] == 'add' else -1)
                 name, theirs = 'adr', f"adr {match[2]}, {4 * index + 4 + offset & M}"
             if code >> 8 == 0xF3AF80 and got == f"nop {{{code & 0xFF}}}":        # hints that later architectures use
+                # 이후 아키텍처가 사용하는 힌트
                 name = theirs = got
             right = got == theirs and not refusal(code, theirs) and (KNOWN.match(name) or got.startswith('nop')) and takes_sp_or_pc(theirs)
         elif kind == 'undefined':
             right = not KNOWN.match(name) or outside(code, theirs)
         else:                                     # refused: SP or PC, a register twice, or something in refusal()
+                                                  # SP 또는 PC, 같은 레지스터 두 번, 또는 refusal()에 해당하면 거부한다.
             right = theirs == 'undefined' or not takes_sp_or_pc(theirs) or refusal(code, theirs)
         if not right:
             bad.setdefault((code >> 20, kind, name), []).append(f"{code:08x}: '{got}', objdump '{theirs}'")
@@ -236,6 +256,7 @@ def test_decoder_32(group, out, count):
     group.check(not bad, f"{len(codes)} encodings")
     group.note(f"{len(codes)} 32-bit encodings: " + ', '.join(f"{n} {kind}" for kind, n in sorted(count_of.items())))
     # Nothing is refused that the manual allows: every instruction form with ordinary registers, from the assembler.
+    # 매뉴얼이 허용한 명령이 거부되지 않는지 확인한다. 어셈블러에서 일반 레지스터로 모든 명령 형식을 만든다.
     forms = [line for line in ALLOWED.strip().split('\n')]
     elf = assemble(out, 'allowed', '\n'.join(forms) + '\n')
     m = machine()
@@ -252,6 +273,7 @@ def test_decoder_32(group, out, count):
 
 
 # Forms at the edge of what is allowed; all of them are legal.
+# 허용 범위의 경계에 있지만 모두 유효한 형식이다.
 ALLOWED = """
     mov.w sp, r1
     mov.w r1, sp
@@ -292,6 +314,7 @@ ALLOWED = """
 
 
 # ---- data processing against the definitions of the manual ----------------------------------------------------------
+# ---- 데이터 처리를 매뉴얼 정의와 비교
 
 def add_with_carry(x, y, carry):
     total = x + y + carry
@@ -338,6 +361,7 @@ def test_data_processing(group, out):
         name = op if op in TESTS else op + ('s' if S else '')
         first = '' if op in ('mov', 'mvn') else 'r1, '
         if op == 'mov' and amount and kind != 'rrx':                              # the assembler wants its own name for it
+            # 어셈블러는 자체 이름을 요구한다.
             name, text = kind + name[3:], f"r2, #{amount}"
         label = f"c{len(cases)}"
         cases.append((label, op, S or op in TESTS, kind, amount, constant, text))
@@ -374,9 +398,12 @@ def test_data_processing(group, out):
 
 
 # ---- directed cases ---------------------------------------------------------------------------------------------------
+# ---- 조건을 직접 지정한 사례
 
 DATA = RAM + 0x100                                # r1 of the cases; the bytes there are 80 81 82 ...
+                                                  # 사례에서 r1이 가리키는 바이트는 80 81 82 ... 순이다.
 # (instructions, registers before, registers after); q: the Q flag, flags: NZCV as text after the case.
+# (명령, 실행 전 레지스터, 실행 후 레지스터) 순이다. q는 Q 플래그이고 flags는 실행 후 NZCV를 텍스트로 나타낸 값이다.
 CASES = [
     ("movw r0, #0xBEEF; movt r0, #0xDEAD", {}, {0: 0xDEADBEEF}),
     ("bfi r0, r1, #8, #4", {0: M, 1: 0x12345675}, {0: 0xFFFFF5FF}),
@@ -409,11 +436,13 @@ CASES = [
     ("sdiv r0, r1, r2; udiv r3, r1, r2", {1: 0x80000000, 2: M}, {0: 0x80000000, 3: 0}),
     ("sdiv r0, r1, r2; udiv r3, r1, r2", {1: 9, 2: 0}, {0: 0, 3: 0}),
     # addressing
+    # 주소 지정
     ("ldr.w r0, [r1, #4]; ldrh.w r2, [r1, #2]; ldrsb.w r3, [r1, #1]; ldrsh.w r4, [r1, #2]", {1: DATA},
      {0: 0x87868584, 2: 0x8382, 3: 0xFFFFFF81, 4: 0xFFFF8382}),
     ("ldr r0, [r1, #4]!; ldrb r2, [r1], #-1; ldrh r3, [r1, #-1]!", {1: DATA}, {0: 0x87868584, 2: 0x84, 3: 0x8382, 1: DATA + 2}),
     ("ldr.w r0, [r1, r2, lsl #2]; ldrsh.w r3, [r1, r2, lsl #1]", {1: DATA, 2: 3}, {0: 0x8F8E8D8C, 3: 0xFFFF8786}),
     ("ldr r0, [r1, #1]; ldrh r2, [r1, #3]; ldrsh r3, [r1, #5]", {1: DATA}, {0: 0x84838281, 2: 0x8483, 3: 0xFFFF8685}),        # unaligned
+        # 비정렬 접근
     ("str r0, [r1, #0x21]; ldr r2, [r1, #0x20]; ldr r3, [r1, #0x24]", {0: 0x11223344, 1: DATA}, {2: 0x223344A0, 3: 0xA7A6A511}),
     ("str r0, [r1, #-4]!; strh r0, [r1], #2; strb r0, [r1, #0]; ldr r2, [r1, #-2]", {0: 0x11223344, 1: DATA + 0x44},
      {1: DATA + 0x42, 2: 0x11443344}),
@@ -425,6 +454,7 @@ CASES = [
     ("push.w {r4, r8}; mov r8, #0; pop.w {r3, r8}; add r0, sp, #0", {4: 77, 8: 88}, {3: 77, 8: 88}),
     ("ldrt r0, [r1, #4]; strbt r0, [r1, #8]; ldrsbt r2, [r1, #8]", {1: DATA}, {0: 0x87868584, 2: 0xFFFFFF84}),
     # branches
+    # 분기 명령
     ("cbz r0, 1f; movs r2, #1; 1: cbnz r1, 2f; movs r3, #1; 2: nop", {0: 0, 1: 0, 2: 9, 3: 9}, {2: 9, 3: 1}),
     ("tbb [pc, r0]; 0: .byte (1f-0b)/2, (2f-0b)/2; 1: movs r2, #1; b 3f; 2: movs r2, #2; 3: nop", {0: 1}, {2: 2}),
     ("tbh [pc, r0, lsl #1]; 0: .short (1f-0b)/2, (2f-0b)/2; 1: movs r2, #1; b 3f; 2: movs r2, #2; 3: nop", {0: 0}, {2: 1}),
@@ -432,12 +462,14 @@ CASES = [
     ("mov r4, lr; bl 1f; b 2f; 1: movs r0, #3; bx lr; 2: mov lr, r4", {}, {0: 3}),
     ("mov r4, lr; adr.w r0, 1f; adds r0, #1; blx r0; b 2f; .balign 4; 1: movs r3, #5; bx lr; 2: mov lr, r4", {}, {3: 5}),
     # IT: flags are not set inside, except by comparisons; the condition is looked at again for every instruction
+    # IT 블록 안에서는 비교 명령만 플래그를 설정한다. 명령마다 조건을 다시 판정한다.
     ("cmp r0, #1; ite eq; moveq r2, #10; movne r2, #20; ite ne; addne r3, r2, #1; addeq r3, r2, #2", {0: 1}, {2: 10, 3: 12, 'flags': 'nZCv'}),
     ("cmp r0, #1; itt eq; cmpeq r1, #5; moveq r2, #10", {0: 1, 1: 4, 2: 0}, {2: 0, 'flags': 'Nzcv'}),
     ("cmp r0, #1; it ne; movne r2, #1; adds r3, r0, #0", {0: 1, 2: 7}, {2: 7, 3: 1, 'flags': 'nzcv'}),
     ("movs r0, #0; itete mi; submi r2, #1; subpl r2, #2; submi r2, #4; subpl r2, #8", {2: 100}, {2: 90}),
     ("movs r0, #0; itt eq; addseq r2, r2, #1; bfieq r3, r0, #0, #8", {2: M, 3: M}, {2: 0, 3: 0xFFFFFF00, 'flags': 'nZCv'}),
     # special registers
+    # 특수 레지스터
     ("msr apsr_nzcvq, r0; mrs r1, apsr; mrs r2, xpsr; mrs r3, ipsr", {0: M}, {1: 0xF8000000, 2: 0xF8000000, 3: 0}),
     ("msr basepri, r0; mrs r1, basepri; msr basepri_max, r2; mrs r3, basepri_max; msr basepri, r4", {0: 0x43, 2: 0x81, 4: 0},
      {1: 0x43, 3: 0x43}),
@@ -445,6 +477,7 @@ CASES = [
     ("cpsid if; mrs r0, primask; mrs r1, faultmask; cpsie f; mrs r2, faultmask; cpsie i; mrs r3, primask", {}, {0: 1, 1: 1, 2: 0, 3: 0}),
     ("movs r0, #1; msr faultmask, r0; mrs r1, faultmask; movs r0, #0; msr faultmask, r0; mrs r2, faultmask", {}, {1: 1, 2: 0}),
     # exclusive accesses: one monitor without an address
+    # 배타적 접근용으로 주소 없는 모니터 하나를 쓴다.
     ("ldrex r0, [r1]; strex r2, r3, [r1, #4]; strex r4, r3, [r1]", {1: DATA, 3: 5}, {0: 0x83828180, 2: 0, 4: 1}),
     ("ldrexb r0, [r1]; clrex; strexb r2, r3, [r1]; ldrexh r4, [r1]; strexh r5, r3, [r1]", {1: DATA, 3: 5}, {0: 0x80, 2: 1, 4: 0x8180, 5: 0}),
 ]
@@ -515,8 +548,10 @@ def test_it(group, out):
 
 
 # ---- exceptions -----------------------------------------------------------------------------------------------------
+# ---- 예외
 
 # LDM and STM that fail at a register, in and outside of an IT block.
+# IT 블록 안팎에서 특정 레지스터에 이르러 실패하는 LDM과 STM이다.
 PARTS = """
 .thumb_func
 stores:     stmia r1!, {r4-r7}
@@ -560,6 +595,7 @@ def test_ici(group, out):
             psr = frame(m, cpu)[7]
             if bits is None:
                 group.equal((cpu.ipsr, psr & 0x0600FC00), (number, 1 << 11), f"{what}: ITSTATE")       # IT EQ, its only instruction
+                    # IT EQ 블록의 유일한 명령
                 continue
             group.equal((cpu.ipsr, psr & 0x0600FC00, cpu.regs[1]), (number, bits if ici else 0, r1), f"{what}: ICI bits, base")
             if ici and bits:
@@ -567,6 +603,7 @@ def test_ici(group, out):
 
 
 # Code for the tests below.  Handler n of the vector table is "bx lr" at handlers + 4 * n; a test looks at the core before it runs.
+# 아래 테스트용 코드다. 벡터 테이블의 핸들러 n은 handlers + 4 * n에 있는 "bx lr"이다. 실행 전에 테스트가 코어를 살핀다.
 RIG = """
 vectors:
     .word 0x20001000, start + 1
@@ -642,6 +679,7 @@ it_mixed:   cmp r0, r0
             b .
 """
 MEM, BUS, USAGE = 1 << 16, 1 << 17, 1 << 18                                       # SHCSR enable bits
+    # SHCSR의 활성화 비트
 SCS = 0xE000E000
 
 
@@ -675,13 +713,18 @@ def frame(m, cpu):
 def test_faults(group, out):
     """Each fault with its handler enabled, disabled (escalated), and inside HardFault (lockup)."""
     faults = (  # label, registers, CCR bits, exception, CFSR, fault address, address of the instruction (None: the label)
+                # 레이블, 레지스터, CCR 비트, 예외, CFSR, 결함 주소, 명령 주소(None이면 레이블) 순이다.
         ('load', {'r1': UNMAPPED}, 0, 5, 0x8200, UNMAPPED, None),
         ('store', {'r1': UNMAPPED + 4}, 0, 5, 0x8200, UNMAPPED + 4, None),
         ('store', {'r1': 0x100}, 0, 5, 0x8200, 0x100, None),                      # ROM
+            # ROM 영역
         ('load', {'r1': 0xE0000000}, 0, 5, 0x8200, 0xE0000000, None),             # a unit that is not modelled
+            # 모델에 없는 장치
         ('jump', {'r1': UNMAPPED | 1}, 0, 5, 0x0100, None, UNMAPPED),
         ('jump', {'r1': 0x40000001}, 0, 4, 0x0001, None, 0x40000000),             # execute never, without an MPU
+            # MPU 없이 실행 금지
         ('jump', {'r1': RAM}, 0, 6, 0x20000, None, RAM),                          # T bit
+            # T 비트
         ('undefined', {}, 0, 6, 0x10000, None, None),
         ('coproc', {}, 0, 6, 0x80000, None, None),
         ('multiple', {'r1': RAM + 2}, 0, 6, 0x1000000, None, None),
@@ -704,6 +747,7 @@ def test_faults(group, out):
             if address is not None:
                 group.equal(scs(cpu, 0xD38), address, what + ": fault address")
             scs(cpu, 0xD28, M)                    # write one to clear
+                                                  # 1을 써서 지운다.
             group.equal(scs(cpu, 0xD28), 0, what + ": CFSR cleared")
         m = rig(out)
         cpu = m.cores[0]
@@ -713,6 +757,7 @@ def test_faults(group, out):
         start(m, label, **regs)
         group.raises(lambda: m.run(5), "lockup", f"{label} {regs} in the NMI handler")
     # BFHFNMIGN: a handler with a negative priority goes on; the status is there
+    # BFHFNMIGN이 설정되면 음수 우선순위의 핸들러는 계속 실행되고 상태는 남는다.
     m = rig(out)
     cpu = m.cores[0]
     cpu.set_pending(-14)
@@ -722,6 +767,7 @@ def test_faults(group, out):
     m.step()
     group.check(cpu.ipsr == 2 and cpu.regs[0] == 0 and scs(cpu, 0xD28) == 0x8200, "BFHFNMIGN: the load is ignored")
     # a BKPT: hook, DebugMonitor, HardFault
+    # BKPT의 처리 경로는 훅, DebugMonitor, HardFault다.
     for demcr, number, hfsr in ((1 << 16, 12, 0), (0, 3, 1 << 31)):
         m = rig(out)
         cpu = start(m, 'breaks')
@@ -731,9 +777,11 @@ def test_faults(group, out):
         group.check((cpu.ipsr, scs(cpu, 0xD2C), scs(cpu, 0xD30)) == (number, hfsr, 2), f"BKPT with DEMCR {demcr:#x}")
         group.equal(frame(m, cpu)[6], m.symbol('breaks') - 1, "BKPT: return address")
     # an undefined instruction that is no UDF
+    # UDF 이외의 정의되지 않은 명령
     for option, number in (('fault', 6), ('error', None)):
         m = rig(out, undefined=option)
         m.write32(RAM, 0xF120FAA0)                # SADD16: DSP extension
+                                                  # SADD16은 DSP 확장 명령이다.
         cpu = start(m, 'jump', r1=RAM | 1)
         scs(cpu, 0xD24, USAGE)
         if number:
@@ -758,6 +806,7 @@ def test_priorities(group, out):
     group.raises(lambda: cpu.set_pending(40), "there is no interrupt", "interrupt 40 of 40")
     group.raises(lambda: scs(cpu, 0x104, size=1), "UNPREDICTABLE", "a byte of NVIC_ISER")
     # grouping: (PRIGROUP, priority of the running one, priority of the pending one) -> preemption
+    # 그룹화할 때 (PRIGROUP, 실행 중인 예외의 우선순위, 대기 중인 예외의 우선순위)로 선점 여부를 정한다.
     for group_bits, running, pending, preempts in ((0, 0x40, 0x20, True), (0, 0x40, 0x40, False), (5, 0x40, 0x20, True), (5, 0x60, 0x40, False),
                                                    (4, 0x60, 0x40, True), (6, 0x80, 0x60, True), (7, 0xE0, 0x00, False)):
         m = rig(out, prio_bits=3)
@@ -768,6 +817,7 @@ def test_priorities(group, out):
         scs(cpu, 0x100, 3)
         cpu.set_pending(0)
         m.step()                                  # enters, and executes the bx lr of the handler
+                                                  # 진입해서 핸들러의 bx lr을 실행한다.
         cpu.reset()
         scs(cpu, 0xD0C, 0x05FA0000 | group_bits << 8)
         scs(cpu, 0x400, running | pending << 8)
@@ -775,11 +825,13 @@ def test_priorities(group, out):
         cpu.set_pending(0)
         cpu._service()
         m.write_bytes(m.symbol('handlers') + 64, bytes.fromhex('00bf00bf'))       # handler 16: two NOPs
+            # 핸들러 16은 NOP 두 개다.
         m.step()
         cpu.set_pending(1)
         cpu._service()
         group.equal(cpu.ipsr, 17 if preempts else 16, f"PRIGROUP {group_bits}: {pending:#x} preempts {running:#x}")
     # among equals the lowest number, and the subpriority decides
+    # 동순위에서는 가장 낮은 번호와 하위 우선순위가 선택을 결정한다.
     m = rig(out)
     cpu = m.cores[0]
     scs(cpu, 0xD0C, 0x05FA0700)
@@ -792,6 +844,7 @@ def test_priorities(group, out):
     m.run(4)
     group.equal(order, [3, 0, 2, 1], "order of pending interrupts")
     # BASEPRI, FAULTMASK, PRIMASK: what still comes through
+    # BASEPRI, FAULTMASK, PRIMASK를 거쳐도 통과하는 항목
     for setting, passes in (({'basepri': 0x40}, (0x20,)), ({'basepri': 0x20}, ()), ({'primask': 1}, ()), ({'faultmask': 1}, ()), ({}, (0x20, 0x40, 0x60))):
         for priority in (0x20, 0x40, 0x60):
             m = rig(out)
@@ -807,6 +860,7 @@ def test_priorities(group, out):
         cpu._service()
         group.equal(cpu.ipsr, 2, f"{setting}: the NMI")
     # FAULTMASK ends with the handler, but not with an NMI
+    # FAULTMASK는 핸들러가 끝날 때 해제된다. NMI에서는 예외다.
     for irq, after in ((-14, 1), (0, 0)):
         m = rig(out)
         cpu = m.cores[0]
@@ -817,6 +871,7 @@ def test_priorities(group, out):
         m.step()
         group.equal(cpu.faultmask, after, f"FAULTMASK after the return from {irq}")
     # SVC with interrupts masked is a HardFault that returns behind the SVC
+    # 인터럽트가 마스킹된 상태의 SVC는 HardFault를 일으킨 뒤 SVC 다음으로 돌아온다.
     m = rig(out)
     cpu = start(m, 'calls')
     cpu.primask = 1
@@ -826,6 +881,7 @@ def test_priorities(group, out):
 
 def test_entry_and_return(group, out):
     # the frame, with a stack pointer that is no multiple of 8, with and without STKALIGN, on both stacks
+    # 두 스택 모두에서 스택 포인터가 8의 배수가 아닐 때 STKALIGN을 켜고 끈 경우의 프레임을 본다.
     for sp, ccr, control in ((RAM + 0x800, 0x200, 0), (RAM + 0x804, 0x200, 0), (RAM + 0x804, 0, 0), (RAM + 0x804, 0x200, 2)):
         m = rig(out)
         cpu = m.cores[0]
@@ -846,6 +902,7 @@ def test_entry_and_return(group, out):
         group.equal((cpu.sp, cpu.pc, cpu.ipsr, cpu.control, cpu.lr, [int(x) for x in cpu.flags]), (sp, pc, 0, control, 0x77, [1, 0, 1, 0, 1]),
                     "after the return")
     # an IT block that is interrupted between any two of its instructions
+    # IT 블록 안에서 인접한 두 명령 사이마다 인터럽트를 발생시킨다.
     for stop in range(1, 8):
         m = rig(out)
         cpu = start(m, 'it_mixed', r2=0)
@@ -854,17 +911,20 @@ def test_entry_and_return(group, out):
         cpu.set_pending(-2)
         cpu._service()
         cpu.flags[:] = [0] * 5                    # the handler changes the flags
+                                                  # 핸들러가 플래그를 변경한다.
         psr = frame(m, cpu)[7]
         m.run(12)
         group.equal(cpu.regs[2], 5, f"IT block interrupted after {stop} instructions (stacked xPSR {psr:#x})")
         group.equal(psr >> 25 & 3 | psr >> 8 & 0xFC, {2: 0x0B, 3: 0x16, 4: 0x0C, 5: 0x18}.get(stop, 0), "stacked ITSTATE")
     # returns that fail their checks: UsageFault INVPC without a new frame, LR as it was
+    # 검사에 실패한 반환은 새 프레임 없이 UsageFault INVPC를 일으킨다. LR은 그대로다.
     for lr, setup, what in ((0xFFFFFFF9, 'inactive', "handler not active"), (0xFFFFFFF5, '', "reserved value"),
                             (0xFFFFFFF9, 'nested', "to thread mode with another exception active"), (0xFFFFFFF1, '', "to handler mode with IPSR 0")):
         m = rig(out)
         cpu = m.cores[0]
         scs(cpu, 0xD24, USAGE)
         scs(cpu, 0xD20, 0x00800000)               # PendSV below UsageFault
+                                                  # PendSV가 UsageFault보다 우선순위가 낮다.
         cpu.set_pending(-2)
         cpu._service()
         sp = cpu.sp
@@ -877,12 +937,14 @@ def test_entry_and_return(group, out):
     m = rig(out)
     cpu = m.cores[0]
     scs(cpu, 0xD14, 0x201)                        # NONBASETHRDENA
+                                                  # NONBASETHRDENA 비트
     cpu.set_pending(-2)
     cpu._service()
     cpu.active |= 1 << 15
     m.step()
     group.equal((cpu.ipsr, cpu.active), (0, 1 << 15), "NONBASETHRDENA: thread mode with SysTick active")
     # stacking and unstacking that fail
+    # 스택에 쌓거나 꺼내다 실패하는 경우
     for enable, number, pended in ((BUS, 5, 1 << 14), (0, 3, 1 << 14)):
         m = rig(out)
         cpu = m.cores[0]
@@ -918,6 +980,7 @@ def test_entry_and_return(group, out):
     group.raises(cpu._service, "lockup", "no vector table at all")
     group.equal(scs(cpu, 0xD2C), 2, "VECTTBL")
     # tail-chaining and late arrival, in cycles
+    # 꼬리 연결과 늦은 도착을 사이클 단위로 본다.
     m = rig(out, schedule='cycles')
     cpu = m.cores[0]
     scs(cpu, 0x400, 0x00204060)
@@ -929,6 +992,7 @@ def test_entry_and_return(group, out):
     m.trace = lambda core, pc, text: seen.append((cpu.cycles - began, cpu.ipsr))
     m.run(1)
     cpu.set_pending(1)                            # comes during the entry: goes first, on the same frame
+                                                  # 진입 중에 도착해 같은 프레임에서 먼저 실행된다.
     sp = cpu.sp
     m.run(60)
     first = {}
@@ -945,6 +1009,7 @@ def test_entry_and_return(group, out):
     sp, lr = cpu.sp, cpu.lr
     cpu._regs[14] = lr
     m.write32(sp + 24, 0xDEAD)                    # tail-chaining does not look at the frame
+                                                  # 꼬리 연결 때는 프레임을 확인하지 않는다.
     m.step()
     cpu.attn and cpu._service()
     group.equal((cpu.ipsr, cpu.sp, cpu.lr), (17, sp, lr), "tail-chaining")
@@ -967,6 +1032,7 @@ def test_sleep(group, out):
 
 
     # SLEEPONEXIT, and an event from an interrupt that is disabled
+    # SLEEPONEXIT와 비활성 인터럽트가 보낸 이벤트
     m = rig(out)
     cpu = m.cores[0]
     scs(cpu, 0xD10, 2)
@@ -988,11 +1054,13 @@ def test_host(group, out):
     m = rig(out)
     cpu = start(m, 'it_block', r2=0)
     inside = m.symbol('it_block') - 1 + 6         # the second of four ADDs
+                                                  # ADD 네 개 중 두 번째
     group.equal((m.run(10, until=inside), cpu.pc, cpu.regs[15]), ('until', inside, inside), "stopped inside an IT block")
     saved = cpu.regs[:], cpu.xpsr
     cpu.call(m.symbol('store'), 7, RAM)
     cpu.regs, cpu.xpsr = saved
     cpu.regs[3] = 5                               # does not leave the block
+                                                  # 블록을 벗어나지 않는다.
     seen = []
     m.trace = lambda core, pc, text: seen.append((pc, text))
     m.run(3)
@@ -1001,6 +1069,7 @@ def test_host(group, out):
     code = m.read_bytes(m.symbol('it_block') - 1, 14)
     m.write_bytes(RAM, code)
     for change, want in ((None, 15), (b'\x10\x32', 29)):                          # the second ADD becomes adds r2, #16
+        # 두 번째 ADD가 adds r2, #16으로 바뀐다.
         if change:
             m.cores[0]._access[4](RAM + 6, int.from_bytes(change, 'little'))
         cpu = start(m, 'start', r2=0)
@@ -1013,6 +1082,7 @@ def test_host(group, out):
 
 
 # ---- MPU --------------------------------------------------------------------------------------------------------------
+# ---- MPU 검사
 
 def region(cpu, number, base, bits, access, xn=0, srd=0):
     scs(cpu, 0xD9C, base | 0x10 | number)
@@ -1040,11 +1110,16 @@ def test_mpu(group, out):
     group.equal(scs(cpu, 0xD90), 0x800, "MPU_TYPE")
     scs(cpu, 0xD24, MEM | BUS)
     region(cpu, 0, 0, 14, 6)                      # code, read-only
+                                                  # 읽기 전용 코드
     region(cpu, 1, RAM, 12, 3)                    # everybody
+                                                  # 누구나 가능
     region(cpu, 2, RAM + 0x400, 5, 6)             # 32 bytes read-only above it
+                                                  # 그 위의 32바이트는 읽기 전용이다.
     region(cpu, 3, RAM + 0x800, 8, 1, srd=0b10)   # 256 bytes for privileged code, without the second 32
+                                                  # 특권 코드용 256바이트 중 두 번째 32바이트는 제외한다.
     scs(cpu, 0xD94, 5)
     P, U = 0, 1                                   # CONTROL
+                                                  # CONTROL 레지스터
     denied = lambda address: (4, 0x82, address)
     for label, address, control, want in (
             ('load', RAM + 0x400, U, None), ('store', RAM + 0x400, P, denied(RAM + 0x400)), ('store', RAM + 0x41C, U, denied(RAM + 0x41C)),
@@ -1056,15 +1131,18 @@ def test_mpu(group, out):
             ('load', SCS + 0xD00, U, (5, 0x8200, SCS + 0xD00)), ('load', SCS + 0xD00, P, None), ('store', 0x200, P, denied(0x200))):
         group.equal(attempt(m, label, address, control), want, f"{label} at {address:#x}, control {control}")
     scs(cpu, 0xD14, 0x202)                        # USERSETMPEND
+                                                  # USERSETMPEND 비트
     cpu.regs[0] = 3
     group.equal((attempt(m, 'store', SCS + 0xF00, U), cpu.pending), (None, 1 << 19), "STIR from unprivileged code")
     cpu.pending = 0
     # execute never
+    # 실행 금지
     region(cpu, 4, RAM + 0xC00, 7, 3, xn=1)
     group.equal(attempt(m, 'jump', RAM + 0xC01, P), None, "the jump itself")
     m.step()
     group.equal((cpu.ipsr, scs(cpu, 0xD28), frame(m, cpu)[6]), (4, 1, RAM + 0xC00), "IACCVIOL")
     # HFNMIENA; and stacking into a forbidden place
+    # HFNMIENA와 금지된 위치에 프레임을 쌓는 경우
     for ctrl, value in ((5, 0), (7, None)):
         m = rig(out, mpu=True)
         cpu = m.cores[0]
@@ -1103,6 +1181,7 @@ def test_mpu(group, out):
 
 
 # ---- several cores ------------------------------------------------------------------------------------------------------
+# ---- 여러 코어
 
 LOCK = """
 .word 0x20001000, start + 1
@@ -1134,6 +1213,7 @@ again:  ldr  r1, =0x20000100
 
 def test_exclusive(group, out):
     # two cores: both load, then both store
+    # 두 코어가 모두 읽은 뒤 둘 다 저장한다.
     for monitor, results in ((False, [0, 0]), (True, [0, 1])):
         m = rig(out, 2, global_monitor=monitor)
         for cpu in m.cores:
@@ -1142,6 +1222,7 @@ def test_exclusive(group, out):
         group.equal([cpu.regs[2] for cpu in m.cores], results, f"STREX of two cores, monitor: {monitor}")
         group.equal(m.read32(RAM + 0x100), 1 if monitor else 2, "the word")
     # what takes the tag away: a store of another core, a write of the host (DMA), an exception; not an own store nearby
+    # 다른 코어의 저장, 호스트 쓰기(DMA), 예외가 태그를 지운다. 같은 코어가 인근에 저장할 때는 유지된다.
     def one(between, monitor=True, address=RAM + 0x100):
         m = rig(out, 2, global_monitor=monitor)
         cpu = start(m, 'exclusive', r1=address, r3=5)
@@ -1162,6 +1243,7 @@ def test_exclusive(group, out):
     m.step()
     group.equal((cpu.ipsr, scs(cpu, 0xD28)), (3, 0x1000000), "LDREX, unaligned")
     # the word shares its page with code that is replaced meanwhile
+    # 워드와 같은 페이지에 있는 코드가 그사이에 교체된다.
     m = rig(out, 2, global_monitor=True)
     m.write_bytes(RAM + 0x140, m.read_bytes(m.symbol('exclusive') - 1, 12))
     m.cores[1].halted = True
@@ -1169,11 +1251,13 @@ def test_exclusive(group, out):
     cpu.pc = RAM + 0x140
     m.step()
     m.cores[1]._access[4](RAM + 0x140, 0xBF00)    # the LDREX, which has been executed
+                                                  # 이미 실행한 LDREX 명령
     m.cores[1]._access[5](RAM + 0x100, 0)
     m.step()
     group.equal(cpu.regs[2], 1, "a store of the other core after code in the same page was replaced")
     group.raises(lambda: one(lambda m, cpu: None, address=SCS), "exclusive access to device memory", "LDREX of a system register")
     # a lock: holds on two and three cores with the monitor, is broken without it
+    # 모니터가 있으면 코어 두 개와 세 개에서 잠금이 유지되며 없으면 깨진다.
     elf = assemble(out, 'lock', LOCK)
     for ncores, schedule, seed in ((2, 'lockstep', 1), (2, 'cycles', 1), (3, 'random', 7), (3, 'cycles', 1)):
         for monitor in (True, False):
@@ -1188,6 +1272,7 @@ def test_exclusive(group, out):
 
 
 # ---- registers and time ---------------------------------------------------------------------------------------------------
+# ---- 레지스터와 시간
 
 def test_registers(group, out):
     m = rig(out)
@@ -1197,12 +1282,14 @@ def test_registers(group, out):
     for irq in (0, 31, 32, 100, 239):
         scs(cpu, 0x100 + irq // 32 * 4, 1 << irq % 32)
         scs(cpu, 0xF00, irq)                      # STIR
+                                                  # STIR 레지스터
         group.equal((scs(cpu, 0x200 + irq // 32 * 4), scs(cpu, 0xD04) >> 12 & 0x1FF), (1 << irq % 32, irq + 16), f"interrupt {irq} pending")
         cpu._service()
         group.equal((cpu.ipsr, scs(cpu, 0x300 + irq // 32 * 4), scs(cpu, 0xD04) & 0xFFF), (irq + 16, 1 << irq % 32, 0x800 | irq + 16), f"interrupt {irq} active")
         m.step()
         at, bit = irq // 32 * 4, 1 << irq % 32
         scs(cpu, 0x180 + at, bit)                 # ICER, then ISPR and ICPR
+                                                  # ICER 다음에 ISPR과 ICPR 순이다.
         scs(cpu, 0x200 + at, bit)
         group.equal((scs(cpu, 0x100 + at), scs(cpu, 0x180 + at), scs(cpu, 0x200 + at), cpu.pending), (0, 0, bit, 1 << irq + 16), f"interrupt {irq}: ICER, ISPR")
         scs(cpu, 0x280 + at, bit)
@@ -1219,6 +1306,7 @@ def test_registers(group, out):
         if size > 128:
             group.raises(lambda: scs(one, 0xD08, RAM + size // 2), f"no multiple of {size}", f"VTOR with {irqs} interrupts")
     # every core has a table of its own: here entry n of the second one leads to handler n + 100
+    # 코어마다 자체 테이블이 있다. 여기서 두 번째 테이블의 항목 n은 핸들러 n + 100으로 이어진다.
     m = rig(out, 2)
     m.write_bytes(RAM + 0x2000, struct.pack('<256I', *(m.symbol('handlers') + 4 * (n + 100) | 1 for n in range(256))))
     scs(m.cores[1], 0xD08, RAM + 0x2000)
@@ -1233,6 +1321,7 @@ def test_registers(group, out):
     scs(cpu, 0xD0C, 0x12340700)
     group.equal(scs(cpu, 0xD0C), 0xFA050000, "AIRCR without its key")
     # the cycle counter needs DEMCR.TRCENA
+    # 사이클 카운터에는 DEMCR.TRCENA가 필요하다.
     m = rig(out)
     cpu = m.cores[0]
     write, read = cpu._access[5], cpu._access[2]
@@ -1273,6 +1362,7 @@ def test_registers(group, out):
 
 
 # Cycles of table 3-1 of the TRM; P = 2, for LDR PC and TBB 3 (see thumb2.py).
+# TRM 표 3-1의 사이클 수다. P = 2이며 LDR PC와 TBB에서는 3이다(thumb2.py 참조).
 CYCLES = (("adds r0, r1, r2", 1), ("add.w r0, r1, r2, lsl #3", 1), ("mul r0, r1, r2", 1), ("mla r0, r1, r2, r3", 2), ("umull r0, r1, r2, r3", 5),
           ("umlal r0, r1, r2, r3", 7), ("udiv r0, r1, r2", 12), ("ldr r0, [r7]", 2), ("ldr.w r0, [r7, #1]", 4), ("ldr.w r0, [r7, #2]", 3),
           ("ldrh.w r0, [r7, #1]", 3), ("str r0, [r7]", 2), ("ldrd r0, r1, [r7]", 3), ("ldmia.w r7, {r0-r3}", 5), ("push {r0-r3}", 5), ("pop {r0-r3}", 5),
@@ -1295,6 +1385,7 @@ def test_cycles(group, out):
 
 
 # ---- programs --------------------------------------------------------------------------------------------------------
+# ---- 프로그램
 
 def build(out, name, source, level, defines=()):
     elf = os.path.join(out, f"{name}{level}.elf")
@@ -1334,6 +1425,7 @@ def test_interrupted(group, out, quick):
     elf = build(out, 'sort', source, '-O2', ('-DQUICK=1',))
     want = harness.run_arm(elf, cpu='cortex-m3')
     handler = struct.pack('<8H', 0xF04F, 0x30FF, 0x4601, 0x4602, 0x4603, 0x4684, 0x1C40, 0x4770)     # r0-r3, r12 = -1; adds r0, #1; bx lr
+        # r0~r3과 r12를 -1로 설정한 뒤 adds r0, #1과 bx lr을 실행한다.
     for seed in range(2 if quick else 8):
         m, _, console = harness.machine_for(elf, fill=0xA5, cpu='cortex-m3', schedule='lockstep' if seed & 1 else 'cycles')
         cpu, rng, entries = m.cores[0], random.Random(seed), []
@@ -1359,6 +1451,7 @@ def test_interrupted(group, out, quick):
 
 
 # ---- firmware images --------------------------------------------------------------------------------------------------------
+# ---- 펌웨어 이미지
 
 def run_firmware(stub, elf, schedule='lockstep', seed=1, limit=20_000_000):
     """A firmware image of a board with the placeholder chip kwref_arm and Cortex-M3 cores (samples/smp_demo), from reset through
@@ -1370,9 +1463,12 @@ def run_firmware(stub, elf, schedule='lockstep', seed=1, limit=20_000_000):
         m.map_ram(base, size, 0xA5)
     m.map_rom(0, 0x4000)
     m.map_mmio(0x40000000, 0x1000)                # clock controller
+                                                  # 클록 컨트롤러
     m.map_mmio(0x40001000, 8, lambda addr, size, core: core if addr & 4 == 0 else cores)       # what the stub asks: core, cores
+        # 스텁이 요청하는 값은 core와 cores다.
 
     def control(addr, size, value, core):         # soc/kwref_arm/kw_soc.h: 4 raises, 8 clears the interrupt between cores
+                                                  # soc/kwref_arm/kw_soc.h에서 4는 코어 간 인터럽트를 발생시키고 8은 해제한다.
         for cpu in m.cores:
             if value >> cpu.index & 1 and addr & 0xFF in (4, 8):
                 (cpu.set_pending if addr & 0xFF == 4 else cpu.clear_pending)(31)
@@ -1383,6 +1479,7 @@ def run_firmware(stub, elf, schedule='lockstep', seed=1, limit=20_000_000):
     m.on_fault = lambda cpu, why: faults.append(f"core {cpu.index}: {why}")
     m.reset()
     if m.run(1_000_000, until=symbol('main')) != 'until':                          # before that the counters are junk
+        # 그전에는 카운터 값이 무의미하다.
         return False, f"{os.path.basename(elf)}, {schedule}: main() is not reached {faults[:3]}"
     done, samples, end = symbol('work_done'), symbol('samples_received'), 'max_steps'
 

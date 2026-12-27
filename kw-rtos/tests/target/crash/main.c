@@ -1,4 +1,5 @@
-/* A firmware that fails on request (tests/emu/test_crash.py): a shell with one command for each way to end a run. */
+/* A firmware that fails on request (tests/emu/test_crash.py): a shell with one command for each way to end a run.
+ * 요청에 따라 실패하는 펌웨어다(tests/emu/test_crash.py). 실행을 끝내는 방식마다 셸 명령을 하나씩 둔다. */
 #include "../test_host.h"
 #include <kw/boot.h>
 #include <kw/console.h>
@@ -23,7 +24,8 @@ static uint8_t disk_ram[DISK_BLOCK * DISK_BLOCKS] __attribute__((aligned(8)));
 static kw_ramdisk_t disk;
 static kw_fs_t fs;
 
-/* The instruction whose address and line the record has to name, and the call that leads to it. */
+/* The instruction whose address and line the record has to name, and the call that leads to it.
+ * 기록에 주소와 줄 번호가 나와야 하는 명령어와 그곳에 이르는 호출. */
 static __attribute__((noinline)) void undefined_instruction(void) { __asm__ volatile("udf #5"); }
 static __attribute__((noinline)) int fails(volatile uint32_t *calls)
 {
@@ -41,7 +43,8 @@ static int cmd_undef(kw_shell_t *sh, int argc, char **argv)
     return fails(&calls);
 }
 
-/* late: a client that never checks in. */
+/* late: a client that never checks in.
+ * late는 한 번도 상태를 보고하지 않는 클라이언트다. */
 static int cmd_late(kw_shell_t *sh, int argc, char **argv)
 {
     (void)sh;
@@ -58,7 +61,8 @@ static int cmd_panic(kw_shell_t *sh, int argc, char **argv)
     kw_recovery_panic("no sensor", 0x55AA);
 }
 
-/* A block that is freed twice: the kernel calls kw_fatal_hook(3). */
+/* A block that is freed twice: the kernel calls kw_fatal_hook(3).
+ * 블록을 두 번 해제하면 커널이 kw_fatal_hook(3)을 호출한다. */
 static int cmd_twice(kw_shell_t *sh, int argc, char **argv)
 {
     static uint32_t ram[64];
@@ -84,7 +88,8 @@ static int cmd_healthy(kw_shell_t *sh, int argc, char **argv)
     return KW_OK;
 }
 
-/* wait NAME: until that program has ended; its exit code as a machine line. */
+/* wait NAME: until that program has ended; its exit code as a machine line.
+ * wait NAME은 해당 프로그램의 종료를 기다리고 종료 코드를 기계 판독용 줄로 출력한다. */
 static int cmd_wait(kw_shell_t *sh, int argc, char **argv)
 {
     struct kw_mline m;
@@ -98,7 +103,9 @@ static int cmd_wait(kw_shell_t *sh, int argc, char **argv)
 }
 
 /* left: what loaded modules have left behind: modules, bytes for modules, open files. Counting the files closes them, so it is
- * done only when no module is there; before that the number is ~0. */
+ * done only when no module is there; before that the number is ~0.
+ * left는 로드된 모듈이 남긴 모듈 수, 모듈용 바이트 수, 열린 파일 수를 보여준다. 파일을 세면 닫히므로 모듈이 없을 때만 센다.
+ * 그전에는 ~0이다. */
 static int cmd_left(kw_shell_t *sh, int argc, char **argv)
 {
     kw_mod_status_t st;
@@ -123,7 +130,8 @@ static int cmd_quit(kw_shell_t *sh, int argc, char **argv)
     test_exit(0);
 }
 
-/* mount: in a thread, because a file system wants to block. */
+/* mount: in a thread, because a file system wants to block.
+ * mount는 파일 시스템에서 블로킹할 수 있어야 하므로 스레드에서 실행한다. */
 static int cmd_mount(kw_shell_t *sh, int argc, char **argv)
 {
     (void)sh;

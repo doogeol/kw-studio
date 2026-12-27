@@ -1,13 +1,14 @@
 /*
  * A DMA-330 for the controllers of spi.overlay.dts, which stands before this file: its events and irq_abort share one line.
- */
+ * 이 파일 앞의 spi.overlay.dts에 있는 컨트롤러에 DMA-330을 연결한다. 이벤트와 irq_abort가 라인 하나를 공유한다. */
 &bus {
 	dma0: dma@20000 {
 		compatible = "arm,pl330";
 		reg = <0x20000 0x1000>;
 		interrupts = <41 2>;
 		clocks = <&spiclk>;
-		#dma-cells = <2>;			/* channel, peripheral request interface */
+		#dma-cells = <2>;			/* channel, peripheral request interface
+                                                         * 채널과 주변장치 요청 인터페이스 */
 	};
 };
 

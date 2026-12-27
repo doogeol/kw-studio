@@ -62,6 +62,7 @@ class Compile(ToolTest):
             self.need(GCC, 'arm-none-eabi-gcc')
             cc = [GCC, '-Os', '-ffreestanding', '-ffunction-sections']
             include += [os.path.join(ROOT, d) for d in ('soc/kwref_arm', 'boards/ref_m3')]     # until the port is split
+                # 포트를 분리할 때까지
         elif arch == 'riscv':
             self.need(CLANG, 'clang')
             cc = [CLANG, '--target=riscv32-unknown-elf', '-ffreestanding', '-fsyntax-only']
@@ -129,6 +130,7 @@ class Headers(Compile):
         names = [f'kw/drivers/{f}' for f in sorted(os.listdir(os.path.join(ROOT, 'include', 'kw', 'drivers'))) if f.endswith('.h')]
         self.expect(self.run_tool('kwdtgen.py', 'bindings', '-b', os.path.join(ROOT, 'dts', 'bindings'), '-o', self.path('gen')), 0)
         generated = f'-I{self.path("gen")}'                         # kw/class.h
+            # kw/class.h 헤더
         together = ''.join(f'#include "{h}"\n' for h in (*names, 'kw/kw.h'))
         backwards = ''.join(f'#include "{h}"\n' for h in ('kw/kw.h', *reversed(names)))
         for kind in KINDS:
@@ -157,11 +159,13 @@ class Headers(Compile):
             with self.subTest(kind=kind):
                 text = same if kind == 'host' else target
                 each = [(option,) for option in options] if kind in ('host', 'cortex-m0') else []      # no #if asks for the CPU
+                    # CPU를 확인하는 #if가 없다.
                 for flags in ((), options, *each):
                     self.accepted(kind, text, generated, *on, *flags)
                     self.accepted(kind, text, generated, *on, *flags, '-DKW_MODULE_BUILD')
                 self.accepted(kind, text, generated, *on, *options, *cores(4), '-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1')
         # Nobody but the subsystem sends a command: no public header has a function that does, for a module or for built-in code.
+        # 하위 시스템만 명령을 보낸다. 모듈용이나 내장 코드용 공개 헤더 어디에도 명령을 보내는 함수가 없다.
         head = '#include <kw/emmc.h>\nint t(const struct kw_device *d);\nint t(const struct kw_device *d) '
         gone = [f'kw_mmc_{op}(d{more})' for op, more in (('request', ', 0'), ('set_ios', ', 0'), ('hw_reset', ''), ('card_busy', ''))]
         for call in (*gone, 'kw_mmc_owner_request(d, 0)', 'kw_mmc_owner_set_ios(d, 0)', 'kw_mmc_owner_hw_reset(d)', 'kw_mmc_pass(d, 0)',
@@ -172,10 +176,12 @@ class Headers(Compile):
         door = '#include "mmc/mmc_owner.h"\n'
         drivers = f'-I{os.path.join(ROOT, "drivers")}'
         self.rejected('cortex-m3', door, 'mmc_owner.h', generated, *on)                                 # not in include/
+            # include/ 안에 없다.
         self.rejected('cortex-m3', door, 'a loadable module has no way', generated, *on, drivers, '-DKW_MODULE_BUILD')
         self.accepted('cortex-m3', door, generated, *on, drivers)
         self.rejected('cortex-m3', door + 'int t(const struct kw_device *d);\nint t(const struct kw_device *d) { kw_mmc_host_lock(d); return 0; }\n',
                       'unused', generated, *on, drivers)                                                # the result of the lock must be used
+                          # 잠금의 반환값을 반드시 사용해야 한다.
         for call in ('kw_emmc_read(d, 0, 0, b, 1)', 'kw_emmc_write(d, 0, 0, b, 1)', 'kw_emmc_write_reliable(d, 0, 0, b, 1)', 'kw_emmc_sync(d)',
                      'kw_emmc_erase(d, 0, 0, 1, KW_EMMC_ERASE_TRIM)', 'kw_emmc_get_info(d, &n)', 'kw_emmc_get_ext_csd(d, b)',
                      'kw_emmc_get_status(d, &st)', 'kw_emmc_quiesce(d)', 'kw_emmc_restart(d)'):
@@ -220,6 +226,7 @@ class Headers(Compile):
             ('struct kw_partition', 12), ('struct kw_drv_wait', 8)))
         text = '#include <kw/drv_os.h>\n#include <kw/partition.h>\n' + text
         # the table and the handler are the first members: a class call and the dispatch load them without an offset
+        # 테이블과 핸들러는 각각 첫 멤버다. 클래스 호출과 디스패치에서 오프셋 없이 읽는다.
         text += ('_Static_assert(offsetof(struct kw_device, api) == 0 && offsetof(struct kw_driver, isr) == 0, "first members");\n'
                  '_Static_assert(sizeof(kw_api_none) == 4 * KW_API_NONE_OPS, "");\n')
         for kind in KINDS:
@@ -228,6 +235,7 @@ class Headers(Compile):
                     self.accepted(kind, text)
 
     # A class of two operations as kw/drivers/<class>.h writes it, and a user of it.
+    # kw/drivers/<class>.h 형식으로 작성한 연산 두 개짜리 클래스와 그 사용자다.
     CLASS = '''#include <kw/device.h>
 #include <kw/linker.h>
 struct kw_x_ops {
@@ -259,8 +267,11 @@ int user2(const struct kw_device *dev, uint32_t n) { return kw_x_go(dev, n) + kw
                 loads = [i for i in code['user'] if re.match(r'ldr\S* r\d+, \[r\d', i)]
                 self.assertEqual((len(loads), len([i for i in code['user'] if re.match('blx? ', i)])), (2, 1), code['user'])
                 self.assertRegex(loads[0], r'\[r\d(, #0)?\]')             # dev->api
+                    # dev->api 멤버
                 self.assertRegex(loads[1], r'\[r\d, #4\]')                 # ->go
+                    # ->go 멤버
         # the debug form counts first
+        # 디버그 형식에서는 먼저 횟수를 센다.
         self.assertEqual(self.undefined(self.accepted('cortex-m0', self.CLASS, '-DKW_CFG_DRIVER_DEBUG=1')), {'kw_dev_api'})
 
     def test_a_module_calls_the_real_function(self):
@@ -438,6 +449,7 @@ int tx(uintptr_t base)
                     self.assertTrue([op for op in rx[wait:] if op.startswith('ldrh')], rx)
                     self.assertTrue([op for op in rx[wait:] if op.startswith('dmb')], rx)
                     # two stores, or one in the loop of the two transfers, each with a barrier behind it: that of kw_dma_map()
+                    # 저장 두 번 또는 두 전송을 처리하는 루프 안의 저장 한 번이다. 저장 뒤에는 각각 kw_dma_map()의 배리어가 온다.
                     stores = [i for i, op in enumerate(tx) if op.startswith('strh')]
                     starts = [i for i, op in enumerate(tx) if re.match(r'str(\.w)? ', op)]
                     self.assertTrue(stores and len(stores) in (1, 2), tx)
@@ -501,6 +513,7 @@ int main(void)
         return subprocess.run([self.path('program')], capture_output=True, text=True, timeout=60)
 
     # Every address and length at which a check breaks, against a reference with 64-bit numbers. The last RAM ends the address space.
+    # 검사가 깨지는 모든 주소와 길이를 64비트 수를 쓰는 참조 구현과 대조한다. 마지막 RAM이 주소 공간 끝까지 차지한다.
     RULE = '''#include <stdio.h>
 #include <kw/linker.h>
 #define __kw_image_start ((const uint8_t *)0x10001000u)
@@ -624,6 +637,7 @@ class Example(Compile):
         docblocks.write(self.files, self.path('doc'))
         self.flags = [f'-I{self.path(d)}' for d in ('doc', 'doc/include', 'doc/drivers')]
         self.flags += ['-DKW_XG_digest=1', '-DKW_XG_digest_drv=1']      # the document tells to add them to kw/kw_export.h
+            # 문서는 kw/kw_export.h에 추가하라고 안내한다.
 
     def test_compiles(self):
         sources = [name for name in self.files if name.endswith('.c')]

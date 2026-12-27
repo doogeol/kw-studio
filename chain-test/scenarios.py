@@ -14,6 +14,7 @@ from bench import Bench, Run
 
 BL1, FW = "bl1", "fw"
 SCENARIOS = {}                                           # name -> (function, story, title)
+                                                         # 이름별 (함수, 시나리오 설명, 제목)
 
 
 class Failed(Exception):
@@ -52,6 +53,7 @@ class Test:
         self.confirm_line, self.trial_bits, self.trials, self.benches = confirm_line, trial_bits, trials, []
 
     # -- images
+    # 이미지
 
     def _need(self, image, option):
         if image is None:
@@ -102,6 +104,7 @@ class Test:
         return c.reheader(image, version=image.header.version + by, **changes)
 
     # -- comparisons
+    # 비교
 
     def bench(self, **options):
         bench = Bench(self.chip, self.rom, self.medium, self.verbose, board=self.board, **options)
@@ -121,6 +124,7 @@ class Test:
         """Reset and compare. starts: [(stage, slot, how), ...] over all resets of this run. rejects: the four codes at the last start
         (None = not looked at). cmd: write this request first. by_stream: images that somebody offers on the UART."""
         if bench.faults:                                 # what follows would only be a consequence
+                                                         # 이후의 결과는 앞선 문제의 여파일 뿐이다.
             raise Failed("; ".join(bench.faults))
         for image in by_stream:
             bench.offer(image)
@@ -165,6 +169,7 @@ class Test:
         for _ in range(6):
             found = c.predict(self.chip, media, cmd, board, self.trials)
             if found.starts and found.starts[0].stage == BL1:         # the BL1 that runs decides which board it is for
+                # 실행 중인 BL1이 대상 보드를 결정한다.
                 image = c.Image(bench.content(found.starts[0].slot))
                 if image.hangs:
                     return starts + found.starts[:1]
@@ -198,6 +203,7 @@ class Test:
         names = ["rom", "medium", "cores", "flags", "bl1_slot", "bl1_how", "fw_slot", "fw_how", "bl1_version"]
         streamed = start.how == c.HOW_STREAM or want.bl1_how == c.HOW_STREAM
         if not streamed:                                 # after a stream predict() does not know which medium was opened last [5.2]
+                                                         # 스트림 사용 후 predict()는 마지막에 연 매체를 알 수 없다 [5.2].
             names.append("reject")
         for name in names:
             if getattr(got, name) != getattr(want, name):
@@ -218,12 +224,14 @@ class Test:
 
 
 # ---- which image starts --------------------------------------------------------------------------------------------------------------
+# 시작할 이미지
 
 @scenario("good")
 def good(t):
     """BL1 and firmware in all four slots, confirmed: slot 1, slot 3."""
     for sector in (True, False) if t.medium != c.NOR else (True,):
         b = t.bench(sector=sector)                       # sector addressing, then a device of at most 2 GB with byte addressing
+                                                         # 섹터 주소 지정 후 최대 2 GB의 바이트 주소 지정 장치
         for slot, image in ((1, t.bl1), (2, t.bl1), (3, t.fw), (4, t.fw)):
             b.place(slot, image, confirm=True)
         t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], (1, 2, 1, 2), cold=True)
@@ -251,6 +259,7 @@ def direct_refused(t):
         b.place(slot, c.reheader(t.fw, min_bl1=1), confirm=True)
     run = t.expect(b, [], cold=True, end="ask")
     # The codes can be seen only when something starts: a third image shows them.
+    # 코드는 뭔가 시작해야만 볼 수 있어 세 번째 이미지로 확인한다.
     b.place(4, c.reheader(t.fw, min_bl1=1, version=t.fw.header.version + 1), confirm=True)
     b.place(3, t.fw, confirm=True)
     t.expect(b, [(FW, 3, 1)], (0x11, 0x11, 1, 0x1A))
@@ -359,6 +368,7 @@ def identity(t):
         refused = t.bl1_board if first else t.chip.rom_board
         t.expect(b, first + [(FW, 3 if refused else 4, 1)], codes + ((1, 0x17) if refused else (2, 1)))
         b.place(4, t.newer(t.fw, ids=other_chip + ((t.chip.id, t.bl1_board),)), confirm=True)      # the second entry fits
+            # 두 번째 항목이 맞는다.
         t.expect(b, first + [(FW, 4, 1)], codes + (2, 1))
     b = t.bench()
     b.place(1, t.bl1, confirm=True)
@@ -370,6 +380,7 @@ def identity(t):
 
 
 # ---- trials --------------------------------------------------------------------------------------------------------------------------
+# 시험 시작
 
 @scenario("trial-bl1path")
 def trial_bl1path(t):
@@ -442,6 +453,7 @@ def install(t):
         t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], (1, 2, 1, 2), cold=True)
         _install(t, b, kind, image, slot)
         if slot == 2:                                    # the ROM goes by the request alone: installed is not started
+                                                         # ROM은 요청만 따른다. 설치한 것이 시작된 것은 아니다.
             t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], cold=True)
             t.check(c.state(b.content(2)) == (False, True, 0), "the state words of slot 2 are not what the installation left")
         written = len(b.state_writes)
@@ -480,6 +492,7 @@ def install_cut(t):
                 where = f"power cut at write {n + 1} (slot offset {inside:X}), {keep} of {len(new)} bytes done"
                 data = after.content(4)
                 if not loader.reject(data, c.FIRMWARE, c.SLOT_SIZE[4]):   # a loader takes this header, the old one or the new one
+                    # 로더는 이 헤더, 이전 헤더 또는 새 헤더를 받아들인다.
                     t.check(not loader.load(data), f"{where}: there is a header without its payload")
                 complete = data[:128] == image.data[:128]
                 if n + 1 == len(b.cuts) and keep == len(new):
@@ -495,6 +508,7 @@ def install_cut(t):
                 t.check(run.info.reject[2] == 1 and (not complete or run.info.reject[3] == 2), where)
                 count += 1
         _install(t, after, "fw", image, 4)               # behind the last cut: the same file once more
+                                                         # 마지막 중단 지점 뒤에 같은 파일을 한 번 더 쓴다.
     return f"{count} cuts on both paths: never a header without its payload or its trial word; after {tried} of them the BL1 tries the " \
         f"new image {_times(t.trials)}; then, and after all others at once, slot 3; a second installation works"
 
@@ -526,12 +540,14 @@ def power_cycle(t):
     b.write_request(c.try_slot(4, 10))
     t.expect(b, [(FW, 3, 1)], (0x11, 0x11, 1, 2), cold=True)
     b.machine.write_bytes(t.chip.data_ram[0] + c.REQUEST_AT, bytes.fromhex("4B525131080A0000F6F5FFFF"))       # R2 of the contract
+        # 계약의 R2
     run = t.expect(b, [(FW, 3, 1)], (0x11, 0x11, 1, 2))
     t.check(run.first_request[:4] == bytes(4), "the magic of an invalid request was not cleared")
     return "request ignored after a power cycle, and with a wrong check word (R2)"
 
 
 # ---- the stream -----------------------------------------------------------------------------------------------------------------------
+# 스트림
 
 @scenario("stream")
 def stream(t):
@@ -577,7 +593,9 @@ def no_firmware(t):
         b.place(1, t.bl1, confirm=True)
         ids, board = t.fw.header.ids, t._bl1_stream.header.ids[0]
         if board not in ids and (board[0], 0) not in ids:   # the BL1 that is sent may be one for another board of the chip: a firmware
+                                                            # 전송하는 BL1이 같은 칩의 다른 보드용일 수 있어
             ids += board,                                   # that lists both boards
+                                                            # 두 보드를 모두 나열한 펌웨어를 쓴다.
         run = _through_bl1_stream(t, b, c.reheader(t.fw, min_bl1=1, ids=ids))
         parts.append("and through the stream of a BL1 sent first")
     else:
@@ -598,6 +616,7 @@ def _through_bl1_stream(t, b, image):
 
 
 # ---- builds and accidents --------------------------------------------------------------------------------------------------------------
+# 빌드와 예기치 않은 상황
 
 @scenario("mixed-builds")
 def mixed_builds(t):
@@ -665,6 +684,7 @@ def fw_trial_hang(t):
         b.place(4, c.hanging(c.FIRMWARE, t.chip, t.fw.header.version + 1), trial=True)
         t.expect(b, first + [(FW, 4, 2)], codes + (2, 1), cmd=c.try_slot(4, 10, t.trial_bits), end="hang")
         path, starts = ("BL1", t.trials) if first else ("direct", 1)    # the request of the direct path counts for one start
+            # 직접 경로 요청은 시작 한 번으로 센다.
         t.check(b.word_set(4, c.TRIED_AT[0], c.TRIED_XOR) == bool(first), f"{path} path: tried[0] of slot 4 after the start")
         for n in range(1, starts):
             t.expect(b, first + [(FW, 4, 2)], codes + (2, 1), end="hang")
@@ -688,6 +708,7 @@ def warm_busy(t):
     b.stage = "tool"
     if t.medium == c.NOR:
         b.nor._wait(100_000)                             # an erase that goes on for 100 ms
+                                                         # 100 ms 동안 계속되는 지우기
         t.expect(b, starts, codes)
         t.check(b.sender.asked == 0, "the ROM asked for the stream")
         return "SPI NOR busy with an erase for 100 ms: the same images, first round"
@@ -709,6 +730,7 @@ def emmc_half_way(t):
     that the last command to the device was CMD0. On SPI NOR also with a BL1 that comes by stream and has to go past the eMMC."""
     fitted = t.bench().fitted
     for mute in (1, 7) if fitted else (1,):              # silent from the start; silent when it is almost done
+                                                         # 처음부터 응답이 없는 경우와 거의 끝났을 때 응답이 끊기는 경우
         b = t.bench()
         b.emmc.mute = mute
         if t.medium == c.NOR:
@@ -752,13 +774,16 @@ def state_lost(t):
         t.check(b.confirm(t.confirm_line, [3], cut_after=1) == "cut", "the firmware wrote no state word")
         b.lose_state(3)
         for _ in range(2):                               # as often as somebody resets before it is confirmed
+                                                         # 확정 전에 리셋할 때마다 반복한다.
             t.expect(b, first + [(FW, 3, 3)], codes + (1, 0x11), cold=True)
         t.check(b.confirm(t.confirm_line, [3]) is True, "the firmware did not write the state block anew")
         t.expect(b, first + [(FW, 3, 1)], codes + (1, 0x11), cold=True)
         b.place(4, t.newer(t.fw), confirm=True)          # beside a confirmed image it is the last one, whatever its version
+                                                         # 반대쪽 이미지가 확정됐으면 이 이미지는 버전과 관계없이 후순위다.
         b.lose_state(4)
         t.expect(b, first + [(FW, 3, 1)], codes + (1, 2), cold=True)
     b = t.bench()                                        # the same for the BL1, whose word is the first one
+                                                         # BL1도 마찬가지다. 이쪽 확정 워드를 가장 먼저 쓴다.
     b.place(1, t.bl1)
     b.place(3, c.reheader(t.fw, min_bl1=t.bl1.header.version))
     t.expect(b, [(BL1, 1, 3), (FW, 3, 3)], (1, 0x11, 1, 0x11), cold=True)

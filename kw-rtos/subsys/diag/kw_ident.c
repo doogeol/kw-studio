@@ -1,18 +1,22 @@
-/* The identity of the image (kw/ident.h) and the command version. */
+/* The identity of the image (kw/ident.h) and the command version.
+ * 이미지 식별 정보(kw/ident.h)와 version 명령이다. */
 #include "diag.h"
 #include <kw/cpu_kind.h>
 #include <kw/ident.h>
 #include <kw/kw_err.h>
 #include <kw/mline.h>
-#if KW_CFG_SIM_BUS                      /* a host program: no commit is looked up, and its object format may have no such section */
+#if KW_CFG_SIM_BUS                      /* a host program: no commit is looked up, and its object format may have no such section
+                                         * 호스트 프로그램은 커밋을 조회하지 않고 객체 형식에 해당 섹션이 없을 수 있다 */
 #define KW_SOURCE_ID    0u
 #define KW_SOURCE_FLAGS KW_IMAGE_F_NO_SOURCE
 #define INFO_SECTION
 #else
-#include "kw_build_info.h"              /* made in every build: cmake/script/source_id.cmake */
+#include "kw_build_info.h"              /* made in every build: cmake/script/source_id.cmake
+                                         * 빌드할 때마다 cmake/script/source_id.cmake에서 만든다 */
 #define INFO_SECTION    __attribute__((section(".kw_info"), used))
 #endif
-#ifndef KW_BOOT_CHIP_ID                 /* a board without boot ids: both or none */
+#ifndef KW_BOOT_CHIP_ID                 /* a board without boot ids: both or none
+                                         * 부팅 ID가 없는 보드다. 둘 다 있거나 둘 다 없어야 한다. */
 #define KW_BOOT_CHIP_ID  0u
 #define KW_BOOT_BOARD_ID 0u
 #endif
@@ -38,7 +42,8 @@ const struct kw_image_info kw_image_info INFO_SECTION = {
     .tick_hz = KW_CFG_TICK_HZ,
 };
 
-/* The $KV line. */
+/* The $KV line.
+ * $KV 행이다. */
 uint32_t kw_ident_line(struct kw_mline *m)
 {
     const struct kw_image_info *info = &kw_image_info;
@@ -58,7 +63,8 @@ uint32_t kw_ident_line(struct kw_mline *m)
 }
 
 #if KW_CFG_DIAG_SHELL
-/* The command status calls it, too: a sample begins with the line. */
+/* The command status calls it, too: a sample begins with the line.
+ * status 명령에서도 호출한다. 이 행부터 표본이 시작된다. */
 int kw_diag_cmd_version(kw_shell_t *sh, int argc, char **argv)
 {
     struct kw_mline m;

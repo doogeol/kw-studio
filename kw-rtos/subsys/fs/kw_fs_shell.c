@@ -1,12 +1,15 @@
 /* kw-rtos file system: shell commands (ls, cat, rm, mv, mkdir, df, put). Those for module files (load, run) are in
- * subsys/module/kw_module_shell.c. */
+ * subsys/module/kw_module_shell.c.
+ * kw-rtos 파일 시스템의 셸 명령(ls, cat, rm, mv, mkdir, df, put)이다. 모듈 파일 명령(load, run)은
+ * subsys/module/kw_module_shell.c에 있다. */
 #include <string.h>
 #include <kw/kw_fs.h>
 #include <kw/kw_shell.h>
 
-/* ---- shell commands ---------------------------------------------------- */
+/* ---- shell commands ----------------------------------------------------
+ * 셸 명령 */
 static kw_fs_t *sh_fs;
-static kw_file_t put_file;          /* one upload at a time */
+static kw_file_t put_file;          /* one upload at a time / 업로드는 한 번에 하나만 한다 */
 static uint8_t put_busy;
 
 static int fail(kw_shell_t *sh, int r)
@@ -111,7 +114,8 @@ static int cmd_df(kw_shell_t *sh, int argc, char **argv)
     if (r)
         return fail(sh, r);
     bs = sh_fs->dev->block_size;
-    shift = total > UINT32_MAX / bs ? 10 : 0;       /* from 4 GiB on in KiB: the numbers have 32 bits */
+    shift = total > UINT32_MAX / bs ? 10 : 0;       /* from 4 GiB on in KiB: the numbers have 32 bits
+                                                     * 숫자가 32비트이므로 4 GiB부터는 KiB 단위로 표시한다 */
     kw_shell_printf(sh, "%u of %u %s used (%u of %u blocks of %u)\n", (uint32_t)((uint64_t)used * bs >> shift),
                     (uint32_t)((uint64_t)total * bs >> shift), shift ? "KiB" : "bytes", used, total, bs);
     if (kw_fs_bad_requests(sh_fs) != 0u)
@@ -124,7 +128,7 @@ static int put_write(void *ctx, const void *data, uint32_t len)
     int *err = (int *)ctx;
     int r;
     if (*err)
-        return *err;                /* keep consuming the rest of the upload */
+        return *err;                /* keep consuming the rest of the upload / 업로드의 나머지도 계속 받아서 소진한다 */
     r = kw_fs_write(&put_file, data, len);
     if (r < 0)
         *err = r;
@@ -134,7 +138,7 @@ static int put_write(void *ctx, const void *data, uint32_t len)
 static int put_end(void *ctx, int complete)
 {
     int *err = (int *)ctx;
-    int r = kw_fs_close(&put_file);     /* commits the file */
+    int r = kw_fs_close(&put_file);     /* commits the file / 파일을 확정한다 */
     put_busy = 0;
     if (!complete)
         return KW_ETIMEOUT;
@@ -142,7 +146,8 @@ static int put_end(void *ctx, int complete)
 }
 
 /* Upload: the file content follows the command line as raw bytes. Until
- * the last byte is in, the old version of the file stays in place. */
+ * the last byte is in, the old version of the file stays in place.
+ * 업로드 시 명령줄 다음에 파일 내용이 원시 바이트로 들어온다. 마지막 바이트가 도착할 때까지 기존 버전의 파일을 그대로 둔다. */
 static int cmd_put(kw_shell_t *sh, int argc, char **argv)
 {
     static int err;
@@ -150,7 +155,8 @@ static int cmd_put(kw_shell_t *sh, int argc, char **argv)
     const char *p;
     int r;
 
-    for (p = argc == 3 ? argv[2] : ""; *p >= '0' && *p <= '9' && size < 100000000u; p++)    /* one digit more still fits */
+    for (p = argc == 3 ? argv[2] : ""; *p >= '0' && *p <= '9' && size < 100000000u; p++)    /* one digit more still fits
+         * 한 자리가 더 들어간다 */
         size = size * 10 + (uint32_t)(*p - '0');
     if (argc != 3 || *p || !size) {
         kw_shell_puts(sh, "usage: put <file> <size in bytes>\n");

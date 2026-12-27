@@ -1,8 +1,10 @@
-/* kw-rtos host tests: condition variable, queues, pipe, mailbox, poll, heap. */
+/* kw-rtos host tests: condition variable, queues, pipe, mailbox, poll, heap.
+ * kw-rtos 조건 변수, 큐, 파이프, 메일박스, poll, 힙의 호스트 테스트. */
 #include "kw_test_pool.h"
 #include <kw/kw_arch.h>
 
-/* ---- 18. condition variable: bounded buffer ---------------------------- */
+/* ---- 18. condition variable: bounded buffer ----------------------------
+ * 18. 조건 변수를 사용하는 크기 제한 버퍼 */
 static kw_mutex_t bb_mtx;
 static kw_cond_t bb_not_empty, bb_not_full;
 static uint32_t bb_buf[4], bb_count, bb_sum;
@@ -45,10 +47,10 @@ static void test_condvar(void)
     kw_cond_init(&bb_not_empty);
     kw_cond_init(&bb_not_full);
     bb_count = bb_sum = 0;
-    CHECK(kw_cond_wait(&bb_not_empty, &bb_mtx, 5) == KW_EPERM);  /* not owner */
+    CHECK(kw_cond_wait(&bb_not_empty, &bb_mtx, 5) == KW_EPERM);  /* not owner / 소유자가 아니다 */
     kw_mutex_lock(&bb_mtx, KW_FOREVER);
     CHECK(kw_cond_wait(&bb_not_empty, &bb_mtx, 5) == KW_ETIMEOUT);
-    CHECK(bb_mtx.owner == kw_thread_self());    /* re-acquired */
+    CHECK(bb_mtx.owner == kw_thread_self());    /* re-acquired / 다시 획득했다 */
     kw_mutex_unlock(&bb_mtx);
     spawn("bb-p", bb_producer, NULL, 12, KW_AFFINITY_ANY);
     spawn("bb-p", bb_producer, NULL, 13, KW_AFFINITY_ANY);
@@ -59,7 +61,8 @@ static void test_condvar(void)
     CHECK(bb_count == 0);
 }
 
-/* ---- 19. queue / FIFO / LIFO / stack ----------------------------------- */
+/* ---- 19. queue / FIFO / LIFO / stack -----------------------------------
+ * 19. 큐, FIFO, LIFO, 스택 */
 typedef struct { void *link; uint32_t v; } qitem_t;
 static kw_fifo_t fifo;
 static volatile uint32_t fifo_got;
@@ -87,7 +90,7 @@ static void test_queue_stack(void)
     for (i = 0; i < 5; i++)
         items[i].v = i + 1;
     CHECK(kw_fifo_get(&fifo, KW_NO_WAIT) == NULL);
-    CHECK(kw_fifo_get(&fifo, 5) == NULL);                   /* timeout */
+    CHECK(kw_fifo_get(&fifo, 5) == NULL);                   /* timeout / 시간 초과 */
     for (i = 0; i < 4; i++)
         kw_fifo_put(&fifo, &items[i]);
     CHECK(kw_queue_peek(&fifo) == &items[0]);
@@ -97,7 +100,8 @@ static void test_queue_stack(void)
     CHECK(((qitem_t *)kw_fifo_get(&fifo, KW_NO_WAIT))->v == 2);
     CHECK(((qitem_t *)kw_fifo_get(&fifo, KW_NO_WAIT))->v == 4);
     CHECK(kw_queue_is_empty(&fifo));
-    /* A blocked getter receives an item put from an interrupt. */
+    /* A blocked getter receives an item put from an interrupt.
+     * 대기 중인 수신자가 인터럽트에서 넣은 항목을 받는다. */
     fifo_got = 0;
     spawn("fifo", fifo_getter, NULL, 9, KW_AFFINITY_ANY);
     kw_thread_sleep(3);
@@ -123,7 +127,8 @@ static void test_queue_stack(void)
     CHECK(kw_stack_pop(&st, &v, KW_NO_WAIT) == KW_OK && v == 10);
 }
 
-/* ---- 20. pipe: byte stream across threads ------------------------------ */
+/* ---- 20. pipe: byte stream across threads ------------------------------
+ * 20. 스레드 간 바이트 스트림을 전달하는 파이프 */
 static kw_pipe_t pipe_obj;
 static uint8_t pipe_buf[64];
 #define PIPE_TOTAL 20000u
@@ -173,7 +178,7 @@ static void test_pipe(void)
     pipe_bad = 0;
     CHECK(kw_pipe_read(&pipe_obj, tmp, 10, KW_NO_WAIT) == KW_EAGAIN);
     CHECK(kw_pipe_read(&pipe_obj, tmp, 10, 5) == KW_ETIMEOUT);
-    CHECK(kw_pipe_write(&pipe_obj, tmp, 100, KW_NO_WAIT) == 64);  /* partial */
+    CHECK(kw_pipe_write(&pipe_obj, tmp, 100, KW_NO_WAIT) == 64);  /* partial / 일부만 처리한다 */
     CHECK(kw_pipe_write(&pipe_obj, tmp, 10, KW_NO_WAIT) == KW_EAGAIN);
     CHECK(kw_pipe_write(&pipe_obj, tmp, 10, 5) == KW_ETIMEOUT);
     CHECK(kw_pipe_read(&pipe_obj, tmp, 100, KW_NO_WAIT) == 64);
@@ -184,7 +189,8 @@ static void test_pipe(void)
     CHECK(pipe_obj.count == 0);
 }
 
-/* ---- 21. mailbox ------------------------------------------------------- */
+/* ---- 21. mailbox -------------------------------------------------------
+ * 21. 메일박스 */
 static kw_mbox_t mbox;
 static kw_thread_t *mb_rx_a, *mb_rx_b;
 static char mb_text_a[16], mb_text_b[16];
@@ -193,7 +199,7 @@ static kw_thread_t *mb_from_a;
 
 static void mb_receiver_a(void *arg)
 {
-    kw_mbox_msg_t m = { mb_text_a, 4, 0, NULL };    /* small buffer: truncates */
+    kw_mbox_msg_t m = { mb_text_a, 4, 0, NULL };    /* small buffer: truncates / 버퍼가 작아 잘린다 */
     (void)arg;
     CHECK(kw_mbox_get(&mbox, &m, KW_FOREVER) == KW_OK);
     mb_info_a = m.info;
@@ -219,25 +225,27 @@ static void test_mailbox(void)
     m.data = nothing; m.size = 4; m.info = 0; m.peer = NULL;
     CHECK(kw_mbox_get(&mbox, &m, KW_NO_WAIT) == KW_EAGAIN);
     m.size = 4;
-    CHECK(kw_mbox_put(&mbox, &m, 5) == KW_ETIMEOUT);    /* nobody receiving */
+    CHECK(kw_mbox_put(&mbox, &m, 5) == KW_ETIMEOUT);    /* nobody receiving / 받는 쪽이 없다 */
 
     mb_rx_a = spawn("mb-a", mb_receiver_a, NULL, 9, KW_AFFINITY_ANY);
     mb_rx_b = spawn("mb-b", mb_receiver_b, NULL, 9, KW_AFFINITY_ANY);
     kw_thread_sleep(3);
-    /* Addressed to B although A waits first. */
+    /* Addressed to B although A waits first.
+     * A가 먼저 기다리지만 수신자는 B로 지정했다. */
     m.data = "to-b"; m.size = 5; m.info = 22; m.peer = mb_rx_b;
     CHECK(kw_mbox_put(&mbox, &m, 100) == KW_OK);
     wait_done(1);
     CHECK(mb_text_b[0] == 't' && mb_text_b[3] == 'b' && mb_text_a[0] == 0);
     m.data = "hello-a"; m.size = 8; m.info = 11; m.peer = NULL;
     CHECK(kw_mbox_put(&mbox, &m, 100) == KW_OK);
-    CHECK(m.size == 4);                                 /* receiver took 4 */
+    CHECK(m.size == 4);                                 /* receiver took 4 / 수신자가 4개를 가져갔다 */
     wait_done(1);
     CHECK(mb_info_a == 11 && mb_size_a == 4 && mb_text_a[0] == 'h');
     CHECK(mb_from_a == kw_thread_self());
 }
 
-/* ---- 22. poll ---------------------------------------------------------- */
+/* ---- 22. poll ----------------------------------------------------------
+ * 22. poll 검사 */
 static kw_sem_t p_sem;
 static kw_msgq_t p_mq;
 static uint32_t p_mq_buf[2];
@@ -306,9 +314,9 @@ static void test_poll(void)
     kw_sem_give(&p_sem);            kw_thread_sleep(3); CHECK(poll_seen == 1);
     kw_msgq_send(&p_mq, &v, 0);     kw_thread_sleep(3); CHECK(poll_seen == 3);
     kw_queue_append(&p_q, &item);   kw_thread_sleep(3); CHECK(poll_seen == 7);
-    kw_evt_set(&p_evt, 0x3);        kw_thread_sleep(3); CHECK(poll_seen == 7);  /* other bits */
+    kw_evt_set(&p_evt, 0x3);        kw_thread_sleep(3); CHECK(poll_seen == 7);  /* other bits / 다른 비트 */
     kw_evt_set(&p_evt, 0x4);        kw_thread_sleep(3); CHECK(poll_seen == 15);
-    CHECK(poll_rounds == 4);        /* no spurious wake-ups */
+    CHECK(poll_rounds == 4);        /* no spurious wake-ups / 불필요한 깨우기가 없다 */
     kw_poll_signal_raise(&p_sig, 7);
     wait_done(1);
     CHECK(poll_seen == 31 && p_sig.result == 7);
@@ -316,7 +324,8 @@ static void test_poll(void)
     CHECK(p_sig.signaled == 0);
 }
 
-/* ---- 23. heap ---------------------------------------------------------- */
+/* ---- 23. heap ----------------------------------------------------------
+ * 23. 힙 */
 static kw_heap_t heap;
 static uint8_t heap_mem[4096 - 16 + KW_HEAP_OVERHEAD] __attribute__((aligned(8)));
 static volatile int heap_bad;
@@ -358,7 +367,7 @@ static void heap_stress(void *arg)
 static void heap_waiter(void *arg)
 {
     (void)arg;
-    heap_late = kw_heap_alloc(&heap, 3000, KW_FOREVER);  /* blocks until freed */
+    heap_late = kw_heap_alloc(&heap, 3000, KW_FOREVER);  /* blocks until freed / 해제할 때까지 대기한다 */
     kw_sem_give(&done);
 }
 
@@ -375,17 +384,17 @@ static void test_heap(void)
     c = kw_heap_alloc(&heap, 1000, KW_NO_WAIT);
     CHECK(a && b && c && a != b && b != c);
     CHECK(kw_heap_alloc(&heap, 2000, KW_NO_WAIT) == NULL);
-    CHECK(kw_heap_alloc(&heap, 2000, 5) == NULL);           /* timeout */
+    CHECK(kw_heap_alloc(&heap, 2000, 5) == NULL);           /* timeout / 시간 초과 */
     kw_heap_free(&heap, b);
-    CHECK(kw_heap_alloc(&heap, 1500, KW_NO_WAIT) == NULL);  /* fragmented */
+    CHECK(kw_heap_alloc(&heap, 1500, KW_NO_WAIT) == NULL);  /* fragmented / 단편화된 상태 */
     heap_late = NULL;
     spawn("heap-w", heap_waiter, NULL, 9, KW_AFFINITY_ANY);
     kw_thread_sleep(3);
     CHECK(heap_late == NULL);
     kw_heap_free(&heap, a);
     kw_thread_sleep(3);
-    CHECK(heap_late == NULL);       /* still not enough in one piece */
-    kw_heap_free(&heap, c);         /* coalesces into one block */
+    CHECK(heap_late == NULL);       /* still not enough in one piece / 연속된 공간이 아직 부족하다 */
+    kw_heap_free(&heap, c);         /* coalesces into one block / 한 블록으로 합쳐진다 */
     wait_done(1);
     CHECK(heap_late != NULL);
     kw_heap_free(&heap, (void *)heap_late);
@@ -397,12 +406,13 @@ static void test_heap(void)
     wait_done(3);
     CHECK(heap_bad == 0);
     CHECK(heap.free_bytes == total);
-    a = kw_heap_alloc(&heap, total - 16, KW_NO_WAIT);       /* fully merged */
+    a = kw_heap_alloc(&heap, total - 16, KW_NO_WAIT);       /* fully merged / 모두 병합됐다 */
     CHECK(a != NULL);
     kw_heap_free(&heap, a);
 }
 
-/* ---- everybody who can go on is woken ---------------------------------- */
+/* ---- everybody who can go on is woken ----------------------------------
+ * 진행할 수 있는 대기자는 모두 깨운다 */
 static kw_msgq_t purge_q;
 static int purge_result;
 
@@ -415,7 +425,8 @@ static void purge_sender(void *arg)
     kw_sem_give(&done);
 }
 
-/* The item of a sender that waits when the queue is purged is not in the queue, and the sender hears so. */
+/* The item of a sender that waits when the queue is purged is not in the queue, and the sender hears so.
+ * 큐를 비울 때 대기 중인 송신자의 항목은 큐에 들어가지 않으며 송신자도 그 사실을 통보받는다. */
 static void test_msgq_purge(void)
 {
     static uint32_t buf[1];
@@ -445,7 +456,8 @@ static void wake_waiter(void *arg)
     kw_sem_give(&done);
 }
 
-/* One block that is given back has room for two waiters: both get theirs. */
+/* One block that is given back has room for two waiters: both get theirs.
+ * 반환된 한 블록에 두 대기자의 요청이 모두 들어가므로 둘 다 할당받는다. */
 static void test_heap_wakes_all(void)
 {
     static _Alignas(8) uint8_t mem[2048 + KW_HEAP_OVERHEAD];
@@ -469,7 +481,8 @@ static void test_heap_wakes_all(void)
     wait_done(2);
 }
 
-/* A number of blocks whose bytes do not fit the address space: refused before the first block is linked. */
+/* A number of blocks whose bytes do not fit the address space: refused before the first block is linked.
+ * 전체 바이트 수가 주소 공간에 들어가지 않는 블록 수는 첫 블록을 연결하기 전에 거부한다. */
 static void test_pool_range(void)
 {
     static void *mem[4][2];
@@ -482,7 +495,8 @@ static void test_pool_range(void)
 }
 
 /* Sizes that cannot be: refused, and who does not look at the result has an object without room, not a division by zero or a
- * write beside the buffer. */
+ * write beside the buffer.
+ * 불가능한 크기를 거부한다. 호출자가 결과를 확인하지 않아도 공간 없는 객체가 생길 뿐 0으로 나누거나 버퍼 밖에 쓰지 않는다. */
 static void test_init_sizes(void)
 {
     static uint32_t mem[8], item[4];
@@ -516,7 +530,8 @@ static void test_init_sizes(void)
     CHECK(kw_pipe_write(&p, in, 3, KW_NO_WAIT) == KW_EAGAIN && kw_pipe_write(&p, in, 3, 2) == KW_ETIMEOUT);
     CHECK(kw_pipe_write(&p, in, 0, KW_NO_WAIT) == 0 && kw_pipe_read(&p, out, 0, KW_NO_WAIT) == 0);
     CHECK(kw_pipe_read(&p, out, 3, KW_NO_WAIT) == KW_EAGAIN);
-    /* the ring goes round at every place, a full one included */
+    /* the ring goes round at every place, a full one included
+     * 링이 가득 찬 경우를 포함해 모든 위치에서 처음으로 돌아간다 */
     CHECK(kw_pipe_init(&p, &mem[4], 8) == KW_OK);
     for (i = 0; i < 40; i++) {
         uint32_t n = length[i % 5];

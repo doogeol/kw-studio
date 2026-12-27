@@ -1,7 +1,8 @@
 /*
  * An eMMC on the fake host, with partitions in all three areas; a second host with nothing behind it; a RAM disk and a block
  * device that counts its calls. An overlay of boards/sim/board.dts.
- */
+ * 가상 호스트에 세 영역 모두 파티션이 있는 eMMC를 연결한다. 두 번째 호스트에는 연결된 것이 없다. RAM 디스크와 호출 횟수를 세는
+ * 블록 장치도 둔다. boards/sim/board.dts에 적용하는 오버레이다. */
 / {
 	aliases {
 		mmc0 = &emmc0;

@@ -14,6 +14,7 @@ from tooltest import ROOT, ToolTest
 from kwcli import boards, run                               # noqa: E402
 
 # Reads every board as the top-level CMakeLists.txt does and prints what a tool may want to know of it.
+# 최상위 CMakeLists.txt와 같은 방식으로 모든 보드를 읽고 도구가 필요로 할 만한 정보를 출력한다.
 CMAKE = '''cmake_minimum_required(VERSION 3.21)
 set(KW_ROOT "%s")
 include(${KW_ROOT}/cmake/profile/small.cmake)
@@ -87,9 +88,11 @@ set(KW_RUNNER_DEBUG "x \\"y z\\" (\\\\) ; \\$1")
         image('a_nodevices', (), 0)
         image('b_overlay', ('board', 'more'), 0)
         self.assertEqual(chosen(), 'a_nodevices')                   # nothing better
+            # 더 나은 값이 없다.
         image('c_much', ('board',), 3)
         image('d_little', ('board',), 1)
         self.assertEqual(chosen(), 'd_little')                      # the devices of the board, then the fewest values
+            # 보드의 장치를 먼저 보고 그다음 값이 가장 적은 것을 고른다.
         self.assertEqual(chosen('b_overlay'), 'b_overlay')
 
     def test_mistakes(self):
@@ -141,6 +144,7 @@ class Affected(SmallTree):
                            capture_output=True, timeout=60)
         r = self.kw('affected', '--since', 'HEAD')
         self.expect(r, 2)                                               # no repository
+            # 저장소가 없다.
         git('init')
         self.write('.gitignore', 'build/\n')
         git('add', '-A')
@@ -153,6 +157,7 @@ class Affected(SmallTree):
         git('commit', '-am', 'two')
         self.assertEqual(self.boards_of('--since', 'HEAD~1'), ['child'])
         self.write('arch/sim/new file.c', '')                           # not known to git yet
+            # 아직 git에 등록되지 않았다.
         self.assertEqual(self.boards_of('--since', 'HEAD'), ['sim'])
         self.assertIn('nothing to build', self.kw('build', '--since', 'HEAD').stderr)
         os.unlink(self.path('boards/base/board.dts'))
@@ -187,6 +192,7 @@ class Show(ToolTest):
         d = json.loads(self.go('show', 'board', 'ref_m3_s', '--json'))
         self.assertEqual((d['chain'], d['soc_chain']), (['ref_m3', 'ref_m3_s'], ['kwref_arm', 'kwref_arm_s']))
         # every option of the table, and each origin holds what it is said to hold
+        # 테이블의 모든 옵션이 있고 각 출처에는 명시된 값이 들어 있다.
         with open(os.path.join(self.src, 'include/kw/kw_config.h'), encoding='utf-8') as f:
             self.assertEqual(sorted(d['options']), sorted(re.findall(r'(?m)^/\* @kwopt (\w+)', f.read())))
         layers = set()
@@ -237,9 +243,11 @@ class Show(ToolTest):
         rows = {r['name']: r for r in json.loads(self.go('diff', 'board', 'ref_m3_s', 'ref_m3', '--json', status=1))}
         self.assertEqual((rows['KW_CFG_CPU_HZ']['ref_m3_s'], rows['KW_CFG_CPU_HZ']['ref_m3']), ('100000000', '8000000'))
         self.assertNotIn('KW_CFG_NUM_CORES', rows)                      # said by both, and the same
+            # 양쪽에서 같은 값을 지정했다.
         self.assertTrue(rows['device i2c0 reg']['ref_m3_s file'].startswith('soc/kwref_arm_s/'))
         self.assertEqual(rows['device dma0']['ref_m3_s'], '-')
         self.assertNotIn('device dma0 reg', rows)                       # one line for a device that one board does not have
+            # 한 보드에 없는 장치에 해당하는 줄 하나
         self.assertNotIn('KW_CFG_TICK_HZ', rows)
         text = self.go('diff', 'board', 'ref_m3_s', 'ref_m3', status=1)
         self.assertEqual(len(text.rstrip('\n').split('\n')), len(rows))

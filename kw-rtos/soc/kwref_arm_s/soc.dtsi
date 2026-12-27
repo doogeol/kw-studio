@@ -1,24 +1,29 @@
 /*
  * TEMPORARY example of a derived chip (placeholder): kwref_arm with half the data RAM, two cores,
  * the I2C controller at another address and without the second UART. Only the differences.
- */
+ * kwref_arm에서 파생한 임시 예제다. 데이터 RAM은 절반이고 코어는 두 개다. I2C 컨트롤러의 주소를 바꾸고 두 번째 UART를 뺐다.
+ * 차이만 적었다. */
 #include <kwref_arm/soc.dtsi>
 
 &data_ram {
-	reg = <0x20000000 0x8000>;		/* 32 KB */
+	reg = <0x20000000 0x8000>;		/* 32 KB / 크기 32 KB */
 };
 
 /delete-node/ &cpu3;
 /delete-node/ &cpu2;
 
-/delete-node/ &uart1;			/* not on this chip; no board of the family names it */
+/delete-node/ &uart1;			/* not on this chip; no board of the family names it
+                                         * 이 칩에는 없으며 같은 계열 보드 어디서도 지정하지 않는다. */
 
 &clkc {
-	/delete-node/ clock@2;		/* nor is its clock: the other clocks keep their numbers */
+	/delete-node/ clock@2;		/* nor is its clock: the other clocks keep their numbers
+                                         * 해당 클록도 없다. 다른 클록의 번호는 그대로 둔다. */
 };
 
 /* Moved. A node is named after its address, so it is deleted and written again under the same
- * label: whatever refers to &i2c0, before or after this point, means the new node. */
+ * label: whatever refers to &i2c0, before or after this point, means the new node.
+ * 위치가 바뀌었다. 노드 이름은 주소를 따르므로 노드를 삭제하고 같은 레이블로 다시 쓴다. 이 지점 앞뒤에서 &i2c0을 참조하는 곳은
+ * 모두 새 노드를 가리킨다. */
 /delete-node/ &i2c0;
 
 &{/soc} {

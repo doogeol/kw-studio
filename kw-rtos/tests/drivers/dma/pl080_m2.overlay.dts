@@ -1,6 +1,6 @@
 /*
  * A chip derived from the one of pl080.overlay.dts, on which memory is behind bus master 2, list items included.
- */
+ * pl080.overlay.dts의 칩에서 파생됐다. 목록 항목을 포함한 메모리가 버스 마스터 2 뒤에 있다. */
 &dma0 {
 	mem-bus-interface-ahb2;
 	lli-bus-interface-ahb2;

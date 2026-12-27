@@ -9,6 +9,7 @@ from send_image import Sender
 
 
 DEAD_MEDIA_MS = 500                     # contract 4.1: then the stream. A silent eMMC costs its ramp and 50 tries
+                                        # 규약 4.1에 따라 다음은 스트림이다. 응답 없는 eMMC에는 전원 상승 시간과 시도 50회가 든다.
 
 
 class Files:
@@ -35,6 +36,7 @@ def stream(b):
     line = Files(good.damaged(24).file, good.file)
     rig = b.rig(sender=line)
     rig.install(b.medium, 1, b.make.bl1(1, confirmed=True))         # must not be touched: the request says stream
+        # 요청에 스트림이 지정돼 있으므로 접근하면 안 된다
     rig.request(0x10)
     rig.boot(8)
     arrived(rig, good, medium=STREAM, bl1_slot=0, bl1_how=HOW_STREAM, flags=FLAG_REQUEST, reject=(0,) * 4)
@@ -56,6 +58,7 @@ def stream(b):
         return text
     third = b.rig(sender=Files(firmware.file))
     third.nor.clocked = lambda: False                   # reads 0: "byte not finished", and in a status "not busy"
+                                                        # 읽으면 0이다. 바이트는 미완료, 상태에서는 busy가 아님을 뜻한다.
     if third.emmc:
         third.emmc.absent = True
     third.boot(8)

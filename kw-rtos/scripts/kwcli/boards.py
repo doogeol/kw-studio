@@ -17,9 +17,11 @@ from .run import Stop, capture
 SET = re.compile(r'\bset[ \t]*\(\s*(\w+)((?:"(?:\\.|[^"\\])*"|[^"()])*)\)')
 WORD = re.compile(r'"((?:\\.|[^"\\])*)"|([^\s"]+)', re.S)
 NOT_BOARD = ('board', 'soc')                        # layers of kwconf.py that hold for every image of a board
+                                                    # 보드의 모든 이미지에 적용되는 kwconf.py 계층
 
 
 # ---- families
+# 계열
 
 class Board:
     """chain, soc_chain: names, base first. values: {variable: (value, file, number of words)} of both chains, as CMake
@@ -99,6 +101,7 @@ def find(ctx, name):
 
 
 # ---- list
+# 목록
 
 def list_boards(ctx, a):
     boards = load(ctx)
@@ -109,6 +112,7 @@ def list_boards(ctx, a):
         print('\n'.join(boards))
     else:
         order = sorted(boards.values(), key=lambda b: b.chain)              # a base comes right before its derivatives
+            # 기반 항목은 그 파생 항목 바로 앞에 둔다.
         for b in order:
             print(f'{"  " * (len(b.chain) - 1) + b.name:<24} {" <- ".join(reversed(b.soc_chain)):<28} {b.cpu}')
     return 0
@@ -149,6 +153,7 @@ def list_tests(ctx, a):
     for top, folders, files in os.walk(os.path.join(ctx.root, 'tests')):
         folders[:] = [d for d in folders if os.path.relpath(os.path.join(top, d), ctx.root)
                       not in ('tests/target', 'tests/build')]               # programs for a chip, compile-only sets
+                          # 칩용 프로그램과 컴파일만 하는 집합
         if 'CMakeLists.txt' in files:
             with open(os.path.join(top, 'CMakeLists.txt'), encoding='utf-8') as f:
                 text = re.sub(r'#.*', '', f.read())
@@ -159,6 +164,7 @@ def list_tests(ctx, a):
 
 
 # ---- show, diff, config
+# show, diff, config 명령
 
 def read(path):
     try:
@@ -202,6 +208,7 @@ def object_set(ctx, tree, image):
 
     def not_the_board(folder):
         path = os.path.join(folder, 'gen', 'board.dts.in')          # #include lines: the board file, then the overlays
+            # #include 행은 보드 파일, 오버레이 순이다.
         return not os.path.exists(path) or read(path).count('#include') > 1
     return min(images, key=lambda f: (not_the_board(f), own_values(f), f))
 
@@ -250,6 +257,7 @@ def describe(ctx, name, image):
         budget = {key: {'value': str(limit), 'file': short(ctx, where)}
                   for key, (limit, where) in sorted(kwsize.read_budgets(budgets, image).items())}
     except kwelf.ElfError:                          # an object set has no budget
+                                                    # 오브젝트 집합에는 크기 한도가 없다.
         budget = {}
     identity = {key: {'value': value, 'file': short(ctx, path)} for key, (value, path, _) in sorted(board.values.items())
                 if key.startswith(('KW_BOARD_BOOT_', 'KW_BOARD_SAME_IDENTITY')) and value}
@@ -268,8 +276,10 @@ def configured(ctx, board):
     """The tree of a board after a configure run."""
     if board.arch == 'riscv':
         from .doctor import examine                 # that module needs this one
+                                                    # 해당 모듈이 이 모듈에 의존한다.
         if examine(ctx)['boards'][board.name][0] == 'FRONT END ONLY':
             # Only kwbuild.py may make a tree that parses with clang: it would take one of cmake for a tree that builds.
+            # clang으로 파싱하는 트리는 kwbuild.py만 만들 수 있다. cmake가 만든 트리는 빌드 가능한 트리로 인식하기 때문이다.
             tree = ctx.tree(board.name)
             ctx.must(ctx.kwbuild('--boards', board.name), hide=True)
             return tree
@@ -321,6 +331,7 @@ def diff_board(ctx, a):
         device = ' '.join(key.split()[:2])
         if key.startswith('device ') and key != device and not (device in one and device in two):
             continue                                # the line of the device says that only one board has it
+                                                    # 장치 행에 이 장치를 가진 보드가 하나뿐이라고 적혀 있다.
         (v, f), (w, g) = one.get(key, ('-', '')), two.get(key, ('-', ''))
         if v != w:
             rows.append({'name': key, a.a: v, f'{a.a} file': f, a.b: w, f'{a.b} file': g})
@@ -354,6 +365,7 @@ def config(ctx, a):
 
 
 # ---- affected
+# 영향받는 대상
 
 def changed_files(ctx, revision):
     """Absolute paths of what differs from a revision: changed, removed and not yet added files of every root."""
@@ -376,6 +388,7 @@ def select(ctx, files):
     boards = load(ctx)
     archs = {b.arch for b in boards.values()}
     roots = sorted(map(os.path.realpath, ctx.search_roots()), key=len, reverse=True)        # one may lie inside another
+        # 한쪽이 다른 쪽 안에 있을 수 있다.
     chosen = set()
     for file in files:
         file = os.path.join(os.path.realpath(os.path.dirname(file)), os.path.basename(file))
@@ -385,6 +398,7 @@ def select(ctx, files):
         if top in ('build', 'ci', 'doc') or parts[:2] == ['tests', 'tools']:
             continue
         here = name and os.path.exists(os.path.join(root, top, name))      # else: what used it cannot be told any more
+            # 그렇지 않으면 어느 곳에서 썼는지 더 이상 알 수 없다.
         if top == 'boards' and here:
             chosen |= {b.name for b in boards.values() if name in b.chain}
         elif top == 'soc' and here:

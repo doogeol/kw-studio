@@ -1,4 +1,5 @@
-/* Driver of the host of pathmmc.h. */
+/* Driver of the host of pathmmc.h.
+ * pathmmc.h 호스트의 드라이버. */
 #include <string.h>
 #include <kw/dtcfg/pathmmc.h>
 #include "mmc/mmc_owner.h"
@@ -13,10 +14,11 @@ static int pathmmc_request(const struct kw_device *dev, struct kw_mmc_req *req)
         return r;
     d->commands++;
     req->err = 0u;
-    req->resp[0] = 0x00000900u;                         /* transfer state, ready for data */
+    req->resp[0] = 0x00000900u;                         /* transfer state, ready for data
+                                                         * 전송 상태로 데이터를 받을 준비가 됐다 */
     if (req->blocks != 0u && req->opcode != 8u) {
         d->moved += req->blocks;
-    } else if (req->opcode == 8u) {                     /* EXT_CSD of a 5.1 device */
+    } else if (req->opcode == 8u) {                     /* EXT_CSD of a 5.1 device / 5.1 장치의 EXT_CSD */
         uint8_t *e = req->buf;
 
         memset(e, 0, KW_MMC_BLOCK);
@@ -24,7 +26,8 @@ static int pathmmc_request(const struct kw_device *dev, struct kw_mmc_req *req)
         e[214] = 0x80u;
     } else if (req->opcode == 1u) {
         req->resp[0] = 0xC0FF8080u;
-    } else if (req->opcode == 9u) {                     /* CSD: version 4, 26 MHz, C_SIZE FFFh */
+    } else if (req->opcode == 9u) {                     /* CSD: version 4, 26 MHz, C_SIZE FFFh
+                                                         * CSD는 버전 4, 26 MHz, C_SIZE FFFh다 */
         req->resp[3] = 4u << 26 | 0x32u;
         req->resp[2] = 9u << 16 | 0x3FFu;
         req->resp[1] = 0xC0000000u;

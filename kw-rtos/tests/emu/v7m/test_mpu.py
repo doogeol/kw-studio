@@ -12,6 +12,7 @@ from .world import EmuError, harness
 
 TYPE, CTRL, RNR, RBAR, RASR = 0xE000ED90, 0xE000ED94, 0xE000ED98, 0xE000ED9C, 0xE000EDA0
 WINDOW, WINDOW_SIZE = AREA, 0x4000                  # filled with BX LR; the random regions lie around it
+                                                    # BX LR로 채우며 주변에 무작위 영역을 둔다.
 ENABLE, HFNMIENA, PRIVDEFENA = 1, 2, 4
 NONE, READ, WRITE = 0, 1, 3
 RIGHTS = {0: (NONE, NONE), 1: (WRITE, NONE), 2: (WRITE, READ), 3: (WRITE, WRITE), 5: (READ, NONE), 6: (READ, READ), 7: (READ, READ)}
@@ -68,6 +69,7 @@ class Region:
 
 
 FIXED = {5: Region(0x20000000, 14, 3), 6: Region(PORT, 5, 3, 1), 7: Region(0, 17, 6)}   # stacks, the recorder's device, the code
+    # 스택, 기록 장치, 코드
 
 
 def allowed(regions, control, address, privileged, kind):
@@ -144,6 +146,7 @@ def test_model(group, rig, count, probes, rng):
             group.check(got == (None if want else cause), f"{what}: {'allowed' if got is None else got}, expected "
                         f"{'allowed' if want else cause}")
             if got is not None:                     # out of the handler: a new start, the regions stay
+                                                    # 핸들러를 빠져나와 새로 시작한다. 영역은 그대로 둔다.
                 rig.cpu.reset()
                 rig.poke(SHCSR, FAULTS)
                 rig.poke(0xE000ED28, 0xFFFFFFFF)
@@ -164,6 +167,7 @@ def test_directed(group, rig):
         group.equal(rig.peek(CTRL), 0, "MPU_CTRL after reset")
         rig.poke(RNR, 3)
         rig.poke(RBAR, AREA | 0x15)                 # VALID: selects region 5
+                                                    # VALID로 영역 5를 선택한다.
         group.equal((rig.peek(RNR), rig.peek(RBAR)), (5, AREA | 5), "RBAR with VALID changes RNR; VALID reads as 0")
         rig.poke(RBAR, 0x20001000)
         group.equal(rig.peek(RBAR), 0x20001005, "RBAR without VALID: the region in RNR")
@@ -183,6 +187,7 @@ def test_directed(group, rig):
 
     def unprivileged_stack():
         fresh({0: Region(AREA, 8, 1)})              # the frame is pushed with the rights of the thread
+                                                    # 스레드 권한으로 프레임을 스택에 쌓는다.
         record = rig.go('pend', psp=AREA + 0x80, control=2)
         group.equal(record.ipsr, 16, "stacking of a privileged thread into a privileged region")
         fresh({0: Region(AREA, 8, 1)})
@@ -199,6 +204,7 @@ def test_directed(group, rig):
 
     def system_code():
         fresh({0: Region(0xE0200000, 21, 3, 0)})    # from 0xE0000000 up no region can allow execution
+                                                    # 0xE0000000부터는 어떤 영역도 실행을 허용할 수 없다.
         record = rig.go('jump', {4: 0xE0200800})
         group.equal((record.ipsr, record.cfsr), (4, 1), f"jump into system memory with XN = 0: {EXCEPTIONS[4]}, IACCVIOL")
 

@@ -17,7 +17,9 @@ import sys
 from kwelf import Elf, ElfError, SHF_ALLOC, remove_report, write_report
 
 LEAST = 64                              # KW_HEAP_REGION_MIN of kw/kw.h
+                                        # kw/kw.h의 KW_HEAP_REGION_MIN
 # RAM that the image itself uses: the use of the node in the devicetree -> linker symbols of what is left of it.
+# 이미지 자체가 쓰는 RAM이다. devicetree 노드의 용도에 따라 남은 영역을 나타내는 링커 심벌을 찾는다.
 LEFT = {'code_ram': '__kw_code_free', 'data_ram': '__kw_data_free', 'shared_ram': '__kw_shared_free'}
 NAMES = {'code_ram': 'code RAM', 'data_ram': 'data RAM', 'shared_ram': 'shared RAM', '': 'RAM'}
 WHY = {'OFF': 'kw,heap = "off"', 'NO_DMA': 'kw,no-dma', 'ONE_CORE': 'kw,one-core', 'SLEEP': 'kw,lost-in-sleep'}
@@ -80,6 +82,7 @@ def used(elf, node):
     lo, hi = node['base'], node['base'] + node['size']
     out = [(s.addr, s.addr + s.size, s.name) for s in elf.sections if s.flags & SHF_ALLOC and s.size and lo <= s.addr < hi]
     if node['use'] == 'code_ram':       # with the initial values of .data, which have no section of their own here
+                                        # 여기서는 별도 섹션이 없는 .data 초깃값도 포함한다.
         start, end = elf.symbol('__kw_image_start'), elf.symbol('__kw_image_end')
         out = [x for x in out if x[0] >= end] + [(start, end, 'load image')]
     return sorted(out)
@@ -115,6 +118,7 @@ def report(elf, ram, o, image):
         for offset, size in node['keep_out']:
             parts.append((lo + offset, lo + offset + size, 'out', 'kw,heap-keep-out'))
         if node['use'] == 'data_ram':                   # empty without KW_CFG_CRASH_RECORD: kw/linker.h
+                                                        # KW_CFG_CRASH_RECORD가 없으면 비어 있다(kw/linker.h).
             start, end = elf.symbol('__kw_data_top_start'), elf.symbol('__kw_data_top_end')
             if start is not None and end is not None:
                 parts.append((start, end, 'out', 'behind the crash record: every start overwrites it'))
@@ -134,6 +138,7 @@ def report(elf, ram, o, image):
         whole, at = [], lo
         for a, b, kind, what in sorted(p for p in parts if p[0] != p[1]):
             if a > at:                                  # between two sections
+                                                        # 두 섹션 사이
                 whole.append((at, a, 'lost', 'alignment'))
             if a < at or b > hi:
                 raise ElfError(f'{image}: {what} at 0x{a:08x}..0x{b - 1:08x} overlaps something else in {node["path"]}')
@@ -198,6 +203,7 @@ def main():
             try:
                 with open(a.o, encoding='utf-8') as f:
                     if f.read() == text:                # its time stamp stays: nothing is compiled for nothing
+                                                        # 타임스탬프를 유지해 불필요한 컴파일을 피한다.
                         return 0
             except OSError:
                 pass

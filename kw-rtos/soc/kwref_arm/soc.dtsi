@@ -1,12 +1,12 @@
-/*
- * TEMPORARY: a made-up SoC. Every address, interrupt number, priority and clock number here is a
- * PLACEHOLDER, and "kw,placeholder-*" stands for controllers that are not known. Real IP: PL080, the two
- * Synopsys eMMC hosts. A device is off until a board enables it.
- *
- * TEMPORARY, this placeholder only: it stands for four chips that differ in the CPU, so the board
- * says which one it carries by defining ONE of KWREF_CPU_M0, KWREF_CPU_M3, KWREF_CPU_M4F,
- * KWREF_CPU_M7F before it includes this file. A real soc.dtsi names its core file and its CPUs.
- */
+/* TEMPORARY: a made-up SoC. Every address, interrupt number, priority and clock number here is a PLACEHOLDER,
+ * and "kw,placeholder-*" stands for controllers that are not known. Real IP: PL080, the two Synopsys eMMC
+ * hosts. A device is off until a board enables it. TEMPORARY, this placeholder only: it stands for four chips
+ * that differ in the CPU, so the board says which one it carries by defining ONE of KWREF_CPU_M0, KWREF_CPU_M3,
+ * KWREF_CPU_M4F, KWREF_CPU_M7F before it includes this file. A real soc.dtsi names its core file and its CPUs.
+ * 임시로 만든 가상 SoC다. 모든 주소, 인터럽트 번호, 우선순위, 클록 번호가 임시 값이고 "kw,placeholder-*"는
+ * 아직 모르는 컨트롤러를 뜻한다. 실제 IP는 PL080과 Synopsys eMMC 호스트 두 개다. 보드가 활성화하기 전까지
+ * 장치는 꺼져 있다. 이 임시 SoC만 CPU가 다른 칩 네 개를 대신하므로 보드는 파일을 포함하기 전에 KWREF_CPU_M0,
+ * KWREF_CPU_M3, KWREF_CPU_M4F, KWREF_CPU_M7F 중 하나만 정의해 칩을 지정한다. 실제 soc.dtsi는 코어 파일과 CPU를 명시한다. */
 #if defined(KWREF_CPU_M0)
 #include "armv6-m.dtsi"
 #define KWREF_CPU "arm,cortex-m0"
@@ -15,7 +15,7 @@
 #define KWREF_CPU "arm,cortex-m3"
 #elif defined(KWREF_CPU_M4F)
 #include "armv7-m.dtsi"
-#define KWREF_CPU "arm,cortex-m4"		/* the core without its FPU: the board names the CPU kind */
+#define KWREF_CPU "arm,cortex-m4"		/* the core without its FPU: the board names the CPU kind / FPU를 뺀 코어다. CPU 종류는 보드가 지정한다. */
 #elif defined(KWREF_CPU_M7F)
 #include "armv7-m.dtsi"
 #define KWREF_CPU "arm,cortex-m7"
@@ -26,7 +26,7 @@
 
 #ifndef KWREF_CPU_M0
 &nvic {
-	arm,num-irq-priority-bits = <3>;	/* PLACEHOLDER. A fact of the chip (3 to 8 on ARMv7-M) */
+	arm,num-irq-priority-bits = <3>;	/* PLACEHOLDER. A fact of the chip (3 to 8 on ARMv7-M) / 칩마다 정해지는 임시 값이다(ARMv7-M은 3~8). */
 };
 #endif
 
@@ -44,17 +44,17 @@
 	};
 
 	rom: rom@0 {
-		reg = <0x00000000 0x4000>;		/* 16 KB, holds the boot code of the chip */
+		reg = <0x00000000 0x4000>;		/* 16 KB, holds the boot code of the chip / 16 KB로 칩의 부트 코드를 담는다. */
 	};
 
 	code_ram: memory@10000000 {
 		device_type = "memory";
-		reg = <0x10000000 0x20000>;		/* 128 KB: code */
+		reg = <0x10000000 0x20000>;		/* 128 KB: code / 코드용 128 KB */
 	};
 
 	data_ram: memory@20000000 {
 		device_type = "memory";
-		reg = <0x20000000 0x10000>;		/* 64 KB: read-write data */
+		reg = <0x20000000 0x10000>;		/* 64 KB: read-write data / 읽기·쓰기 데이터용 64 KB */
 	};
 
 	cpus {
@@ -79,7 +79,7 @@
 		#size-cells = <1>;
 		ranges;
 
-		/* PLACEHOLDER: which clocks there are, their registers and bits are invented. */
+		/* PLACEHOLDER: which clocks there are, their registers and bits are invented. / 클록 종류와 레지스터, 비트는 모두 임시로 정했다. */
 		clkc: clock-controller@40000000 {
 			compatible = "kw,reg-clocks";
 			reg = <0x40000000 0x100>;
@@ -88,14 +88,14 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 
-			clock@0 {				/* the bus and the cores: a divider on the oscillator, no gate */
+			clock@0 {				/* the bus and the cores: a divider on the oscillator, no gate / 버스와 코어는 발진기에 분주기만 있고 게이트는 없다. */
 				reg = <KWREF_CLK_BUS>;
 				kw,div-reg = <0x04>;
 				kw,div-width = <4>;
 				kw,critical;
 			};
 
-			clock@1 {				/* a gate on the bus clock */
+			clock@1 {				/* a gate on the bus clock / 버스 클록의 게이트 */
 				reg = <KWREF_CLK_UART0>;
 				kw,parent = <KWREF_CLK_BUS>;
 				kw,gate-reg = <0x10>;
@@ -116,7 +116,7 @@
 				kw,gate-bit = <3>;
 			};
 
-			clock@4 {				/* mux (bus clock or oscillator), divider, gate */
+			clock@4 {				/* mux (bus clock or oscillator), divider, gate / 멀티플렉서(버스 클록 또는 발진기), 분주기, 게이트 */
 				reg = <KWREF_CLK_SPI0>;
 				kw,parent = <KWREF_CLK_BUS>;
 				kw,parent1 = <255>;
@@ -164,7 +164,7 @@
 				kw,gate-bit = <9>;
 			};
 
-			clock@a {				/* a gate on the oscillator: no change of the bus clock reaches it */
+			clock@a {				/* a gate on the oscillator: no change of the bus clock reaches it / 발진기의 게이트라서 버스 클록이 바뀌어도 영향을 받지 않는다. */
 				reg = <KWREF_CLK_TIMER>;
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <10>;
@@ -210,7 +210,7 @@
 			interrupts = <4 2>;
 			clocks = <&clkc KWREF_CLK_SPI0>;
 			num-cs = <2>;
-			/* PLACEHOLDER: channel, request line. Receive on the more urgent channel: SCK does not wait for it. */
+			/* PLACEHOLDER: channel, request line. Receive on the more urgent channel: SCK does not wait for it. / 채널과 요청 라인은 임시 값이다. SCK가 기다려 주지 않으므로 수신에 우선순위가 더 높은 채널을 쓴다. */
 			dmas = <&dma0 2 4>, <&dma0 3 5>;
 			dma-names = "rx", "tx";
 			#address-cells = <1>;
@@ -218,21 +218,21 @@
 			status = "disabled";
 		};
 
-		/* A second SPI controller, of another kind: it runs whole commands of memory chips and nothing else. */
+		/* A second SPI controller, of another kind: it runs whole commands of memory chips and nothing else. / 종류가 다른 두 번째 SPI 컨트롤러다. 메모리 칩의 명령 전체를 실행하는 일만 한다. */
 		qspi0: spi@4000c000 {
 			compatible = "kw,placeholder-qspi";
 			reg = <0x4000c000 0x1000>;
 			interrupts = <11 2>;
 			clocks = <&clkc KWREF_CLK_QSPI0>;
 			num-cs = <2>;
-			dmas = <&dma0 4 6>;		/* PLACEHOLDER: one channel and one request line for both directions */
+			dmas = <&dma0 4 6>;		/* PLACEHOLDER: one channel and one request line for both directions / 임시 설정으로 양방향에 채널 하나와 요청 라인 하나를 함께 쓴다. */
 			dma-names = "rx-tx";
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
 		};
 
-		/* Two alternative eMMC hosts: a board enables ONE (the generator refuses both). */
+		/* Two alternative eMMC hosts: a board enables ONE (the generator refuses both). / 두 eMMC 호스트 중 보드가 하나만 활성화한다. 둘 다 켜면 생성기가 거부한다. */
 		emmc_dw: mmc@40005000 {
 			compatible = "snps,dw-mshc";
 			reg = <0x40005000 0x1000>;
@@ -262,7 +262,7 @@
 			interrupts = <7 2>;
 			clocks = <&clkc KWREF_CLK_DMA>;
 			clock-names = "apb_pclk";
-			#dma-cells = <2>;		/* channel, request line */
+			#dma-cells = <2>;		/* channel, request line / 채널과 요청 라인 */
 			lli-bus-interface-ahb1;
 			mem-bus-interface-ahb1;
 			status = "disabled";
@@ -293,7 +293,7 @@
 			status = "disabled";
 		};
 
-		/* Inter-processor interrupt: used by the architecture layer, no driver. Least urgent line. */
+		/* Inter-processor interrupt: used by the architecture layer, no driver. Least urgent line. / 프로세서 간 인터럽트다. 드라이버 없이 아키텍처 계층이 쓴다. 우선순위가 가장 낮은 라인이다. */
 		ipi: ipi@4000b000 {
 			compatible = "kw,placeholder-ipi";
 			reg = <0x4000b000 0x1000>;
@@ -303,7 +303,7 @@
 };
 
 #ifdef KWREF_CPU_M0
-/* PLACEHOLDER: the chip with the Cortex-M0 has another DMA controller. Its context memory lies behind the data RAM. */
+/* PLACEHOLDER: the chip with the Cortex-M0 has another DMA controller. Its context memory lies behind the data RAM. / 임시 설정이다. Cortex-M0 칩은 다른 DMA 컨트롤러를 쓴다. 컨텍스트 메모리는 데이터 RAM 뒤에 있다. */
 /delete-node/ &dma0;
 / {
 	soc {
@@ -311,15 +311,15 @@
 			compatible = "arm,dma-250";
 			reg = <0x40010000 0x4000>, <0x20010000 0x200>;
 			reg-names = "regs", "context";
-			interrupts = <7 2>;		/* the combined line */
+			interrupts = <7 2>;		/* the combined line / 통합 라인 */
 			clocks = <&clkc KWREF_CLK_DMA>;
-			#dma-cells = <2>;		/* channel, priority */
+			#dma-cells = <2>;		/* channel, priority / 채널과 우선순위 */
 			status = "disabled";
 		};
 	};
 };
 &spi0 {
-	dmas = <&dma0 2 9>, <&dma0 3 8>;		/* the second number is a priority here: receive is the more urgent one */
+	dmas = <&dma0 2 9>, <&dma0 3 8>;		/* the second number is a priority here: receive is the more urgent one / 여기서 두 번째 숫자는 우선순위다. 수신이 더 우선한다. */
 };
 &qspi0 {
 	dmas = <&dma0 4 9>;

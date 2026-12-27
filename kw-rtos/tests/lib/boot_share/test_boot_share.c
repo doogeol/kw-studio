@@ -1,5 +1,7 @@
 /* kw/boot_share.h against the byte vectors that the boot contract prints: the block is written by programs that share no
- * code with this one, so only its bytes count. */
+ * code with this one, so only its bytes count.
+ * kw/boot_share.h를 부트 규약에 나온 바이트 벡터와 비교한다. 이 블록은 여기와 코드를 공유하지 않는 프로그램이 쓰므로 바이트만
+ * 기준으로 삼는다. */
 #include <string.h>
 #include <kw/crc.h>
 #include "kw_test.h"
@@ -26,7 +28,8 @@ static void test_boot_info(void)
     CHECK(i->bl1_slot == 1 && i->bl1_how == KW_BOOT_HOW_CONFIRMED && i->bl1_version == 3);
     CHECK(i->fw_slot == 3 && i->fw_how == KW_BOOT_HOW_CONFIRMED);
     CHECK(i->reject[0] == 1 && i->reject[1] == 2 && i->reject[2] == 1 && i->reject[3] == 2);
-    ((uint8_t *)ram)[0x12] = 4;                             /* one changed byte: as if nobody had written the block */
+    ((uint8_t *)ram)[0x12] = 4;                             /* one changed byte: as if nobody had written the block
+                                                             * 한 바이트만 바뀌어도 아무도 블록을 쓰지 않은 것처럼 처리한다. */
     CHECK(!valid(i));
 
     memcpy((uint8_t *)ram + 4, vector_i2, sizeof(vector_i2));
@@ -59,7 +62,8 @@ static void test_boot_gates(void)
               ram[(56 + 12 * (c - 1)) / 4] == c);
     }
     CHECK(KW_BOOT_GO == 0x474F4F4F);
-    CHECK(KW_BOOT_SHARE_SIZE == 88 && KW_BOOT_SHARE_SIZE >= sizeof(struct kw_boot_share));     /* 48 + 3 * 12, rounded up to 8 */
+    CHECK(KW_BOOT_SHARE_SIZE == 88 && KW_BOOT_SHARE_SIZE >= sizeof(struct kw_boot_share));     /* 48 + 3 * 12, rounded up to 8
+         * 48 + 3 * 12를 8의 배수로 올림한다. */
 }
 
 KW_TESTS_BEGIN

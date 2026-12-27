@@ -17,11 +17,13 @@ def put(t, k, v):
 class WordFlags:
     """One flag word per core: flags_lock() with KW_CFG_SWLOCK_WORD_FLAGS=1."""
     wait = True                 # wait for the lower flag to go down before trying again
+                                # 번호가 더 낮은 플래그가 내려갈 때까지 기다린 뒤 다시 시도한다.
 
     def __init__(self, n):
         self.n, self.init = n, (0,) * n
 
     def _next(self, i, j):      # the flag looked at after j has been found down
+                                # j가 내려간 것을 확인한 다음 살펴볼 플래그
         j += 1
         j += j == i
         return ('C',) if j >= self.n else ('scan', j)
@@ -40,6 +42,7 @@ class WordFlags:
         if pc == 'wait':
             return (loc if mem[loc[1]] else ('raise',)), mem
         return ('R',), put(mem, i, 0)                       # C
+                                                            # C 단계
 
 
 class WordFlagsNoWait(WordFlags):
@@ -67,6 +70,7 @@ class ByteFlags:
         if pc == 'wait':
             return (loc if any(mem[:i]) else ('raise',)), mem
         return ('R',), put(mem, i, 0)                       # C
+                                                            # C 단계
 
 
 class Literal(ByteFlags):
@@ -100,6 +104,7 @@ class Turn:
         if pc == 'x3':
             return ('x4',), put(mem, turn, (loc[1] + 1) % n)
         _, flags = self.inner.step(i, ('C',), mem[:k])      # x4: lower the flag
+                                                            # x4에서 플래그를 내린다.
         return ('R',), flags + mem[k:]
 
 
@@ -195,6 +200,7 @@ def bypass(a, order, edges):
         number = {v: k for k, comp in enumerate(comps) for v in comp}
         best = [0] * len(comps)
         for k, comp in enumerate(comps):                    # sinks come first
+                                                            # 나가는 간선이 없는 쪽부터 처리한다.
             for v in comp:
                 for w, count in succ[v]:
                     if number[w] == k:

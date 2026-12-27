@@ -15,6 +15,7 @@ from test_build_system import BuildSystem, run
 
 class Incremental(BuildSystem):
     BOARD = 'emu_m0_s'                      # derived from emu_m0
+                                            # emu_m0에서 파생했다.
 
     def sources(self, *endings):
         """How many objects a build of all compiles from the sources with these endings, over all sets. no_exports.c belongs
@@ -56,8 +57,10 @@ class Incremental(BuildSystem):
         some = self.images('/subsys/fw/kw_fw.c')
         self.assertTrue(0 < some < images)
         self.assertGreater(self.sources('/subsys/fw/kw_fw.c'), some)    # also in the sets that are never linked
+            # 링크하지 않는 구성에도 포함한다.
         self.again('a component that some images have', self.sources('/subsys/fw/kw_fw.c') + self.images('/subsys/fw/kw_fw.c', 'exports.json'), some)
         # The forced header of every source includes the option table: any other text of it is another configuration.
+        # 각 소스에 강제로 포함하는 헤더가 옵션 테이블을 포함한다. 테이블의 텍스트가 다르면 다른 구성이다.
         self.change('include/kw/kw_config.h', '/* kw-rtos configuration:', '/* kw-rtos configuration (another comment):')
         self.again('a comment in the option table', everything, images, configured=True)
         self.change('boards/emu_m0/board.cmake', '    KW_CFG_NUM_CORES=2)', '    KW_CFG_NUM_CORES=2 KW_CFG_TIME_SLICE_TICKS=7)')

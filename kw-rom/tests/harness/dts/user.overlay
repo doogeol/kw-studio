@@ -1,2 +1,3 @@
-/* Host tests: the board under test with its eMMC slots in the user area (medium 2) in place of the boot areas. */
+/* Host tests: the board under test with its eMMC slots in the user area (medium 2) in place of the boot areas.
+ * 호스트 테스트에서 대상 보드의 eMMC slot을 부팅 영역 대신 사용자 영역(매체 2)에 둔다. */
 / { chosen { kw,boot-media = <2 3>; }; };

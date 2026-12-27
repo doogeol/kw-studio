@@ -1,5 +1,7 @@
 /* T10: a watchdog that runs from reset with the shortest period the ROM supports, 50 ms, in every scenario of T4, T6 and
- * T7. The model reports a failure when it fires; boot() compares flag 2 of the information block with the model. */
+ * T7. The model reports a failure when it fires; boot() compares flag 2 of the information block with the model.
+ * T10은 T4, T6, T7의 모든 시나리오에서 ROM이 지원하는 가장 짧은 주기인 50 ms로 리셋부터 watchdog을 동작시킨다. watchdog이
+ * 발동하면 모델이 실패를 보고한다. boot()는 정보 블록의 플래그 2를 모델과 대조한다. */
 #include "harness.h"
 #include "tests.h"
 #include "mkimg.h"
@@ -7,7 +9,8 @@
 #ifdef KW_TEST_ENV
 #define MEDIUM (KW_DT_BOOT_NOR ? 3u : (uint32_t)KW_DT_BOOT_EMMC)
 
-/* The kick inside CRC and delay, seen directly: the scenarios below use them through the clock of bus.c. */
+/* The kick inside CRC and delay, seen directly: the scenarios below use them through the clock of bus.c.
+ * CRC와 지연 내부의 watchdog 갱신을 직접 확인한다. 아래 시나리오는 bus.c의 시계를 통해 이를 실행한다. */
 static void library(void)
 {
     static uint8_t bytes[20000];
@@ -49,7 +52,8 @@ static void scenarios(void)
     expect_start(MEDIUM, 3, 3, 0);
     CHECK(SHARED->flags == 0, "flags %02x", SHARED->flags);
 
-    wdt_default.kind = WDT_FROM_RESET;                  /* from here on in every world_new() */
+    wdt_default.kind = WDT_FROM_RESET;                  /* from here on in every world_new()
+                                                         * 이후 모든 world_new() 호출에 적용한다 */
     test_paths();
     test_emmc();
     test_nor();

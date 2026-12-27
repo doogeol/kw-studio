@@ -25,11 +25,15 @@ IGNORED = {'model', 'device_type', 'ranges', '#address-cells', '#size-cells'}
 ROLES = (('kw,boot-mmc', 'BOOT_MMC', 'mmc'), ('kw,boot-flash', 'BOOT_FLASH', 'flash'),
          ('kw,recovery-uart', 'RECOVERY_UART', 'serial'), ('kw,watchdog', 'WATCHDOG', 'watchdog'), ('kw,clock', 'CLOCK', 'clock'))
 MEDIA_ROLES = {1: 'kw,boot-mmc', 2: 'kw,boot-mmc', 3: 'kw,boot-flash'}      # medium of the boot contract -> role
+    # 부팅 규약의 매체별 역할
 CPU_NUMBERS = {'kw,clock-hz': 1000, 'kw,poll-cycles': 1, 'kw,loop-cycles': 1, 'kw,cpu-kind': 0}   # least value: no bound becomes 0
+    # 최솟값을 두어 어떤 한도도 0이 되지 않게 한다.
 DATA_AREA, SHARED_BLOCK = 4096, 48              # bytes at the end and at the start of data RAM (contract 6 and 5)
+                                                # 데이터 RAM 끝과 시작 부분의 바이트 수(규약 6과 5)
 C_TYPE = {'u8': 'uint8_t ', 'u16': 'uint16_t ', 'u32': 'uint32_t ', 'dev': 'const struct kw_device *'}
 HEX = re.compile(r'(_BASE|_SIZE|^CHIP_ID|^CPU_ACCEPT|^BOARD_ID|^CPU_KIND|^BOOT_MEDIA)$')
 LEVELS = (('|',), ('&',), ('<<', '>>'), ('+', '-'), ('*', '/'))             # as in C, weakest first
+    # C와 같으며 우선순위가 낮은 것부터 나열한다.
 OPERATORS = {'|': operator.or_, '&': operator.and_, '<<': operator.lshift, '>>': operator.rshift, '+': operator.add,
              '-': operator.sub, '*': operator.mul, '/': lambda a, b: abs(a) // abs(b) * (1 if a * b >= 0 else -1)}
 
@@ -268,6 +272,7 @@ class Tree:
             self.device(node, node.parent is not soc)
         self.active = [n for n in self.devices if n.binding and n.binding['class'] != 'none' and n.enabled()]
         self.active.sort(key=lambda n: list(classes).index(n.binding['class']))     # stable: the order of the nodes stays
+            # 안정적으로 정렬해 노드 순서를 유지한다.
         self.uses()
         self.facts += self.media()
         self.facts += [('%s_%s' % (node.label.upper(), m['name'].upper()), n) for node in self.devices for m, n in self.numbers(node)]
@@ -392,6 +397,7 @@ class Tree:
                     continue
                 most = min(m.get('max', 1 << 32), (1 << int(m['type'][1:])) - 1)
                 if 'offset' in m and 'reg' in node.props:           # of a register: it lies inside the window
+                    # 레지스터가 창 안에 들어간다.
                     most = min(most, node.get('reg', 'cells', 2)[1] - 4)
                 if not m.get('min', 0) <= number <= most or number not in m.get('enum', [number]):
                     where = node.props[prop][2] if prop in node.props else node.where

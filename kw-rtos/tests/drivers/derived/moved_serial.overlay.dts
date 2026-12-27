@@ -1,4 +1,5 @@
-/* serial.overlay.dts on a derived chip: the two ports in use at other addresses and on other interrupt lines. */
+/* serial.overlay.dts on a derived chip: the two ports in use at other addresses and on other interrupt lines.
+ * 파생 칩에 적용한 serial.overlay.dts다. 사용하는 두 포트가 다른 주소와 인터럽트 선에 있다. */
 /delete-node/ &uart0;
 /delete-node/ &uart1;
 

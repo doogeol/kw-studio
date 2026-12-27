@@ -1,12 +1,13 @@
-/* TEMPORARY: addresses and the interrupt line are placeholders; the context memory lies in none of the memories of the image. */
+/* TEMPORARY: addresses and the interrupt line are placeholders; the context memory lies in none of the memories of the image.
+ * 주소와 인터럽트 라인은 임시 값이다. 문맥 메모리는 이미지의 어느 메모리에도 속하지 않는다. */
 / {
 	soc {
 		test_dma250: dma@50000000 {
 			compatible = "arm,dma-250";
 			reg = <0x50000000 0x4000>, <0x2fff0000 0x800>;
 			reg-names = "regs", "context";
-			interrupts = <12 3>;			/* the combined line */
-			#dma-cells = <2>;			/* channel, priority */
+			interrupts = <12 3>;			/* the combined line / 통합 라인 */
+			#dma-cells = <2>;			/* channel, priority / 채널과 우선순위 */
 			kw,trigger-blocks;
 		};
 	};

@@ -36,6 +36,7 @@ RESULTS = ('rom.bin', 'rom.elf', 'rom.map', 'rom.lst')
 GENERATED = ('devicetree_facts.h', 'devicetree_generated.h', 'devicetree_generated.c', 'devicetree_generated.cmake')
 TITLE = 'kw-rom release manifest, format 1'
 TEST_CHIPS = range(0x4B70, 0x4B80)                  # contract 9.2: never a real part
+                                                    # 규약 9.2에 따라 실제 부품에는 사용하지 않는다
 NEEDS_GIT = '''a release names the commit it was made from. For this step
   - git must be installed, and this folder (%s) must be inside a git checkout;
   - every file of the folder must be committed. You commit; this program never does.
@@ -55,6 +56,7 @@ def environment():
 
 
 # ---- git -------------------------------------------------------------------------------------------------------------
+# git 관련 처리
 
 def git(*arguments):
     try:
@@ -71,6 +73,7 @@ def commit_id():
     """The commit of a checkout in which this folder has no change and no unknown file."""
     commit = git('rev-parse', '--verify', 'HEAD').strip()
     check_tracked(['CMakeLists.txt'])               # a folder that git ignores has no changes either
+                                                    # git이 무시하는 폴더도 변경 사항이 없는 것으로 본다
     changes = git('status', '--porcelain', '--untracked-files=all', '--', '.').splitlines()
     if changes:
         raise Failed('this folder has %d uncommitted changes, first %s\n%s' % (len(changes), changes[0].strip(),
@@ -86,12 +89,14 @@ def check_tracked(files):
 
 
 # ---- build -----------------------------------------------------------------------------------------------------------
+# 빌드
 
 class Build:
     """One build for a board in a copy of the project below `place`: configured here, made by build()."""
 
     def __init__(self, place, board):
         self.place = place = os.path.realpath(place)        # the compiler records real paths; the maps of its flags must match
+                                                            # 컴파일러가 실제 경로를 기록하므로 플래그의 경로 매핑과 맞아야 한다
         self.source, self.binary = os.path.join(place, 'kw-rom'), os.path.join(place, 'out')
         runner.copy_project(ROOT, self.source)
         generator = 'Unix Makefiles' if shutil.which('make') else 'Ninja'
@@ -120,6 +125,7 @@ class Build:
                 try:
                     words = shlex.split(part)
                 except ValueError:                  # not a command
+                                                    # 명령이 아니다
                     continue
                 if words[:2] and words[0].endswith('cmake') and words[1:3] == ['-E', 'env']:
                     words = words[4:]
@@ -144,6 +150,7 @@ class Build:
         lists = self.result('gen/devicetree_generated.cmake').decode()
         found |= set(re.search(r'^set\(KW_DT_INPUTS (.*)\)$', lists, flags=re.M)[1].split())
         for word in self.tree[0]:                   # every level of SoC and board is a directory of the include path
+                                                    # SoC와 보드의 모든 단계가 포함 경로의 디렉터리다
             level = re.fullmatch(re.escape('-I' + self.source + os.sep) + r'((soc|board)s?/\w+)', word)
             if level:
                 found.add('%s/%s.cmake' % level.groups())
@@ -166,6 +173,7 @@ class Build:
             path = run([self.compiler, '-print-prog-name=' + name], self.binary).strip()
             path = shutil.which(path) or path
             asked = self.compiler if name == 'cc1' else path        # cc1 does not tell its version; the driver does
+                # cc1은 버전을 알려 주지 않지만 드라이버는 알려 준다
             result[name] = sha256(path), run([asked, '--version'], self.binary).splitlines()[0]
         return result
 
@@ -200,10 +208,12 @@ def compare(one, two):
 
 
 # ---- manifest --------------------------------------------------------------------------------------------------------
+# 매니페스트
 
 def manifest_text(build, board, commit, archive):
     rom = build.result('rom.bin')
     _, identity, size, _ = struct.unpack('<4I', rom[-16:])              # the end record: subsys/boot/rom_main.c
+        # 끝 레코드는 subsys/boot/rom_main.c에 있다
     inputs = build.inputs()
     lines = [TITLE, '', 'chip       ' + build.soc, 'board      ' + board, 'chip-id    0x%04X' % (identity >> 16),
              'version    %d' % (identity & 0xFFFF), 'size       %d' % size, 'commit     ' + commit,
@@ -257,6 +267,7 @@ def differences(recorded, present, kind):
 
 
 # ---- the two commands ------------------------------------------------------------------------------------------------
+# 두 명령
 
 def make(a):
     commit = 'none: a trial, not a release' if a.trial else commit_id()

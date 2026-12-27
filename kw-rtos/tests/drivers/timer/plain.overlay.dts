@@ -1,4 +1,5 @@
-/* A system timer without a periodic mode. */
+/* A system timer without a periodic mode.
+ * 주기 모드가 없는 시스템 타이머 */
 / {
 	chosen {
 		kw,system-timer = &tp0;

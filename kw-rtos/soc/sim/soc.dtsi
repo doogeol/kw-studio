@@ -3,7 +3,8 @@
  * addresses on the simulated register bus (any number below 0x80000000), where
  * a test places behavioural models. No /cpus node: the number of simulated
  * cores is a build option.
- */
+ * 호스트 테스트에서 시뮬레이션하는 칩이다. 실제 하드웨어는 없다. 'reg' 값은 테스트가 동작 모델을 놓는 가상 레지스터 버스의
+ * 주소다(0x80000000 미만의 임의 값). 코어 수가 빌드 옵션이므로 /cpus 노드는 없다. */
 / {
 	#address-cells = <1>;
 	#size-cells = <1>;
@@ -15,11 +16,12 @@
 		ranges;
 		interrupt-parent = <&intc>;
 
-		intc: interrupt-controller@f000 {	/* lines 0..63 of arch/sim/kw_sim_bus.c */
+		intc: interrupt-controller@f000 {	/* lines 0..63 of arch/sim/kw_sim_bus.c
+                                                         * arch/sim/kw_sim_bus.c의 라인 0~63 */
 			compatible = "kw,sim-intc";
 			reg = <0xf000 0x100>;
 			interrupt-controller;
-			#interrupt-cells = <2>;		/* line, priority */
+			#interrupt-cells = <2>;		/* line, priority / 라인과 우선순위 */
 			arm,num-irq-priority-bits = <2>;
 		};
 	};

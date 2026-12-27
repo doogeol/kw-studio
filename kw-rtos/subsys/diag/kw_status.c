@@ -15,9 +15,21 @@
  *   $KN                 index of the first, then up to 8 counters; a line of zeros is left out
  *   $KS,end             number of the $KS and $KN lines between the first and this one
  *
- * Every line is read and sent for itself, so the sample is not one moment; a stack of about 300 bytes is needed. */
+ * Every line is read and sent for itself, so the sample is not one moment; a stack of about 300 bytes is needed.
+ * status 명령은 커널, 드라이버 코어, 부팅 정보, 비정상 종료 이력, 감시, 메모리의 현재 상태를 기계가 읽는 행으로 출력한다.
+ * 숫자는 원값 그대로이며 부하 계산과 이름 변환은 읽는 프로그램(scripts/kwcli/status.py)이 맡는다. $KV는
+ * kw_diag_cmd_version()의 출력이다. $KS,up은 tick(하위 32비트), 온라인 코어, 결함, 연속 비정상 시작 횟수, 비정상 종료 기록(0
+ * 없음, 1 새 기록, 2 저장됨), 기록이 얼마나 오래됐는지, 복구 단계 순이다. $KS,boot는 유효한 정보 블록이 있을 때만 출력한다.
+ * rom, medium << 24 | reset << 16 | cores << 8 | flags, bl1_slot << 24 | bl1_how << 16 | fw_slot << 8 | fw_how, 거부 코드(slot
+ * 1은 비트 31:24부터 slot 4는 7:0까지), bl1_version 순이며 KW_CFG_UPDATE를 켜면 장치의 보드 ID도 붙는다. $KS,core는 번호,
+ * 온라인 여부, 전환 수, 준비 수, 유휴 tick이다. $KS,thr은 객체, state << 16 | prio << 8 | core, 스택 크기, 한 번도 쓰지 않은
+ * 스택 크기, 전환 수, 실행 tick, "name"이다. $KS,dev는 kw_devices[] 인덱스, 객체, 상태, 마지막 오류다. $KS,sup는 id, period,
+ * left, "name"이다. $KS,mem은 종류(KW_DIAG_MEM_*), 객체, 크기, 현재 여유량이나 사용량, 최소 여유량이나 최대 사용량이다. $KN은
+ * 첫 인덱스와 최대 8개 카운터이며 모두 0인 행은 생략한다. $KS,end는 첫 행과 이 행 사이에 있는 $KS와 $KN 행의 개수다. 각 행을
+ * 따로 읽어 보내므로 표본 전체가 같은 시점의 값은 아니다. 스택이 약 300바이트 필요하다. */
 #include "diag.h"
-#ifdef KW_DT_NUM_IRQS                   /* a set without a devicetree has no devices and no such file */
+#ifdef KW_DT_NUM_IRQS                   /* a set without a devicetree has no devices and no such file
+                                         * devicetree가 없는 구성에는 장치도 해당 파일도 없다 */
 #include "devicetree_generated.h"
 #endif
 #include <kw/boot.h>
@@ -34,10 +46,11 @@
 
 struct sample {
     kw_shell_t *sh;
-    uint32_t lines;                     /* sent so far, "up" included */
+    uint32_t lines;                     /* sent so far, "up" included / "up"을 포함해 지금까지 보낸 행 수 */
 };
 
-/* One line: the word (NULL: a line of type N), n numbers, and a string unless name is NULL. */
+/* One line: the word (NULL: a line of type N), n numbers, and a string unless name is NULL.
+ * 한 행에 단어(NULL이면 N 형식 행), 숫자 n개와 문자열을 담는다. name이 NULL이면 문자열은 생략한다. */
 static void send(struct sample *s, const char *word, const uint32_t *v, uint32_t n, const char *name)
 {
     struct kw_mline m;
@@ -62,7 +75,8 @@ static void send_up(struct sample *s)
 
     for (mask = kw_cores_online(); mask != 0u; mask &= mask - 1u)
         v[1]++;
-    if (head != NULL) {                 /* `size` ends with the magic; the ledger is the word behind it */
+    if (head != NULL) {                 /* `size` ends with the magic; the ledger is the word behind it
+                                         * `size`는 매직 값까지 포함하며 바로 다음 워드가 이력이다 */
         const struct kw_crash_tail *tail = (const struct kw_crash_tail *)((uintptr_t)head + size + 4u - sizeof(*tail));
 
         v[4] = tail->magic == KW_CRASH_SAVED ? 2u : 1u;
@@ -84,7 +98,9 @@ static void send_boot(struct sample *s)
     v[3] = (uint32_t)b->reject[0] << 24 | (uint32_t)b->reject[1] << 16 | (uint32_t)b->reject[2] << 8 | b->reject[3];
     v[4] = b->bl1_version;
 #if KW_CFG_UPDATE
-    v[n++] = kw_board_boot_id();        /* what the updater compares; the image itself may be built for a sister board */
+    v[n++] = kw_board_boot_id();        /* what the updater compares; the image itself may be built for a sister board
+                                         * 업데이트 코드가 대조하는 값이다. 이미지 자체는 비슷한 다른 보드용으로 빌드됐을 수
+                                         * 있다. */
 #endif
     send(s, "boot", v, n, NULL);
 }
@@ -142,7 +158,8 @@ static void send_clients(struct sample *s)
 }
 
 #if KW_CFG_MEM_STATS
-static struct kw_diag_mark *marks;      /* the newest first; an entry never changes and never goes */
+static struct kw_diag_mark *marks;      /* the newest first; an entry never changes and never goes
+                                         * 최신 항목부터 처리한다. 항목은 변경되거나 사라지지 않는다. */
 static kw_spinlock_t marks_lock;
 
 static void watch(struct kw_diag_mark *mark, uint32_t kind, void *object)
@@ -151,7 +168,7 @@ static void watch(struct kw_diag_mark *mark, uint32_t kind, void *object)
     const struct kw_diag_mark *p;
 
     for (p = marks; p != NULL && p != mark; p = p->next) { }
-    if (p == NULL) {                    /* twice would make the list a ring */
+    if (p == NULL) {                    /* twice would make the list a ring / 두 번 넣으면 목록이 원형이 된다 */
         mark->kind = kind;
         mark->object = object;
         mark->next = marks;
@@ -167,7 +184,7 @@ static void send_heap(struct sample *s, uint32_t kind, kw_heap_t *heap)
 {
     struct kw_heap_info h;
 
-    if (heap != NULL && kw_heap_marks(heap, &h) == KW_OK)       /* else it has no memory yet */
+    if (heap != NULL && kw_heap_marks(heap, &h) == KW_OK)       /* else it has no memory yet / 아니면 아직 메모리가 없다 */
         send(s, "mem", (const uint32_t[]){ kind, (uint32_t)(uintptr_t)heap, h.size, h.free_bytes, h.least_free }, 5, NULL);
 }
 

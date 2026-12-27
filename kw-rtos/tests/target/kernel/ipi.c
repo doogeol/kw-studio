@@ -4,12 +4,17 @@
  * give, bit 1 a thread stayed blocked.
  * With a third core: it calls a function on core 0 all the time, so that its requests meet those of core 1 in every phase
  * of the handler there. Core 1 asks for nothing more until a call has come to its end: otherwise its next request would
- * hide that one has been lost. Bit 0: a call took too long, too. */
+ * hide that one has been lost. Bit 0: a call took too long, too.
+ * 블로킹 호출은 다른 코어의 프로세서 간 인터럽트가 이미 도착했다고 가정하면 안 된다. 코어 1의 스레드 `tg`가 코어 0의 세마포어
+ * 두 개를 연달아 줘서 코어 0은 재스케줄 요청이 도착하기 전에 다시 블로킹된다. 인터럽트를 지연시켜 실행한다(run_checks.py ...
+ * ipi=<steps>). 종료 코드의 비트 0은 give 없이 take가 복귀했음을, 비트 1은 스레드가 계속 블로킹됐음을 뜻한다. 세 번째 코어가
+ * 있으면 코어 0에 계속 함수를 호출해 핸들러의 모든 단계에서 코어 1의 요청과 겹치게 한다. 코어 1은 호출이 끝날 때까지 더
+ * 요청하지 않는다. 다음 요청이 이전 요청의 유실을 감출 수 있기 때문이다. 호출이 너무 오래 걸려도 비트 0을 설정한다. */
 #include "test_image.h"
 
-KW_USED volatile uint32_t rounds, woken;        /* both threads of core 0 have run */
+KW_USED volatile uint32_t rounds, woken;        /* both threads of core 0 have run / 코어 0의 두 스레드가 모두 실행됐다 */
 #if KW_CFG_NUM_CORES > 2
-KW_USED volatile uint32_t calls;                /* made and answered */
+KW_USED volatile uint32_t calls;                /* made and answered / 요청과 응답이 끝났다 */
 static volatile uint32_t called;
 #define CALLS 6000u
 static kw_thread_t tc;
@@ -79,7 +84,8 @@ static void fg(void *arg)
         gives++;
         (void)kw_sem_give(&s);
         spin(i & 127u);
-        (void)kw_sem_give(&u);                  /* wakes the more urgent thread of core 0 */
+        (void)kw_sem_give(&u);                  /* wakes the more urgent thread of core 0
+                                                 * 코어 0에서 우선순위가 더 높은 스레드를 깨운다 */
         spin(60u + (i & 31u));
 #if KW_CFG_NUM_CORES > 2
         {

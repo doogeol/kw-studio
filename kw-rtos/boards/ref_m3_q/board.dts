@@ -1,10 +1,12 @@
 /*
  * TEMPORARY example of a derived board (placeholder): ref_m3 with its flash on the controller for memory commands and a second
  * chip, of another maker, on the first controller. Both can work at the same time. Only the differences.
- */
+ * 임시 파생 보드 예제다. ref_m3의 플래시를 메모리 명령용 컨트롤러에 두고 다른 제조사의 두 번째 칩을 첫 컨트롤러에 둔다. 둘은
+ * 동시에 동작할 수 있다. 차이점만 적는다. */
 #include <ref_m3/board.dts>
 
-/* Moved to another bus: deleted and written again under the same label. */
+/* Moved to another bus: deleted and written again under the same label.
+ * 다른 버스로 옮기려면 지운 뒤 같은 레이블로 다시 쓴다. */
 /delete-node/ &nor0;
 
 &qspi0 {
@@ -25,7 +27,7 @@
 
 			partition@100000 {
 				label = "nor-data";
-				kw,index = <9>;			/* the number that it has on ref_m3 */
+				kw,index = <9>;			/* the number that it has on ref_m3 / ref_m3에서 쓰던 번호 */
 				reg = <0x00100000 KB(1024)>;
 			};
 		};
@@ -33,7 +35,7 @@
 };
 
 &spi0 {
-	nor1: flash@0 {				/* TEMPORARY: Puya PY25Q64HA, 64 Mbit */
+	nor1: flash@0 {				/* TEMPORARY: Puya PY25Q64HA, 64 Mbit / 임시 설정은 Puya PY25Q64HA, 64 Mbit다. */
 		compatible = "jedec,spi-nor";
 		reg = <0>;
 		size = <KB(8192)>;

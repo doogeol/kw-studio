@@ -1,6 +1,6 @@
 /*
  * Devices of test_drv_holds.c: what modules hold references on and leave callbacks at.
- */
+ * test_drv_holds.c에서 모듈이 참조를 잡고 콜백을 남기는 장치 */
 &bus {
 	tm0: tm0 { compatible = "kw,sim-hotimer"; interrupts = <4 1>; };
 	tm1: tm1 { compatible = "kw,sim-hotimer"; interrupts = <5 1>; };

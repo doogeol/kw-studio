@@ -14,6 +14,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:] = [os.path.dirname(HERE)] + [p for p in sys.path if os.path.abspath(p or '.') != HERE]   # the modules here have common names
+    # 여기 있는 모듈은 흔히 쓰는 이름을 쓴다.
 
 from kwemu import EmuError, bootstub                                            # noqa: E402
 from kwemu.chip import FILL, Chip                                               # noqa: E402
@@ -21,6 +22,7 @@ from kwemu.chip import FILL, Chip                                               
 LIMIT, FAILED = 124, 125
 NO_LIMIT = 1 << 62
 LOOK = 0.05                                             # longest wait for input before the machine goes on, in seconds
+                                                        # 머신이 실행을 재개하기 전에 입력을 기다리는 최대 시간(초)
 
 
 class Terminal:
@@ -29,6 +31,7 @@ class Terminal:
     def __init__(self, machine):
         self.machine, self.hz = machine, machine.options['CPU_HZ']
         self.steps, self.time = 0, time.monotonic()     # both clocks at the last moment when they agreed
+                                                        # 마지막으로 두 시계가 일치했을 때의 각 시각
         self.saved = None
         machine.console.on_output, machine.console.on_empty = self.output, self.input
 
@@ -43,6 +46,7 @@ class Terminal:
         now, steps = time.monotonic(), self.machine.steps
         ahead = (steps - self.steps) / self.hz - (now - self.time)
         if ahead <= 0:                                  # behind: that time is lost, it is not caught up later
+                                                        # 뒤처진 시간은 버리고 나중에 따라잡지 않는다.
             self.steps, self.time, ahead = steps, now, 0
         if select.select([0], [], [], min(ahead, LOOK))[0]:
             data = os.read(0, 4096)
@@ -53,6 +57,7 @@ class Terminal:
 
     def __enter__(self):
         if os.isatty(0):                                # characters as they are typed; the firmware does the echo
+                                                        # 문자를 입력하는 대로 보낸다. 에코는 펌웨어가 처리한다.
             import termios
             import tty
             self.saved = termios.tcgetattr(0)
@@ -117,6 +122,7 @@ def main():
         status, text = FAILED, getattr(e, 'report', None) or str(e)
     except BrokenPipeError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), 1)    # for the flush at the end of Python
+                                                        # Python 종료 시 버퍼를 비우기 위해 쓴다.
         status, text = FAILED, 'nobody reads the output any more'
     if text:
         print(f'kwemu: {text}', file=sys.stderr)

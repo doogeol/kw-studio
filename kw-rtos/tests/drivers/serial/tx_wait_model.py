@@ -38,6 +38,7 @@ def explore(start, steps, stuck_if):
 
 
 # States of a writer
+# 쓰기 스레드의 상태
 FAST, WANT_LOCK, PUT, WAIT, UNLOCK, GONE = range(6)
 
 
@@ -96,6 +97,8 @@ def transmit(length, size, burst, writers, stop, kill, defect):
 
 # States of a reader: 0 looks at the ring for the first time, 1 waits for the token, 2 looks with a token, 3 hands it on
 # after a stop, 4 hands it on behind a successful read
+# 읽기 스레드의 상태다. 0은 처음 링 버퍼 확인, 1은 토큰 대기, 2는 토큰을 갖고 확인, 3은 정지 후 토큰 전달, 4는 읽기 성공 후 토큰
+# 전달이다.
 def receive(length, burst, readers, room, once, stop, defect):
     back = GONE if once else 0
 
@@ -103,6 +106,7 @@ def receive(length, burst, readers, room, once, stop, defect):
         ring, sem, fed, handler, seen, pcs, stopped = s
         if handler == 0 and fed < length and not stopped:
             yield ring, sem, fed, 1, int(ring == 0), pcs, stopped               # entered; `seen`: what defect 4 looks at
+                # 진입했다. seen은 결함 4가 확인하는 값이다.
         elif handler == 1:
             n = min(burst, length - fed)
             yield ring + n, sem, fed + n, 2, seen, pcs, stopped

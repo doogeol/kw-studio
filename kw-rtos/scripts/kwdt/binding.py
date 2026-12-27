@@ -11,8 +11,11 @@ from .source import read_text
 
 SIG_VERSION = 'kwdt2'       # part of every compatible id. Bump it when struct kw_driver, kw_device, kw_devstate, kw_res
                             # or kw_clk_ref change (kw/device.h; kw_device.c has a static assertion that reminds)
+                            # 모든 compatible ID에 들어간다. struct kw_driver, kw_device, kw_devstate, kw_res 또는 kw_clk_ref가
+                            # 바뀌면 값을 올린다(kw/device.h 참조). kw_device.c의 정적 검사가 이를 알려 준다.
 
 # type name -> (C type, rank for the member order, lowest value, highest value)
+# 형식 이름별 (C 형식, 멤버 배치 순위, 최솟값, 최댓값)
 INT_TYPES = {
     'u32': ('uint32_t', 1, 0, 0xFFFFFFFF), 'i32': ('int32_t', 1, -0x80000000, 0x7FFFFFFF),
     'u16': ('uint16_t', 2, 0, 0xFFFF), 'i16': ('int16_t', 2, -0x8000, 0x7FFF),
@@ -23,12 +26,18 @@ PTR_TYPES = {
 }
 ARRAY_TYPES = {'u8-array': 'u8', 'u16-array': 'u16', 'u32-array': 'u32'}
 TABLE_KINDS = ('array', 'children')     # members that are the address of a generated table
+                                        # 생성된 테이블의 주소를 담는 멤버
 FLASH_CS = 'flash-cs'                   # one byte: the chip selects of an SPI controller that belong to a flash, bit n = line n
+                                        # SPI 컨트롤러에서 플래시에 속한 칩 선택을 한 바이트로 표현한다. 비트 n은 라인 n이다.
 DMA_DATA_DIRS = {'rx': 4, 'tx': 2, 'rx-tx': 6}   # "dma-data": name of a 'dmas' entry -> 1 << KW_DMA_DEV_TO_MEM | 1 << KW_DMA_MEM_TO_DEV
+                                                 # "dma-data"는 'dmas' 항목 이름을 1 << KW_DMA_DEV_TO_MEM | 1 <<
+                                                 # KW_DMA_MEM_TO_DEV에 대응시킨다.
 OF_IMAGE = " (image '%s')"              # in the first line of a file that belongs to one image
+                                        # 이미지 하나에 속하는 파일의 첫 줄에 쓴다.
 
 
 # ---- JSON value types: (test, "what the value must be") ----
+# JSON 값의 형식은 (검사, "값이 갖춰야 할 조건")이다.
 def _is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
 
@@ -86,6 +95,7 @@ FIELD_KEYS = {
     'children': {'fields'},
 }
 # Words that no member of a structure can have as its name: C11, and the two that GCC adds.
+# 구조체 멤버 이름으로 쓸 수 없는 단어다. C11 키워드와 GCC가 추가한 두 단어다.
 C_WORDS = frozenset('''asm auto break case char const continue default do double else enum extern float for goto if inline int long
 register restrict return short signed sizeof static struct switch typedef typeof union unsigned void volatile while'''.split())
 _IDENT_RE = re.compile(r'[a-z][a-z0-9_]*\Z')
@@ -150,6 +160,7 @@ def _drivers_of(root, source_dir):
 
 
 # ---- classes ------------------------------------------------------------------
+# 클래스
 def load_classes(roots, source_dir=None):
     """classes.json: {"<class>": {"id": n, "mandatory-ops": n, "sources": [...], "doc": "..."}}.
     Exactly one of the binding directories has the file. source_dir: the kw-rtos directory; None: files are not looked for."""
@@ -177,6 +188,8 @@ def load_classes(roots, source_dir=None):
         ids[c['id']] = name
         # A class without a mandatory operation would accept a driver without a table; the table of a device that waits for
         # its driver has 16 entries (KW_API_NONE_OPS in kw/device.h).
+        # 필수 연산이 없는 클래스는 테이블 없는 드라이버도 허용하게 된다. 드라이버를 기다리는 장치의 테이블에는 항목이
+        # 16개다(kw/device.h의 KW_API_NONE_OPS).
         low, high = (0, 0) if name == 'none' else (1, 16)
         if not low <= c.setdefault('mandatory-ops', 0) <= high:
             raise DtError("%s: class '%s': \"mandatory-ops\" must be %s" % (path, name, '1..16' if high else '0: class "none" has no operations'))
@@ -212,6 +225,7 @@ def _check_range(path, name, f):
 
 
 # ---- fields -> members ----------------------------------------------------------
+# 필드에서 멤버로 변환
 def _field_layout(path, prefix, fields, consts, compats, row=False):
     """Validate one field list. Returns the members in C order; appends (name, value)
     pairs of generated constants to consts. prefix: '<driver>', or '<driver>_<table>' for a row.
@@ -325,6 +339,8 @@ def _field_layout(path, prefix, fields, consts, compats, row=False):
             raise DtError("%s: field '%s': \"of\" must name an array or children field of this binding" % (path, m['name']))
     # Member order: pointer-sized members, then 32-bit, 16-bit, 8-bit; inside a
     # group the order of the binding. No padding between members on any target.
+    # 멤버는 포인터 크기, 32비트, 16비트, 8비트 순으로 배치하고 같은 그룹에서는 바인딩의 순서를 따른다. 어떤 타깃에서도 멤버
+    # 사이에 패딩이 없다.
     return sorted(members, key=lambda m: m['_rank'])
 
 
@@ -385,6 +401,7 @@ def _load_one(b, path, subdir, stem, classes, drivers_dir, out, drivers):
     b['compatible'], drv = compats, b['driver']
     if drv is None:
         # Hardware that is described but needs no driver object.
+        # 설명은 있지만 드라이버 객체가 필요 없는 하드웨어
         _check_keys(path, 'a binding without a driver', b, {'compatible', 'driver', 'doc'}, BINDING_KEYS)
         b['class'] = 'none'
     else:
@@ -445,6 +462,7 @@ def _load_one(b, path, subdir, stem, classes, drivers_dir, out, drivers):
 
 
 # ---- generated headers that follow from the bindings alone -------------------------
+# 바인딩만으로 생성하는 헤더
 def _struct(name, members):
     o = ['%s {' % name]
     for m in members:
@@ -517,6 +535,7 @@ def emit_dtcfg(b, rows=None, image=None, any_dma=False, any_flash_cs=False, clos
         o += _struct('struct %s_cfg' % drv, b['_members'])
     o += ['#if KW_CFG_DRIVER_MODEL', 'extern const struct kw_driver kw_drv_%s;' % drv]
     if b['class'] != 'none':        # that class has no operations; the type may stay incomplete here
+                                    # 이 클래스는 연산이 없어 여기서는 불완전한 형식으로 남겨도 된다.
         o.append('extern const struct kw_%s_ops %s_api;' % (b['class'], drv))
     o.append('#endif')
     o += ['', '#endif /* KW_DTCFG_%s_H */' % up, '']

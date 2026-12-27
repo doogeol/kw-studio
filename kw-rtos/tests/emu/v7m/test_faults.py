@@ -16,6 +16,7 @@ CASES = {
     'udf.n': ("9: udf #1", {}, USAGE, UNDEFINSTR, None, None, 0),
     'udf.w': ("9: udf.w #1", {}, USAGE, UNDEFINSTR, None, None, 0),
     'dsp': ("9: .inst.w 0xfa81f002", {}, USAGE, UNDEFINSTR, None, None, 0),       # SADD8
+        # SADD8 명령
     'bx to an even address': ("bx r4", {4: AREA}, USAGE, INVSTATE, None, AREA, 0),
     'blx to an even address': ("blx r4", {4: AREA}, USAGE, INVSTATE, None, AREA, 0),
     'ldr pc, even': ("ldr r1, =0x20008100\n ldr r2, =0x20008000\n str r2, [r1]\n ldr pc, [r1]", {}, USAGE, INVSTATE, None, AREA, 0),
@@ -43,6 +44,7 @@ CASES = {
     'jump to an EXC_RETURN from a thread': ("bx r4", {4: 0xFFFFFFF9}, MEM, IACCVIOL, None, 0xFFFFFFF8, 0),
 }
 # Stores that fail: precise, or imprecise through the write buffer, whose stacked PC then is somewhere later.
+# 저장 실패는 정확한 결함이거나 쓰기 버퍼를 거친 부정확한 결함이다. 후자의 경우 스택에 쌓인 PC는 더 뒤의 위치를 가리킨다.
 STORES = {'str to nowhere': ("9: str r0, [r4]\n dsb", {4: BAD}, BAD), 'strb to nowhere': ("9: strb r0, [r4]\n dsb", {4: BAD + 1}, BAD + 1),
           'stm to nowhere': ("9: stmia r4!, {r0, r1}\n dsb", {4: BAD + 16}, BAD + 16)}
 QUIET = {'ldr unaligned': ("ldr r0, [r4]", {4: AREA + 1}, 0), 'ldrb with the trap': ("ldrb r0, [r4]", {4: AREA + 1}, ALIGN_TRAP),
@@ -51,12 +53,14 @@ QUIET = {'ldr unaligned': ("ldr r0, [r4]", {4: AREA + 1}, 0), 'ldrb with the tra
          'skipped load': ("cmp r4, r4\n it ne\n ldrne r0, [r4]", {4: BAD}, 0),
          'svc': ("svc #0", {}, 0)}
 # Accesses that would update their base register r4, and the base with which they fail.
+# 기준 레지스터 r4를 갱신할 접근과 실패할 때의 기준 주소다.
 WRITE_BACK = [(text, BAD + 0x40) for text in (
     'ldr r0, [r4], #4', 'ldr r0, [r4, #4]!', 'ldr r0, [r4, #-4]!', 'ldrb r0, [r4], #1', 'ldrh r0, [r4, #2]!', 'ldrsb r0, [r4], #1', 'ldrsh r0, [r4, #2]!',
     'str r0, [r4], #4', 'str r0, [r4, #4]!', 'str r0, [r4], #-4', 'strb r0, [r4], #1', 'strb r0, [r4, #1]!', 'strh r0, [r4], #2', 'strh r0, [r4, #-2]!',
     'ldrd r0, r1, [r4], #8', 'ldrd r0, r1, [r4, #8]!', 'strd r0, r1, [r4], #8', 'strd r0, r1, [r4, #-8]!',
     'ldmia.n r4!, {r0, r1}', 'ldmia.w r4!, {r0, r1, r8}', 'ldmdb r4!, {r0, r1}', 'stmia.n r4!, {r0, r1}', 'stmia.w r4!, {r0, r1, r8}', 'stmdb r4!, {r0, r1}')]
 WRITE_BACK += [('ldmia r4!, {r0, r1, r2, r3}', RAM_END - 8), ('stmia r4!, {r0, r1, r2, r3}', RAM_END - 8)]     # the third word fails
+    # 세 번째 워드에서 실패한다.
 
 
 def code_of(cases):
@@ -95,6 +99,7 @@ def test_causes(group, out):
             in_handler = isinstance(svc, int)
             if in_handler and 'EXC_RETURN' in name:
                 continue                            # in a handler this is a return
+                                                    # 핸들러 안에서는 반환으로 처리된다.
 
             def case():
                 rig.reset()
@@ -283,6 +288,7 @@ def test_two_addresses(group, out):
     replaces the first one, and its VALID bit the other one (TRM, notes on MMFAR and BFAR)."""
     rig = Rig(out, 'two_addresses', SPECIAL, mpu=True)
     memory, bus = (AREA, 0x82, 1), (BAD, 0x8200, 2)                     # address, CFSR, index of its register in the marks
+        # 주소, CFSR, 표시 목록에서 해당 레지스터의 인덱스
     for first, second in (memory, bus), (bus, memory), (memory, memory), (bus, bus):
         def case():
             rig.reset()
@@ -364,6 +370,7 @@ def test_special(group, out):
 
     def stacking():
         # The BusFault comes first only if it is more urgent; else it waits until the handler of the interrupt is done.
+        # BusFault의 우선순위가 더 높을 때만 먼저 처리한다. 그 외에는 인터럽트 핸들러가 끝날 때까지 기다린다.
         for bus, interrupt, first in (0x40, 0x80, 5), (0x80, 0x40, 16), (0x40, 0x40, 16):
             fresh()
             rig.poke(ISER, 1)
@@ -388,6 +395,7 @@ def test_special(group, out):
 
     def vector():
         fresh()                                     # a table whose entry for interrupt 16 is behind the end of its memory
+                                                    # 인터럽트 16의 항목이 메모리 끝을 벗어나는 테이블
         table = 0x20040000
         rig.m.map_ram(table, 0x80)
         rig.m.write_bytes(table, rig.m.read_bytes(0, 0x80))
@@ -399,6 +407,7 @@ def test_special(group, out):
 
     def last_halfword():
         fresh()                                     # a 32-bit instruction of which only the first half exists
+                                                    # 앞 절반만 존재하는 32비트 명령
         rig.m.write_bytes(RAM_END - 2, b'\x40\xf2')
         record = rig.go('jump', {4: RAM_END - 1})
         group.equal((record.ipsr, record.cfsr, rig.frame(record)[6]), (5, IBUSERR, RAM_END - 2), "half an instruction at the end of memory")
@@ -435,6 +444,7 @@ def test_special(group, out):
         record = rig.go('in_it')
         frame = rig.frame(record)
         # ITETT EQ is 0000 1001 with the first two instructions done: 0000 0100 in bits 26:25 (low) and 15:10 (high)
+        # ITETT EQ의 0000 1001은 처음 두 명령 실행 후 0000 0100이 된다. 비트 26:25에 하위 부분, 15:10에 상위 부분을 둔다.
         group.equal((record.ipsr, frame[0], frame[7] & 0x0600FC00), (6, 1, 0x01 << 10), "UDF in an IT block: exception, r0, IT bits")
         fresh()
         rig.hook(6, 'skip_udf')

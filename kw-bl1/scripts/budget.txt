@@ -1,6 +1,9 @@
 # Bytes each part of BL1 may take in the image, checked against the linker map by scripts/check_size.py.
 # part, budget, then the sources of the part (shell patterns on the path inside the project). Every object of the
 # image belongs to exactly one part: a new source file needs a line here. The gate for the sum is KW_SIZE_BUDGET.
+# BL1 이미지에서 각 부분에 허용되는 바이트 수다. scripts/check_size.py가 링커 맵과 대조한다. 부분 이름, 할당량, 해당 부분의
+# 소스(프로젝트 내 경로에 적용할 셸 패턴) 순이다. 이미지의 모든 객체는 정확히 한 부분에 속하므로 새 소스 파일을 추가하면 여기에 한
+# 줄이 필요하다. 합계의 한도는 KW_SIZE_BUDGET이다.
 entry        192  arch/arm/kw_arm_start.S arch/riscv/kw_rv_start.S
 main         448  subsys/boot/bl1_main.c
 image       1152  subsys/boot/bl1_image.c

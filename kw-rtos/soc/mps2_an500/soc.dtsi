@@ -1,7 +1,9 @@
-/* The Cortex-M7 on the V2M-MPS2: Arm application note AN500. Only what differs from <mps2/soc.dtsi>. */
+/* The Cortex-M7 on the V2M-MPS2: Arm application note AN500. Only what differs from <mps2/soc.dtsi>.
+ * V2M-MPS2의 Cortex-M7이다(Arm 애플리케이션 노트 AN500). <mps2/soc.dtsi>와 다른 점만 적었다. */
 #include <mps2/soc.dtsi>
 
 &cpu0 { compatible = "arm,cortex-m7"; };
 
-/* Table 3-3: 0x40005000 is not used. (QEMU has a UART there on this machine, too.) */
+/* Table 3-3: 0x40005000 is not used. (QEMU has a UART there on this machine, too.)
+ * 표 3-3에 따르면 0x40005000은 쓰지 않는다. QEMU에는 이 머신도 해당 주소에 UART가 있다. */
 /delete-node/ &uart1;

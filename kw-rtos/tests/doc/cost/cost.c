@@ -1,6 +1,9 @@
 /* Cycles of the call paths of the kernel, measured on scripts/kwemu by cost.py. The program marks the begin and the end of a
  * path with a store to an address where the runner listens; the runner takes the time and subtracts that of the marks. No
- * tick runs. Every path is called some times, and the runner takes the shortest. */
+ * tick runs. Every path is called some times, and the runner takes the shortest.
+ * cost.py가 scripts/kwemu에서 커널 호출 경로의 사이클 수를 잰다. 프로그램이 실행기가 감시하는 주소에 값을 써 경로의 시작과
+ * 끝을 표시한다. 실행기는 측정 시간에서 표시 동작에 걸린 시간을 뺀다. 틱은 꺼 둔다. 경로마다 몇 번씩 호출해 가장 짧은 시간을
+ * 택한다. */
 #include <kw/kw.h>
 #include <kw/kw_arch.h>
 #include <kw/kw_atomic.h>
@@ -40,7 +43,8 @@ static kw_thread_t main_thread, waiter;
 static uint32_t main_stack[256] __attribute__((aligned(8))), waiter_stack[128] __attribute__((aligned(8)));
 KW_USED volatile uint32_t sink;
 
-static void waiter_main(void *arg)              /* more urgent than main: runs as soon as it is woken */
+static void waiter_main(void *arg)              /* more urgent than main: runs as soon as it is woken
+                                                 * main보다 우선순위가 높아 깨우자마자 실행한다. */
 {
     uint32_t id = (uint32_t)(uintptr_t)arg;
 
@@ -65,7 +69,8 @@ static void wake_up(uint32_t id, uint32_t core)
     (void)kw_thread_join(&waiter, KW_FOREVER);
 }
 
-/* Two callers that differ in nothing but the way to the driver. */
+/* Two callers that differ in nothing but the way to the driver.
+ * 드라이버에 접근하는 방식만 다른 두 호출자다. */
 __attribute__((noipa)) static int call_direct(const struct kw_device *dev, uint32_t v) { return cost_drv_go(dev, v) + 1; }
 __attribute__((noipa)) static int call_class(const struct kw_device *dev, uint32_t v) { return cost_go(dev, v) + 1; }
 

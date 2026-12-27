@@ -16,6 +16,7 @@ CONSTANTS = ("0", "1", "2", "3", "7", "-1", "-2", "0x7f", "0x80", "0xff", "0x100
              "0x10000", "0x7fffffff", "0x80000000u", "0xffffffffu", "0x100000000ll", "0x7fffffffffffffffll",
              "0x8000000000000000ull", "0xffffffffffffffffull", "(-128)", "(-32768)", "(-0x7fffffff - 1)")
 VECTORS = 12                                      # calls of each function
+                                                  # 함수별 호출 횟수
 MASK = (1 << 64) - 1
 
 
@@ -49,13 +50,17 @@ class Function:
         self.result = rng.pick(TYPES)
         self.noinline = rng.chance(50)
         self.scalars = [name for name, _ in self.params]      # readable in expressions
+                                                              # 식에서 읽을 수 있다.
         self.targets = list(self.params)                      # assignable (name, type)
+                                                              # 대입 가능한 (이름, 타입)
         self.arrays = []                                      # (name, type, size)
+                                                              # (이름, 타입, 크기)
         self.loops = self.calls = 0
         self.lines = []
         self.body()
 
     # ---- expressions ----------------------------------------------------------------------------------
+    # ---- 식
 
     def leaf(self):
         rng = self.rng
@@ -81,12 +86,14 @@ class Function:
         if kind < 46:
             return f"({a} {rng.pick(('&&', '||'))} {self.expr(depth - 1)})"
         if kind < 54:                                         # left shifts are done unsigned
+                                                              # 왼쪽 시프트는 부호 없는 값으로 한다.
             bits = rng.pick((32, 64))
             return f"((uint{bits}_t)({a}) << (({self.expr(depth - 1)}) & {bits - 1}))"
         if kind < 62:
             name, bits, _ = rng.pick(WIDE)
             return f"(({name})({a}) >> (({self.expr(depth - 1)}) & {bits - 1}))"
         if kind < 69:                                         # divisor: 1..64, or odd and of any size
+                                                              # 제수는 1~64 또는 크기에 제한이 없는 홀수다.
             name, bits, signed = rng.pick(WIDE)
             b = self.expr(depth - 1)
             b = f"(({b}) & 63) + 1" if rng.chance(40) else f"((uint{bits}_t)({b}) >> {signed}) | 1"
@@ -102,6 +109,7 @@ class Function:
         return f"{callee.name}({', '.join(f'({t[0]})({self.expr(depth - 2)})' for _, t in callee.params)})"
 
     # ---- statements -----------------------------------------------------------------------------------
+    # ---- 문장
 
     def emit(self, indent, text):
         self.lines.append("    " * indent + text)
@@ -120,6 +128,7 @@ class Function:
             self.emit(indent, f"{name} {rng.pick(('+=', '-=', '*=', '&=', '|=', '^='))} ({type_name})({self.expr(2)});")
         elif kind < 9 and not signed:
             self.emit(indent, f"{name} <<= (({self.expr(1)}) & {bits - 1});")       # unsigned: no overflow
+                # 부호가 없어 오버플로가 없다.
         else:
             self.emit(indent, f"{name} >>= (({self.expr(1)}) & {bits - 1});")
 
@@ -137,6 +146,7 @@ class Function:
                     self.block(indent + 1, 1 + rng.below(2), depth + 1)
                 self.emit(indent, "}")
             elif kind < 85:                                   # a loop with a small constant bound
+                                                              # 작은 상수로 반복 횟수를 제한한 루프
                 name = f"i{self.loops}"
                 self.loops += 1
                 self.emit(indent, f"for (int32_t {name} = 0; {name} < {1 + rng.below(6)}; {name}++) {{")
@@ -145,6 +155,7 @@ class Function:
                 self.scalars.remove(name)
                 self.emit(indent, "}")
             elif kind < 92:                                   # a loop that runs 0..7 times, depending on data
+                                                              # 데이터에 따라 0~7번 실행되는 루프
                 name = f"n{self.loops}"
                 self.loops += 1
                 self.emit(indent, f"for (int32_t {name} = (int32_t)(({self.expr(1)}) & 7); {name} > 0; {name}--) {{")
@@ -166,11 +177,13 @@ class Function:
     def body(self):
         rng = self.rng
         for i in range(2 + rng.below(4)):                     # locals, initialised from what exists so far
+                                                              # 지금까지 있는 값으로 초기화하는 지역 변수
             var_type = rng.pick(TYPES)
             self.emit(1, f"{var_type[0]} v{i} = ({var_type[0]})({self.expr(2)});")
             self.scalars.append(f"v{i}")
             self.targets.append((f"v{i}", var_type))
         for i in range(rng.below(3)):                         # arrays, filled by a loop
+                                                              # 루프로 채우는 배열
             elem, size = rng.pick(TYPES), rng.pick((4, 8, 16))
             self.emit(1, f"{elem[0]} t{i}[{size}];")
             self.emit(1, f"for (int32_t i = 0; i < {size}; i++)")

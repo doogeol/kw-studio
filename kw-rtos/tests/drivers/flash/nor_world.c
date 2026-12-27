@@ -1,4 +1,5 @@
-/* Chip models behind the controllers of the SPI test world (nor_world.h). */
+/* Chip models behind the controllers of the SPI test world (nor_world.h).
+ * SPI 테스트 환경의 컨트롤러에 연결된 칩 모델이다(nor_world.h). */
 #include <string.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
@@ -23,7 +24,7 @@ static void world(const struct kw_device *bus, uint32_t part, uint32_t keep)
     spi_world_map(&kw_sim_host_env);
     nor_chip_init(&nor_hw, &kw_sim_host_env, &cfg);
 #if KW_DT_CLASS_DMA > 0
-    kw_dev_dma0.state->state = KW_DEV_STARTING;             /* what the driver core does */
+    kw_dev_dma0.state->state = KW_DEV_STARTING;             /* what the driver core does / 드라이버 코어가 하는 일 */
     if (kw_dev_dma0.drv->probe(&kw_dev_dma0) != KW_OK)
         kw_sim_violation("nor_world: the DMA controller does not start", 0, 0);
     kw_dev_dma0.state->state = KW_DEV_READY;

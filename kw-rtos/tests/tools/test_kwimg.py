@@ -17,6 +17,7 @@ import kwimg
 SPIN = 'FE E7 FE E7 FE E7 FE E7'
 PAYLOAD = bytes.fromhex('00 00 01 20 09 00 00 10' + SPIN)
 ROOM = 454656                               # payload + signature block of a firmware slot
+                                            # 펌웨어 slot의 페이로드와 서명 블록
 CONFIRM, TRIAL, TRIED = 0x4B4F4B4F, 0x4C495254, 0x44495254
 
 
@@ -43,6 +44,7 @@ E8 = vector('4B 49 4D 47 01 02 01 02 00 00 00 00 10 00 00 00  00 00 00 10 00 00 
 E9 = E1[:0x200] + bytes.fromhex('FF' * 16 + '76 8E 31 F2' + 'FF' * 12 + '76 8E 31 FA' + 'FF' * 12) + E1[0x230:]
 
 CHIP = {'chip': 0x4B01, 'accept': {1}, 'code_ram': (0x10000000, 0x20000), 'loader_size': 0x4000}      # contract 9.3
+    # 규약 9.3절
 MAP = ('--code-ram', '0x10000000:0x20000', '--loader-size', '0x4000', '--data-ram', '0x20000000:0x10000')
 
 
@@ -65,6 +67,7 @@ def stamp_for(image, wanted):
     crc = lambda stamp: zlib.crc32(image[:40] + struct.pack('<I', stamp) + image[44:124])
     zero, rows = crc(0), []
     for bit in range(32):                               # rows: (effect on the CRC, bits of the stamp), one per leading bit
+                                                        # 각 행은 (CRC에 미치는 영향, 스탬프의 비트)로 선두 비트마다 하나씩 둔다.
         effect, stamp = crc(1 << bit) ^ zero, 1 << bit
         for e, s in rows:
             if effect ^ e < effect:
@@ -85,6 +88,7 @@ def attributes(arch):
 
 
 CODE = struct.pack('<II', 0x20010000, 0x10000041) + bytes(range(56)) + b'\xfe\xe7' * 4        # 72 bytes
+    # 72바이트
 DATA = b'initial values!!'
 
 
@@ -98,9 +102,12 @@ def firmware(code=CODE, arch=12, gap=0, symbols=(('kw_vectors', 0x10000000),), m
                           [(name, value, 0, 0x11, '.text') for name, value in symbols], **kw))
     data = 52 + 32
     struct.pack_into('<I', elf, data + 20, len(DATA) + 64)          # p_memsz of the second segment: .bss belongs to it
+        # 두 번째 세그먼트의 p_memsz다. .bss도 여기에 속한다.
     empty = struct.pack('<8I', 1, 0, 0x20000040, 0x20000040, 0, 1024, 6, 8)         # a segment without contents
+        # 내용이 없는 세그먼트
     table = bytes(elf[52:52 + 32 * struct.unpack_from('<H', elf, 44)[0]]) + empty
     struct.pack_into('<I', elf, 28, len(elf))                       # the table moves to the end of the file
+        # 테이블이 파일 끝으로 이동한다.
     struct.pack_into('<H', elf, 44, len(table) // 32)
     return bytes(elf) + table
 
@@ -157,9 +164,11 @@ class Vectors(ToolTest):
                 self.assertEqual(kwimg.verify(changed(E1, **with_all['fields']), **all_facts).code, code)
         self.assertEqual(kwimg.verify(b'X' + E3[1:], **CHIP).code, 0x11)
         self.assertEqual(kwimg.verify(changed(E1, flags_opt=0xFFFF, at=(80, b'\xa5' * 44)), **CHIP).code, 0)      # ignored fields
+            # 무시하는 필드
         self.assertEqual(kwimg.verify(changed(E1, n_ids=9), **CHIP).code, 0)
         self.assertEqual(kwimg.verify(changed(E1, n_ids=9, at=(48, bytes(4))), **CHIP).code, 0x17)
         self.assertEqual(kwimg.verify(changed(E1, at=(48, b'\1\x4b\1\0\1\x4b\2\0')), board=2, **CHIP).code, 0x17)     # behind n_ids
+            # n_ids 뒤쪽
 
     def test_range(self):
         """Check 0x18: sizes before sums, whole blocks, the window of a BL1 and that of the ROM."""
@@ -177,6 +186,7 @@ class Vectors(ToolTest):
                 self.assertEqual(kwimg.verify(changed(E1, **fields), **{**CHIP, **facts}).code, code)
         big = {'code_ram': (0x10000000, 0x100000), 'loader_size': 0}
         self.assertEqual(kwimg.verify(changed(E1, payload_size=ROOM), **{**CHIP, **big}).code, 0x20)      # fits; the file is short
+            # 크기는 맞지만 파일이 짧다.
         self.assertEqual(kwimg.verify(changed(E1, payload_size=ROOM, sig_size=4), **{**CHIP, **big}).code, 0x18)
 
     def test_length_of_the_file(self):
@@ -301,7 +311,9 @@ class Pack(ToolTest):
             self.assertEqual(kwimg.verify(image, **CHIP).code, 0)
         self.assertEqual(self.pack(firmware(gap=gap)).stdout, '')
         self.assertEqual(self.image(), image)                       # the same bytes again
+            # 같은 바이트를 한 번 더 쓴다.
         code = bytes(64) + CODE.replace(b'\x41\0\0\x10', b'\x49\0\0\x10')           # the table need not be the first thing
+            # 테이블이 맨 앞에 있을 필요는 없다.
         self.expect(self.pack(firmware(code, symbols=[('kw_vectors', 0x10000040)])), 0)
         self.assertEqual(kwimg.Header(self.image()).entry, 0x10000040)
 
@@ -311,6 +323,7 @@ class Pack(ToolTest):
             self.expect(self.pack(firmware(arch=arch), '--cpu', kind), 0)
             self.assertEqual(kwimg.Header(self.image()).cpu, number)
         riscv = firmware(b'\x13\0\0\0' * 4, machine=243, symbols=[('kw_reset', 0x10000004)])         # the entry is an instruction
+            # 진입점이 명령이다.
         self.expect(self.pack(riscv, '--cpu', 'rv32imc'), 0)
         h = kwimg.Header(self.image())
         self.assertEqual((h.cpu, h.entry), (0x10, 0x10000004))
@@ -356,6 +369,7 @@ class Pack(ToolTest):
         self.expect(self.pack_raw(blob(room - 512), *ram, '--sig-size', 512), 0)
         self.refused(self.pack_raw(blob(room - 512), *ram, '--sig-size', 513), 'signature included')
         self.refused(self.pack_raw(blob(room - 511), *ram, '--sig-size', 64), 'signature included')    # the sum of the bytes would fit
+            # 바이트 수를 합하면 들어간다.
         self.expect(self.pack_raw(blob(0x20000), *ram, '--direct'), 0)
         self.refused(self.pack_raw(blob(0x20001), *ram, '--direct'), 'is not inside the code RAM')
         self.refused(self.pack_raw(blob(64), *ram, '--direct', '--min-bl1', 1), '--direct with --min-bl1 1')
@@ -434,6 +448,7 @@ class Pack(ToolTest):
             d[at] ^= 1 << rng.randrange(8)
             self.assertIn(kwimg.verify(bytes(d), **CHIP).code, (0x11, 0x12, 0x13, 0x21))
         for _ in range(3000):                                   # any header with a CRC that fits
+                                                                # CRC가 맞는 임의의 헤더
             head = bytes(rng.choice((0, 1, 2, 0xFF, rng.randrange(256))) for _ in range(120))
             d = changed(E9, at=(4 + rng.randrange(60), head[:rng.randrange(60)]))
             kwimg.verify(d, **CHIP, rom=1)
@@ -476,6 +491,7 @@ class Board(threading.Thread):
             elif c == b'\r':
                 self.commands.append(line.decode())
                 self.say(f'{line.decode()}\n[   1.000] log > ok\n')          # another thread prints, too
+                    # 다른 스레드도 출력한다.
                 self.say((self.put(int(line.split()[3])) if self.fault != 'no shell' else 'update: command not found') + '\nkw> ')
                 line = b''
             else:
@@ -489,6 +505,7 @@ class Board(threading.Thread):
         if self.fault == 'identity':
             return 'refused: identity (0x17)\nerror: not a valid module (-9)'
         self.early = self.take(1, .2)                           # the flash is being erased
+                                                                # 플래시를 지우는 중이다.
         if self.fault == 'silent':
             self.end.wait(5)
         self.say(f'>{size - 512}\n')

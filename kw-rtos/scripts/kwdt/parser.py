@@ -8,6 +8,7 @@ from .tree import Node, Prop, Ref
 
 MASK64 = (1 << 64) - 1
 MAX_DEPTH = 48          # of nodes and parentheses: the parser calls itself for each, and Python has a limit
+                        # 노드와 괄호마다 파서가 재귀 호출되며 Python에는 한도가 있다.
 _NAME_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789,._+*#?@-')
 _LABEL_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 _NODE_NAME_RE = re.compile(r'[A-Za-z][A-Za-z0-9,._+-]{0,30}\Z')
@@ -32,11 +33,14 @@ class Parser:
         self.src, self.s, self.p = src, src.text, 0
         self.root = Node('/', None, src.loc(0))
         self.depth = 0                  # of nodes, and of operands inside an expression
+                                        # 노드와 식 안 피연산자의 깊이
         self.root.created = []          # every node ever written, in the order of the text, deleted ones too
+                                        # 삭제한 노드를 포함해 작성된 모든 노드를 텍스트 순서대로 둔다.
         self.labels = {}
         self.refs = []
 
     # -- low level ---------------------------------------------------------
+    # 저수준 처리
     def loc(self, p=None):
         return self.src.loc(self.p if p is None else p)
 
@@ -101,6 +105,7 @@ class Parser:
                      "first (cc -E -x assembler-with-cpp -nostdinc -undef), or use /include/" % tok, start)
 
     # -- labels and references --------------------------------------------
+    # 레이블과 참조
     def add_label(self, label, node, start):
         if len(label) > 31:
             self.err("label '%s' is longer than 31 characters" % label, start)
@@ -115,6 +120,7 @@ class Parser:
     def ref(self):
         start = self.p
         self.p += 1                                   # the '&'
+                                                      # '&' 문자
         if self.s.startswith('{', self.p):
             j = self.s.find('}', self.p)
             if j < 0 or '\n' in self.s[self.p:j]:
@@ -159,6 +165,7 @@ class Parser:
                 self.labels.pop(lab, None)
 
     # -- file level --------------------------------------------------------
+    # -- 파일 수준 --------------------------------------------------------
     def parse(self):
         self.ws()
         if not self.at('/dts-v1/'):
@@ -217,6 +224,7 @@ class Parser:
         if not seen_root and not self.root.children and not self.root.props:
             raise DtError("the file defines no root node '/ { ... };'", self.loc(0))
         for n in self.root.walk():              # only what is still in the tree: deleted and overridden text is gone
+                                                # 트리에 남은 내용만 본다. 삭제하거나 덮어쓴 내용은 이미 빠졌다.
             for p in n.props.values():
                 p.node = n
                 for c in p.comps:
@@ -226,6 +234,7 @@ class Parser:
         return self.root
 
     # -- node body ---------------------------------------------------------
+    # -- 노드 본문 --------------------------------------------------------
     def body(self, node):
         self.deeper(node.loc)
         self.node_body(node)
@@ -322,6 +331,7 @@ class Parser:
                 self.err("expected '{', '=' or ';' after '%s', found %s" % (tok, self.found()), tok_start)
 
     # -- property values ---------------------------------------------------
+    # -- 속성값 -----------------------------------------------------------
     def value(self):
         comps = []
         while True:
@@ -400,6 +410,7 @@ class Parser:
         if bits == 64 or v < lim:
             return v
         if v >= (1 << 64) - (lim >> 1):            # a small negative number
+                                                   # 절댓값이 작은 음수
             return v & (lim - 1)
         self.err('value 0x%x does not fit in %d bits' % (v, bits), start)
 
@@ -454,6 +465,7 @@ class Parser:
             self.p = m.end()
 
     # -- integer expressions (same operators and precedence as dtc) --------
+    # -- 정수식 (연산자와 우선순위는 dtc와 같다) --------
     def expr(self):
         self.deeper()
         value = self.binary(0)

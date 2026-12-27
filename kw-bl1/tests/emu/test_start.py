@@ -35,9 +35,13 @@ GOLDEN_HEAD = '''# The bus accesses of BL1 in every start of test_start.py: boar
 # alter it, record the board again:  python3 test_start.py BUILD_DIR CONFIG BOARD --record
 '''
 STACK_LIMIT = 600                       # bytes; the loader data area has 4096, less the variables
+                                        # 바이트 단위다. 로더 데이터 영역 4096바이트에서 변수 크기를 뺀다.
 depth = {}                              # scenario -> bytes of stack
+                                        # 시나리오별 스택 바이트 수
 buses = {}                              # scenario -> the hash of the bus accesses of each start
+                                        # 시나리오별로 각 시작 시 버스 접근의 해시
 facts = {}                              # S1.. -> the line printed at the end
+                                        # S1 등 각 시나리오가 끝날 때 출력하는 줄
 
 
 def read_golden():
@@ -96,14 +100,17 @@ class Machinecode(unittest.TestCase):
         for name in ('reject3', 'reject4'):
             if name != 'reject%d' % slot:
                 want[name] = got[name]                  # depends on the scenario
+                                                        # 시나리오에 따라 달라진다.
         self.assertEqual(got, want)
         # RAM: the image is there, nothing else changed outside BL1's own areas.
+        # RAM에 이미지가 있고 BL1 자체 영역 밖에서는 그 외에 바뀐 것이 없다.
         size = rnd(int.from_bytes(image[12:16], 'little'))
         data, code = m.peek(d, b.data_size), m.peek(low, b.code_size)
         self.assertEqual(code[:size], image[0x1000:0x1000 + size])
         self.assertEqual(set(code[size:b.bl1_base - low]), {FILL}, 'code RAM behind the image')
         self.assertEqual(data[48:-4096], s.before[0][48:-4096], 'gates and the rest of data RAM')
         # The firmware really runs: its first two instructions.
+        # 펌웨어의 첫 두 명령어로 실제 실행을 확인한다.
         m.run(4)
         self.assertEqual(m.regs[2], 0x5A)
         if s.storage.medium != NOR:
@@ -118,6 +125,7 @@ class Machinecode(unittest.TestCase):
                 for where, image in images.items():
                     storage.put(where, image)
                 cmd = 0xABCD0A00                        # 10 seconds for a trial; the upper half is the firmware's
+                                                        # 시험 시간은 10초이며 상위 절반은 펌웨어용이다.
                 s = go('S1', storage, request=(REQ_MAGIC, cmd, ~cmd & 0xFFFFFFFF))
                 self.check_jump(s, images[slot], slot, 1)
                 self.assertEqual(s.after()['reject%d' % (7 - slot)], 2, 'usable, not loaded')
@@ -162,6 +170,8 @@ class Machinecode(unittest.TestCase):
             self.assertEqual(total.run(), 'until')
             # The first read, one in the middle, the last one before the jump.  The middle is counted without the polls, so
             # that a faster or slower BL1 is stopped at the same place.
+            # 첫 번째 읽기, 중간의 한 번, 점프 전 마지막 읽기다. 중간 위치를 셀 때는 폴링을 제외해 BL1 속도가 달라도 같은 곳에서
+            # 멈추게 한다.
             for at in (1, total.data_reads[len(total.data_reads) // 2], total.reads):
                 s = go('S3', storage, fault_at=at)
                 self.assertEqual(s.result, 'reset')
@@ -170,6 +180,7 @@ class Machinecode(unittest.TestCase):
                 self.assertEqual(table, BUILD.bl1_base, 'the exception did not come through the table of BL1')
                 self.assertEqual(s.request(), (0, 0, 0))
                 self.assertEqual(s.m.run(1000), 'max_cycles')   # stays in bl1_fault() until the reset comes
+                                                                # 리셋이 올 때까지 bl1_fault()에 머문다.
                 points.append(at)
         facts['S3'] = 'a bus error at device read %s ended in a reset request' % ', '.join(map(str, points))
 
@@ -216,6 +227,7 @@ class Machinecode(unittest.TestCase):
         asked = b'?' * (len(good) // 512)
         for files, sent in (([good], asked + b'K'), ([wrong, good], b'?E\x17' + asked + b'K')):
             s = go('S8', storage, how=4, slot=0, medium=4, files=files)     # BL1 itself came by the stream of the ROM
+                # BL1 자체는 ROM의 스트림으로 왔다.
             self.check_jump(s, good, 0, 4)
             self.assertEqual(bytes(s.uart.sent), sent)
             self.assertNotIn('write', [h[0] for h in storage.history()])
@@ -237,6 +249,7 @@ class Machinecode(unittest.TestCase):
                 ways += 1
             self.assertEqual([s.m.peek(BUILD.data_base + 22, 1)[0], s.m.peek(BUILD.data_base + 23, 1)[0]], [0x17, 0x1A])
             if BUILD.stream:                                    # two rounds without a sender, and it goes on
+                                                                # 송신자 없이 두 번 돈 뒤에도 계속 진행한다.
                 s = go('S7', wrong, how=1)
                 self.assertEqual((s.result, s.request()), ('max_cycles', (0, 0, 0)))
                 self.assertEqual(bytes(s.uart.sent[:6]), b'?E\x10?E\x10')
@@ -247,6 +260,7 @@ class Machinecode(unittest.TestCase):
                 wrong.history()
                 self.assertEqual(self.rounds(wrong), BUILD.rounds)
                 s = go('S7', wrong, how=1, request=keep)        # the bits of the firmware stay (contract 5.3)
+                                                                # 펌웨어 비트는 유지한다(규약 5.3).
                 self.assertEqual((s.result, s.request()), ('reset', (REQ_MAGIC, 0x00050010, 0xFFFAFFEF)))
         facts['S7'] = 'on trial: reset request after one round in %d cases; confirmed: %s' % (
             ways, 'offers its stream again and again' if BUILD.stream else 'recovery asked for after %d rounds' % BUILD.rounds)
@@ -266,12 +280,14 @@ class Machinecode(unittest.TestCase):
             storage.history()
             commands = storage.commands
             for n in range(storage.card.count):         # one command without answer, at every position of a trial start
+                                                        # 시험 시작 과정의 각 위치에서 명령 하나에 응답이 없다.
                 storage.put(4, firmware(BUILD, 6, 'trial'))
                 storage.card.count, storage.card.silent = 0, {n}
                 s = go('S4', storage)
                 self.assertEqual(s.result, 'until', 'command %d without answer' % n)
                 events = storage.history()
                 if commands[n][0] == 23:              # no proof the device rejected reliable writes
+                                                      # 장치가 신뢰성 쓰기를 거부했다는 증거가 없다.
                     self.assertFalse(any(event[0] == 'write' for event in events))
                     self.assertEqual((s.after()['fw_slot'], s.after()['fw_how']), (3, 1))
         self.assertLessEqual(max(depth.values()), STACK_LIMIT)

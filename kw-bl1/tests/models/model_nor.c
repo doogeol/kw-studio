@@ -3,28 +3,39 @@
  * A program clears bits only, needs a write enable before it and wraps inside its 256-byte page. The flash is one with
  * built-in ECC: a 16-byte unit takes one program between two erases (contract 2.5); a second one fails the test, unless
  * a power cut had torn the first: then it works, or, with the knob one_program, is ignored. After 0xAB the flash hears
- * nothing for a millisecond (contract 3.2). An erase opcode, or any opcode BL1 does not need, fails the test. */
+ * nothing for a millisecond (contract 3.2). An erase opcode, or any opcode BL1 does not need, fails the test.
+ * kw-bl1 호스트 테스트에서 drivers/spi/xspi.c의 가상 SPI 컨트롤러에 연결된 SPI NOR 플래시를 모델링한다. 프로그램은 비트를
+ * 지우기만 하며 먼저 쓰기를 허용해야 한다. 주소는 256바이트 페이지 안에서 처음으로 돌아간다. ECC 내장 플래시이므로 16바이트
+ * 단위마다 두 지우기 사이에 프로그램 한 번만 허용한다(규약 2.5). 두 번째 프로그램은 테스트 실패다. 첫 프로그램이 전원 차단으로
+ * 끊긴 경우에는 두 번째가 동작하거나 one_program 설정에 따라 무시된다. 0xAB 뒤 1밀리초 동안 플래시는 아무것도 받지 않는다(규약
+ * 3.2). 지우기 opcode나 BL1에 불필요한 opcode는 테스트 실패다. */
 #include "host.h"
 
 #define PAGE 256u
-#define EN       1u                                     /* control of the controller: on, chip select active */
+#define EN       1u                                     /* control of the controller: on, chip select active
+                                                         * 컨트롤러 제어값은 켜짐과 칩 선택 활성 상태다. */
 #define SELECTED 0x10000u
-#define BUSY     1u                                     /* its status */
+#define BUSY     1u                                     /* its status / 컨트롤러의 상태 */
 #define RXVALID  2u
 #define TXNF     4u
 
 struct nor_knobs nor_k;
 uint32_t nor_programs, spi_bytes, spi_programs_at;
 static struct {
-    uint32_t ctrl, clkdiv, rx, came, done_in;           /* the controller; came: a byte that BL1 has not taken */
-    int stalled;                                        /* it hangs in a byte, which the flash did not get */
-    uint32_t n, op, addr;                               /* bytes since chip select, opcode, address */
+    uint32_t ctrl, clkdiv, rx, came, done_in;           /* the controller; came: a byte that BL1 has not taken
+                                                         * 컨트롤러 상태. came은 BL1이 아직 가져가지 않은 한 바이트다. */
+    int stalled;                                        /* it hangs in a byte, which the flash did not get
+                                                         * 바이트 도중 멈춰 플래시가 그 바이트를 받지 못했다. */
+    uint32_t n, op, addr;                               /* bytes since chip select, opcode, address
+                                                         * 칩 선택 이후 바이트 수, opcode, 주소 */
     int wel, deep, reset_armed, ignored;
-    double busy_until, awake_at;                        /* milliseconds of this start */
-    uint8_t page[PAGE];                                 /* bytes of a program, by their place in the page */
+    double busy_until, awake_at;                        /* milliseconds of this start / 이번 시작의 경과 시간(밀리초) */
+    uint8_t page[PAGE];                                 /* bytes of a program, by their place in the page
+                                                         * 페이지 내 위치별 프로그램 바이트 */
     uint32_t bytes;
 } s;
-static uint8_t used[0x100000 / 16];                     /* per unit: 1 programmed, 2 torn by a power cut */
+static uint8_t used[0x100000 / 16];                     /* per unit: 1 programmed, 2 torn by a power cut
+                                                         * 단위별로 1이면 프로그램 완료, 2이면 전원 차단으로 일부만 기록되었다. */
 
 void nor_tool_wrote(uint32_t off, uint32_t len)
 {
@@ -41,7 +52,8 @@ void nor_tool_wrote(uint32_t off, uint32_t len)
 void nor_start(void)
 {
     memset(&s, 0, sizeof(s));
-    s.clkdiv = 0xFFFF;                                  /* what the ROM has left there: BL1 has to set it */
+    s.clkdiv = 0xFFFF;                                  /* what the ROM has left there: BL1 has to set it
+                                                         * ROM이 남긴 값이다. BL1이 설정해야 한다. */
     s.deep = nor_k.deep;
     s.busy_until = nor_k.busy_ms == FOR_EVER ? 1e12 : nor_k.busy_ms;
     nor_programs = spi_bytes = spi_programs_at = 0;
@@ -55,7 +67,8 @@ static void program(void)
     nor_programs++;
     CHECK(s.wel, "NOR: program without write enable");
     CHECK((s.bytes == 4 && s.addr % 4 == 0) || s.stalled, "NOR: a program of %u bytes, end %06X", s.bytes, s.addr);
-    s.addr = (s.addr & ~(PAGE - 1)) | ((s.addr - s.bytes) & (PAGE - 1));        /* back to the first byte */
+    s.addr = (s.addr & ~(PAGE - 1)) | ((s.addr - s.bytes) & (PAGE - 1));        /* back to the first byte
+         * 첫 바이트로 돌아간다. */
     if (!s.wel || s.bytes > PAGE)
         return;
     s.wel = 0;
@@ -128,13 +141,15 @@ static uint32_t exchange(uint32_t tx)
     return 0xFF;
 }
 
-static void deselect(void)                              /* commands act when chip select goes up */
+static void deselect(void)                              /* commands act when chip select goes up
+                                                         * 칩 선택 신호가 올라갈 때 명령이 실행된다. */
 {
     if (nor_k.absent || s.ignored)
         return;
     if (s.op == 0xAB) {
         s.deep = 0;
-        s.awake_at = now_ms() + 0.999;                  /* a double: not the last digit of the millisecond */
+        s.awake_at = now_ms() + 0.999;                  /* a double: not the last digit of the millisecond
+                                                         * double 값이므로 밀리초의 마지막 자릿수는 무시한다. */
     }
     if (s.op == 0x06 && s.n == 1)
         s.wel = 1;
@@ -142,7 +157,8 @@ static void deselect(void)                              /* commands act when chi
         program();
 }
 
-/* Registers: control 0, clock divider 4, data 8, status 12. */
+/* Registers: control 0, clock divider 4, data 8, status 12.
+ * 레지스터 오프셋은 제어 0, 클록 분주기 4, 데이터 8, 상태 12다. */
 uint32_t spi_model_rd(uint32_t off)
 {
     if (nor_k.spi_dead)

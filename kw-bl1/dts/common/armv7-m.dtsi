@@ -1,5 +1,7 @@
 /* Cortex-M3, M4 and M7: the CPU has a vector base register, so BL1 needs no relay word. A chip derived from one without the
- * register deletes kw,vector-relay of its base. */
+ * register deletes kw,vector-relay of its base.
+ * Cortex-M3, M4, M7의 CPU에는 벡터 기준 주소 레지스터가 있어 BL1에 중계 워드가 필요 없다. 레지스터가 없는 칩에서 파생된 칩은
+ * 기반 칩의 kw,vector-relay를 지운다. */
 / {
     cpus: cpus { };
 };

@@ -79,6 +79,7 @@ class Size(unittest.TestCase):
 
     def test_unclaimed(self):
         budget = self.budget.replace('subsys/boot/rom_image.c', 'subsys/boot/other.c')     # a file that every ROM contains
+            # 모든 ROM에 들어 있는 파일
         self.assertIn('belong to no part', self.errors(budget))
 
     def test_incomplete_map(self):
@@ -124,9 +125,11 @@ class Code(unittest.TestCase):
         """What the emulator cannot show, because it has neither a write buffer nor a prefetch unit."""
         fault = [i.split()[0].split('.')[0] for i in self.function('rom_fault')]
         self.assertIn('dsb', fault)                 # the failure signal reaches its device before the reset request ends all
+                                                    # 리셋 요청으로 모든 동작이 끝나기 전에 실패 신호가 해당 장치에 도달한다
         self.assertLess(fault.index('dsb'), len(fault) - 1 - fault[::-1].index('str'))
         park = self.function('rom_park')
         if park is not None:                        # ARMv7-M A3.7.3: code written by another core needs both before it runs
+                                                    # ARMv7-M A3.7.3에 따르면 다른 코어가 쓴 코드를 실행하기 전에 둘 다 필요하다
             self.assertRegex(' ; '.join(park), r'bne\S* [^;]*; dsb[^;]*; isb[^;]*; ldr r2, \[r1, #8\] ; bx r2')
 
     def test_allowed(self):
@@ -140,6 +143,7 @@ class Code(unittest.TestCase):
 
     def test_not_on_v6m(self):
         self.assertEqual(len(self.code('msr basepri, r0')), 1)      # the assembler takes this for a Cortex-M0
+            # 어셈블러는 Cortex-M0용으로 이 코드를 허용한다
         for insn in ('movw r0, #1234', 'udiv r0, r0, r1', 'cbz r0, f1\nnop\nf1:', 'it eq\nmoveq r0, r1',
                      'mrs r0, faultmask', 'ldr.w r0, [r1]'):
             with self.subTest(insn=insn):
@@ -337,6 +341,7 @@ class Names(Tree):
                 self.change(path, old, new)
                 self.assertRegex(self.names(), r'%s:\d+: \w+_api has no \.%s: ' % (path, name))
         path = os.path.join(self.root, 'drivers', 'spi', 'wdt.c')       # the class that no shipped driver has
+            # 배포하는 드라이버 중 어디에도 없는 클래스
         for table, text in (('const struct kw_wdt_ops x_api = { .feed = x_feed };', 'x_api has no .arm'),
                             ('const struct kw_wdt_ops x_api = { x_feed, x_arm };', 'x_api has no .feed'),
                             ('const struct kw_other_ops x_api = { .a = x_a };', 'has the members of struct kw_other_ops')):

@@ -1,7 +1,8 @@
 /*
  * A chip derived from the one of pl080.overlay.dts: its controller is a PL081, with two channels and one bus master. Copies go to
  * the channel with the lower priority.
- */
+ * pl080.overlay.dts의 칩에서 파생됐다. 컨트롤러는 채널 두 개와 버스 마스터 하나인 PL081이다. 복사는 우선순위가 낮은 채널을
+ * 사용한다. */
 &dma0 {
 	compatible = "arm,pl081", "arm,primecell";
 };

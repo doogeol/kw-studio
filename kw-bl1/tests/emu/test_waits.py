@@ -23,6 +23,7 @@ from stub import FILL, Build, DwMshc, EmmcCard, Machine, Sdhci, skip_turns
 BUILD, BOARD = Build(*sys.argv[1:3]), sys.argv[3]
 E, S, U, C = BUILD.emmc_base, BUILD.spi_base, BUILD.uart_base, BUILD.clk_base
 # the device objects, first argument of every function of a driver; 0 where the board has no such device
+# 모든 드라이버 함수의 첫 번째 인수인 장치 객체다. 보드에 해당 장치가 없으면 0이다.
 EMMC0, SPI0, NOR0, UART0, CLKC = (BUILD.symbols.get('kw_dev_' + label, 0) for label in ('emmc0', 'spi0', 'nor0', 'uart0', 'clkc'))
 CMD17_SDHCI = (17 << 8 | 0x3A) << 16 | 0x10
 CMD6_SDHCI = (6 << 8 | 0x1B) << 16
@@ -36,6 +37,8 @@ def watchdog_base():
 
 
 WATCHDOG, SERVICE_MS = watchdog_base(), 3               # one service per millisecond, and the delay may take twice its time
+                                                        # 밀리초마다 한 번씩 서비스하며 지연은 지정한 시간의 두 배까지 걸릴 수
+                                                        # 있다.
 
 
 class SilentCard(EmmcCard):
@@ -46,6 +49,7 @@ class SilentCard(EmmcCard):
 
 
 # what is waited for, function, arguments, milliseconds, registers that do not read as 0 (address -> value)
+# 대기 대상, 함수, 인수, 밀리초, 0으로 읽히지 않는 레지스터(주소별 값)
 COMMON = [('delay', 'kw_delay_ms', (10,), 10, {})]
 SPI = [('SPI byte', 'xspi_xfer', (SPI0, 0), 10, {}),
        ('NOR reset', 'spi_nor_init', (NOR0,), 500, {S + 12: 2, S + 8: 1}),
@@ -81,6 +85,7 @@ def machine(read):
     m.map_ram(BUILD.data_base, BUILD.data_size)
     m.symbols = BUILD.symbols
     m.served, m.longest = 0, 0                          # cycles at the last service, longest time between two
+                                                        # 마지막 서비스 시점의 사이클 수와 두 서비스 사이의 최대 시간
 
     def serve(*_):
         m.longest, m.served = max(m.longest, m.cycles - m.served), m.cycles
@@ -88,6 +93,7 @@ def machine(read):
         m.map_mmio(WATCHDOG, 0x1000, lambda a, s: 0, serve)
     if read:
         for base in sorted({E, S, U, C} - {0}):             # 0: the chip has no such device
+                                                            # 0이면 칩에 해당 장치가 없다.
             m.map_mmio(base, 0x1000, read, lambda a, s, v: None)
     m.poke(BUILD.bl1_base, BUILD.bin)
     return m
@@ -97,6 +103,7 @@ class Waits(unittest.TestCase):
     def measure(self, m, function, args, skip=True):
         """Milliseconds from the call of a function to its return.  skip only with registers that never change."""
         back = BUILD.code_base                          # nothing is there: only the return gets to this address
+                                                        # 이곳에는 아무것도 없다. 반환해야만 이 주소에 도달한다.
         m.start(BUILD.stack_top, BUILD.symbols[function] | 1)
         m.regs[:len(args)] = args
         m.regs[14] = back | 1
@@ -105,6 +112,7 @@ class Waits(unittest.TestCase):
             before = m.served
             skip_turns(m, BUILD)
             if m.served != before:                      # the turns that were added up served it too
+                                                        # 합산한 루프 반복 중에도 서비스했다.
                 m.served = m.cycles
             if m.regs[15] == back:
                 break
@@ -134,6 +142,7 @@ class Waits(unittest.TestCase):
                     self.assertLessEqual(took, 2 * ms)
                 ratios[name] = took / ms
         if BUILD.emmc:                              # CMD1 for about a second, on the model of the host
+                                                    # 호스트 모델에서 약 1초 동안 CMD1을 보낸다.
             m = machine(None)
             if BUILD.host == 'dw':
                 DwMshc(m, E, SilentCard(), BUILD.clock_hz, BUILD.emmc_fifo)

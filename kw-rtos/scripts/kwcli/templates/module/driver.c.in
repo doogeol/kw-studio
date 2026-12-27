@@ -4,14 +4,16 @@
 
 static kw_tick_t loaded_at;
 
-/* KW_OK, or a negative code: the module is not loaded then. Thread. */
+/* KW_OK, or a negative code: the module is not loaded then. Thread.
+ * KW_OK 또는 음수 코드를 반환하며 음수면 모듈을 로드하지 않는다. 스레드에서 쓴다. */
 static int @NAME@_init(void)
 {
     loaded_at = kw_tick_get();
     return KW_OK;
 }
 
-/* Takes back everything that init() has registered. Thread. */
+/* Takes back everything that init() has registered. Thread.
+ * init()이 등록한 것을 모두 해제한다. 스레드에서 쓴다. */
 static void @NAME@_exit(void)
 {
     loaded_at = 0;

@@ -14,6 +14,7 @@ def main(stub, firmware, module, want):
     with open(module, 'rb') as f:
         data = f.read()
     if m.run(100_000, until=m.fw.symbol('main')) != 'until':                    # .bss is clear from here on
+        # 여기부터 .bss가 0으로 초기화돼 있다.
         print('main() was not reached')
         return 1
     at = (m.fw.symbol('__kw_data_free_start') + 7) & ~7

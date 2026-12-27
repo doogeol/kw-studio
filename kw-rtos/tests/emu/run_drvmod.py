@@ -22,9 +22,13 @@ from kwrun import Board, EmuError, Image, verdict                               
 from kwsim import KwSim                                                         # noqa: E402
 
 FILES = ('drvmod_xspmi', 'drvmod_pair', 'plain')                                # the order of enum { DRIVER, PAIR, PLAIN }
+    # enum { DRIVER, PAIR, PLAIN } 순서
 FILE_RAM, FILE_ROOM = 0x60000000, 0x8000                                        # memory that the image does not know
+    # 이미지가 모르는 메모리
 CLOCKS = 0x40010000                                                             # drvmod.overlay.dts
+    # drvmod.overlay.dts 참조
 MAX_STEPS = 40_000_000                                                          # a run needs about 3,000,000
+    # 한 번 실행에 약 3,000,000이 필요하다.
 
 
 def models(out):
@@ -63,7 +67,9 @@ def run(stub, image, library, folder, schedule):
     sim.attach('xspmi', facts['REG_BASE'], facts['REG_SIZE'], irqs=[facts['IRQ']], link=[bus])
     sim.lib.spmi_bus_model_add.restype = ctypes.c_void_p
     sim.lib.spmi_bus_model_add(bus, 2, 0, 0)                                    # SLAVE of main.c and pair.c
+        # main.c와 pair.c의 SLAVE
     while m.var('ready') != 1:                                                  # the start code clears .bss
+        # 시작 코드가 .bss를 지운다.
         if sim.run(20_000) != 'max_steps' or m.steps > MAX_STEPS:
             raise EmuError(f'the firmware does not start: exit code {m.exit_code}')
     for i, name in enumerate(FILES):

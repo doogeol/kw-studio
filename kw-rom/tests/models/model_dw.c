@@ -7,7 +7,13 @@
  *   - a command with the bit "wait for previous data" is not taken while DAT0 is low; until a command is taken (start
  *     bit) the registers are locked, a write to them is a failure of the test;
  *   - the FIFO fills word by word at the speed of the card clock and stops that clock when it is full; reading it while
- *     it is empty is a failure of the test. */
+ *     it is empty is a failure of the test.
+ * 호스트 테스트에서 drivers/mmc/dw_mshc.c가 쓰는 Synopsys DW MSHC와 드라이버가 놓치기 쉬운 동작을 모델링한다. 컨트롤러 리셋
+ * 비트는 잠시 뒤 자동으로 지워진다. 리셋하면 모든 동작을 취소하고 카드 클럭을 멈춘다. CLKENA와 CLKDIV는 "update clock" 명령이
+ * 적용한 뒤에만 유효하다. 카드 클럭이 동작할 때 분주기를 바꾸면 클럭에 글리치가 생길 수 있어 테스트가 실패한다. 앞 단계에서
+ * 다른 값이 남았을 수 있으므로 드라이버가 의존하는 레지스터는 SoC 리셋 뒤에 한 번 이상 써야 한다. DAT0이 낮을 때는 "wait for
+ * previous data" 비트가 있는 명령을 받지 않는다. 명령을 받아들일 때까지(시작 비트) 레지스터가 잠기며 거기에 쓰면 테스트가
+ * 실패한다. FIFO는 카드 클럭 속도로 한 워드씩 채워지고 가득 차면 카드 클럭을 멈춘다. 비어 있을 때 읽으면 테스트가 실패한다. */
 #include "harness.h"
 
 enum { CTRL = 0x00, PWREN = 0x04, CLKDIV = 0x08, CLKSRC = 0x0C, CLKENA = 0x10, TMOUT = 0x14, CTYPE = 0x18, BLKSIZ = 0x1C, BYTCNT = 0x20,
@@ -24,7 +30,7 @@ enum { I_RE = 1 << 1, I_CD = 1 << 2, I_DTO = 1 << 3, I_RXDR = 1 << 5, I_RCRC = 1
        I_HLE = 1 << 12 };
 #define NEEDED     (1u << CLKDIV / 4 | 1u << CLKSRC / 4 | 1u << CLKENA / 4 | 1u << TMOUT / 4 | 1u << CTYPE / 4 | \
                     1u << BLKSIZ / 4 | 1u << BYTCNT / 4 | 1u << INTMASK / 4)
-#define TAKE_TIME  20u                  /* cycles until a command is taken */
+#define TAKE_TIME  20u                  /* cycles until a command is taken / 명령을 받을 때까지의 사이클 수 */
 #define RESET_TIME US(20)
 
 struct host host;
@@ -41,17 +47,19 @@ void emmc_model_reset(void)
     works = !host.reset_twice;
 }
 
-static uint64_t bits(uint32_t n)                /* time of n card clocks */
+static uint64_t bits(uint32_t n)                /* time of n card clocks / 카드 클럭 n번의 시간 */
 {
     return (uint64_t)n * KW_DT_RESET_HZ / clk;
 }
 
-static void take(void)                          /* the start bit goes, the command is on its way */
+static void take(void)                          /* the start bit goes, the command is on its way
+                                                 * 시작 비트가 지워지고 명령이 전송 중이다 */
 {
     uint32_t c = reg[CMD / 4], resp = 0, idx = c & 63u;
     int a;
 
-    if (!works)                                 /* erratum: the controller is dead until it was reset twice */
+    if (!works)                                 /* erratum: the controller is dead until it was reset twice
+                                                 * 정오표에 따라 리셋을 두 번 해야 컨트롤러가 동작한다 */
         return;
     reg[CMD / 4] &= ~START;
     if (c & UPD_CLK) {
@@ -97,7 +105,8 @@ static void receive(void)
     uint32_t end = bad == BAD_SILENT ? 0 : bad == BAD_SHORT ? 64 : 128;
 
     while (receiving && now >= word_at && sent < end) {
-        if (fifo_n >= host.fifo_depth) {        /* full: the controller holds the card clock */
+        if (fifo_n >= host.fifo_depth) {        /* full: the controller holds the card clock
+                                                 * 가득 차서 컨트롤러가 카드 클럭을 멈춘다 */
             word_at = now + bits(32);
             return;
         }

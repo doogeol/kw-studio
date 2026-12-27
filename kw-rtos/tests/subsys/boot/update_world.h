@@ -1,5 +1,7 @@
 /* The world of the update tests: a medium with four slots, image files, and the stages before the firmware as the boot contract
- * describes them (4.1), read by this test from the bytes of the medium. No loader, and nothing of one. */
+ * describes them (4.1), read by this test from the bytes of the medium. No loader, and nothing of one.
+ * 업데이트 테스트 환경은 slot 4개가 있는 매체, 이미지 파일, 부트 규약(4.1)대로 동작하는 펌웨어 이전 단계로 구성된다. 테스트가
+ * 매체의 바이트를 직접 읽는다. 로더나 그 일부도 사용하지 않는다. */
 #ifndef UPDATE_WORLD_H
 #define UPDATE_WORLD_H
 
@@ -23,7 +25,8 @@ static int checks, failures;
             printf("  FAIL %s:%d: %s   [%s]\n", __FILE__, __LINE__, #cond, kw_sim_last_violation()); \
     } while (0)
 
-/* ---- medium ---- */
+/* ---- medium ----
+ * 매체 */
 #if KW_DT_CLASS_FLASH > 0
 #include <kw/drivers/flash.h>
 #include "nor_chip_model.h"
@@ -51,9 +54,12 @@ static int readable(uint32_t slot, uint32_t off, uint32_t len) { (void)slot; (vo
 #define MEDIUM KW_BOOT_MEDIUM_EMMC_USER
 #endif
 static uint8_t area_bytes[3][0x200000];
-static uint8_t unreadable[3][0x200000 / 512];       /* 1: the device answers a read of the block with an error, until it is written */
+static uint8_t unreadable[3][0x200000 / 512];       /* 1: the device answers a read of the block with an error, until it is written
+                                                     * 1이면 해당 블록을 쓸 때까지 장치가 그 블록의 읽기 요청에 오류를 반환한다 */
 /* The write cache of the device, for a test that cuts the power: the blocks that were written since the last kw_emmc_sync(), and
- * what they held then. In front of a medium that is not cut the cache cannot be seen. */
+ * what they held then. In front of a medium that is not cut the cache cannot be seen.
+ * 전원 차단 테스트용 장치 쓰기 캐시다. 마지막 kw_emmc_sync() 이후 쓴 블록과 동기화 당시의 내용을 보관한다. 전원을 끊지 않으면
+ * 캐시의 영향이 보이지 않는다. */
 #define CACHE_BLOCKS 64u
 static struct { uint8_t *at; uint8_t old[512]; } cache[CACHE_BLOCKS];
 static uint32_t ncache;
@@ -100,7 +106,7 @@ int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, co
 
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
-    if (kw_guard_write(dev, area, block, count) != KW_OK)       /* as the eMMC subsystem asks */
+    if (kw_guard_write(dev, area, block, count) != KW_OK)       /* as the eMMC subsystem asks / eMMC 서브시스템의 요청대로 */
         return KW_EPERM;
     for (n = 0; power != NULL && n < count; n++)
         cache_note(area_bytes[area] + (block + n) * 512u);
@@ -122,21 +128,30 @@ static uint32_t room(uint32_t slot) { return slot <= 2u ? 0x10000u : 0x70000u; }
 
 /* A test that cuts the power puts its function here. It sees every write (what) and every erase (what is NULL) of a slot before
  * the medium does, in bytes, those of a BL1 included. If the power fails in this one it changes the medium itself and does not
- * return. */
+ * return.
+ * 전원 차단 테스트가 여기에 함수를 등록한다. 매체에 반영되기 전에 BL1을 포함한 slot의 모든 쓰기(what)와 지우기(what이 NULL)를
+ * 바이트 단위로 확인한다. 해당 작업에서 전원이 끊기면 매체를 직접 변경하고 복귀하지 않는다. */
 static void (*power)(uint32_t slot, uint32_t off, const uint8_t *what, uint32_t len);
 
-/* The calls that the updater makes, in their order; faults come in here. */
+/* The calls that the updater makes, in their order; faults come in here.
+ * 업데이터가 호출한 순서대로 기록한다. 여기서 오류를 주입한다. */
 struct call { char op; uint8_t slot; uint32_t off, len; };
 static struct call calls[2048];
 static uint32_t ncalls;
-static uint32_t bad_slot, bad_off;      /* reads of this block of the slot give bad_result */
+static uint32_t bad_slot, bad_off;      /* reads of this block of the slot give bad_result
+                                         * slot의 이 블록을 읽으면 bad_result를 반환한다 */
 static int bad_result;
-static uint32_t bad_times;              /* so many of them; 0: all */
-static uint32_t lose;                   /* the n-th write from now changes nothing and says KW_OK, 0: none */
-static uint32_t deny;                   /* the n-th write from now changes nothing and says KW_EPERM, 0: none */
+static uint32_t bad_times;              /* so many of them; 0: all / 해당 횟수만큼 적용하며 0이면 모두 적용한다 */
+static uint32_t lose;                   /* the n-th write from now changes nothing and says KW_OK, 0: none
+                                         * 지금부터 n번째 쓰기는 아무것도 바꾸지 않고 KW_OK를 반환한다. 0이면 적용하지 않는다 */
+static uint32_t deny;                   /* the n-th write from now changes nothing and says KW_EPERM, 0: none
+                                         * 지금부터 n번째 쓰기는 아무것도 바꾸지 않고 KW_EPERM을 반환한다. 0이면 적용하지
+                                         * 않는다 */
 
-static uint32_t astray;                 /* 1: the test has made the updater name a slot that is not the one under work */
-/* The slots that are open for writing, slot n as bit n (kw/guard.h). */
+static uint32_t astray;                 /* 1: the test has made the updater name a slot that is not the one under work
+                                         * 1이면 테스트가 업데이터에서 작업 중인 slot과 다른 slot을 지정하게 했다 */
+/* The slots that are open for writing, slot n as bit n (kw/guard.h).
+ * 쓰기가 허용된 slot을 나타낸다. 비트 n은 slot n이다(kw/guard.h). */
 extern uint32_t kw_guard_open_bits;
 static uint32_t open_slots(void)
 {
@@ -148,7 +163,8 @@ static uint32_t open_slots(void)
 }
 static uint32_t note(char op, const struct kw_partition *p, uint32_t unit, uint32_t count)
 {
-    /* While a slot is written it is the only one that is open. */
+    /* While a slot is written it is the only one that is open.
+     * slot에 쓰는 동안에는 그 slot만 열린다. */
     CHECK(op == 's' || astray != 0u || open_slots() == ((p->flags & KW_PART_RO) ? 0u : 1u << p->index));
     if (ncalls < 2048u)
         calls[ncalls] = (struct call){ op, p->index, unit * KW_DT_SLOT_UNIT, count * KW_DT_SLOT_UNIT };
@@ -188,7 +204,8 @@ static int t_sync(const struct kw_partition *p)
     note('s', p, 0, 0);
     return kw_part_sync(p);
 }
-/* Writes and erases of a slot since the calls were counted anew; slot 0: of all. */
+/* Writes and erases of a slot since the calls were counted anew; slot 0: of all.
+ * 호출 횟수를 다시 세기 시작한 뒤 해당 slot에 쓰고 지운 횟수다. slot 0이면 전체를 센다. */
 static uint32_t changes(uint32_t slot)
 {
     uint32_t i, n = 0;
@@ -198,7 +215,8 @@ static uint32_t changes(uint32_t slot)
     return n;
 }
 
-/* ---- image files ---- */
+/* ---- image files ----
+ * 이미지 파일 */
 #define FILE_MAX 0x71000u
 static uint8_t file[FILE_MAX];
 static uint32_t file_len;
@@ -211,7 +229,8 @@ static void seal_file(void) { put32(file + 124, kw_crc32(0, file, 124)); }
 
 enum { AT_TYPE = 5, AT_CPU = 6, AT_NIDS = 7, AT_FLAGS_OPT = 8, AT_FLAGS_REQ = 10, AT_SIZE = 12, AT_LOAD = 16, AT_ENTRY = 20, AT_VERSION = 24,
        AT_ROLLBACK = 28, AT_MIN_BL1 = 32, AT_MIN_ROM = 36, AT_SIG = 38, AT_PCRC = 44, AT_IDS = 48 };
-/* A good image: type 1 at the loader area, type 2 at the start of code RAM, for chip 4B01 and every board. */
+/* A good image: type 1 at the loader area, type 2 at the start of code RAM, for chip 4B01 and every board.
+ * 정상 이미지다. 종류 1은 로더 영역에, 종류 2는 코드 RAM 시작점에 놓으며 칩 4B01과 모든 보드에 맞는다. */
 static void image(uint32_t type, uint32_t version, uint32_t size)
 {
     uint32_t i, load = type == 1u ? 0x1001C000u : 0x10000000u;
@@ -237,8 +256,9 @@ static void image(uint32_t type, uint32_t version, uint32_t size)
     seal_file();
 }
 
-/* ---- slots ---- */
-enum { CONFIRM = 1, TRIAL = 2, TRIED = 4 };         /* TRIED << n: word n */
+/* ---- slots ----
+ * 부팅 slot */
+enum { CONFIRM = 1, TRIAL = 2, TRIED = 4 };         /* TRIED << n: word n / TRIED << n은 워드 n이다 */
 static uint32_t word_of(uint32_t n) { return n == 0u ? 0x4B4F4B4Fu : n == 1u ? 0x4C495254u : 0x44495254u; }
 static void set_words(uint32_t slot, uint32_t words)
 {
@@ -256,7 +276,8 @@ static uint32_t get_words(uint32_t slot)
         words |= (uint32_t)(get32(raw(slot) + 512u + 16u * n) == (get32(raw(slot) + 124) ^ word_of(n))) << n;
     return words;
 }
-/* The file lies in the slot, with these state words. */
+/* The file lies in the slot, with these state words.
+ * 파일이 이 상태 워드들과 함께 slot에 있다. */
 static void put(uint32_t slot, uint32_t words)
 {
     memset(raw(slot), 0xFF, room(slot));
@@ -276,10 +297,12 @@ static void blank(void)
         memset(raw(slot), NOR ? 0xFF : 0, room(slot));
 }
 
-/* ---- the stages before the firmware ---- */
-static struct kw_boot_info handed;      /* what they hand over */
+/* ---- the stages before the firmware ----
+ * 펌웨어 이전 단계 */
+static struct kw_boot_info handed;      /* what they hand over / 이 단계에서 넘기는 정보 */
 
-/* What a loader takes from the state block: one that cannot be read has no word set (contract 2.3). */
+/* What a loader takes from the state block: one that cannot be read has no word set (contract 2.3).
+ * 로더는 상태 블록을 읽을 수 없으면 설정된 워드가 없는 것으로 본다(규약 2.3). */
 static uint32_t words_read(uint32_t slot) { return readable(slot, 512, 512) ? get_words(slot) : 0; }
 static int usable(uint32_t slot, uint32_t by_bl1, uint32_t bl1_version)
 {
@@ -297,7 +320,8 @@ static int loads(uint32_t slot)
 
     return readable(slot, 4096, get32(h + AT_SIZE)) && kw_crc32(0, h + 4096, get32(h + AT_SIZE)) == get32(h + AT_PCRC);
 }
-/* A BL1 sets the first tried word and reads it back. */
+/* A BL1 sets the first tried word and reads it back.
+ * BL1이 첫 번째 시험 완료 워드를 설정하고 다시 읽는다. */
 static int mark(uint32_t slot)
 {
     uint32_t word = get32(raw(slot) + 124) ^ word_of(2);
@@ -322,7 +346,9 @@ static int mark(uint32_t slot)
     return get32(raw(slot) + 544) == word;
 }
 /* The best slot of a pair among the classes down to `least` (3 trial, 2 confirmed, 1 the rest), or 0. asked: the slot that the
- * request names. by_bl1: a BL1 looks, which goes by the trial word and records the start. *how as in the information block. */
+ * request names. by_bl1: a BL1 looks, which goes by the trial word and records the start. *how as in the information block.
+ * 한 쌍에서 `least` 이상 등급(3 시험, 2 확정, 1 나머지) 중 가장 좋은 slot 또는 0이다. asked는 요청에 지정된 slot이다.
+ * by_bl1이면 BL1이 시험 워드에 따라 선택하고 시동을 기록한다. *how는 정보 블록과 같다. */
 static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t by_bl1, uint32_t bl1_version, uint8_t *how_)
 {
     uint32_t cls, slot, words, c, best, unmarked = 0;
@@ -345,7 +371,8 @@ static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t
             if (best == 0u)
                 break;
             left &= ~(1u << (best - a));
-            if (by_bl1 && cls == 3u && !mark(best)) {   /* no start without the mark: one of the rest */
+            if (by_bl1 && cls == 3u && !mark(best)) {   /* no start without the mark: one of the rest
+                                                         * 표시 없이는 시동할 수 없으므로 나머지 중 하나를 고른다 */
                 unmarked |= 1u << best;
                 continue;
             }
@@ -357,7 +384,8 @@ static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t
     }
     return 0;
 }
-/* A reset, up to the first instruction of the firmware. Returns the firmware slot that was started, 0: none. */
+/* A reset, up to the first instruction of the firmware. Returns the firmware slot that was started, 0: none.
+ * 리셋 후 펌웨어의 첫 명령 직전까지 진행한다. 시동한 펌웨어 slot을 반환하고 없으면 0을 반환한다. */
 static uint32_t loaders(uint32_t reason)
 {
     const struct kw_boot_req *rq = &KW_BOOT_SHARE->req;
@@ -386,4 +414,4 @@ static uint32_t loaders(uint32_t reason)
     boot_stub_reset(&handed);
     return fw;
 }
-#endif /* UPDATE_WORLD_H */
+#endif /* UPDATE_WORLD_H / UPDATE_WORLD_H 끝 */

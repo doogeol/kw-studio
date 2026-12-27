@@ -1,4 +1,5 @@
-/* 16 KiB of ROM and 128 KiB of RAM: the memory map of the example in the README. */
+/* 16 KiB of ROM and 128 KiB of RAM: the memory map of the example in the README.
+ * README 예제의 메모리 맵은 ROM 16 KiB와 RAM 128 KiB다. */
 MEMORY
 {
     ROM (rx)  : ORIGIN = 0x00000000, LENGTH = 0x4000

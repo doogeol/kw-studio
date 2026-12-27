@@ -1,5 +1,6 @@
 /* kw-rtos, Cortex-M: fault cause and dump as text. Also compiled into the host simulation, whose
- * tests check the ARMv7-M decoder. */
+ * tests check the ARMv7-M decoder.
+ * kw-rtos Cortex-M의 폴트 원인과 덤프를 텍스트로 표시한다. 호스트 시뮬레이션에도 포함해 ARMv7-M 디코더를 테스트한다. */
 #include <kw/kw_arch.h>
 #include <kw/kw_fault.h>
 
@@ -17,7 +18,8 @@ int kw_arch_fault_data_addr(const kw_fault_info_t *f, uint32_t *addr)
     return 1;
 }
 
-/* ARMv7-M Configurable Fault Status Register bits. */
+/* ARMv7-M Configurable Fault Status Register bits.
+ * ARMv7-M Configurable Fault Status Register의 비트다. */
 #define CFSR_IACCVIOL   (1u << 0)
 #define CFSR_DACCVIOL   (1u << 1)
 #define CFSR_MUNSTKERR  (1u << 3)
@@ -36,7 +38,7 @@ int kw_arch_fault_data_addr(const kw_fault_info_t *f, uint32_t *addr)
 
 const char *kw_fault_reason(const kw_fault_info_t *f)
 {
-#if defined(__ARM_ARCH_6M__)                    /* no status registers */
+#if defined(__ARM_ARCH_6M__)                    /* no status registers / 상태 레지스터가 없다. */
     return f->stack_overflow ? "stack overflow" : "hard fault";
 #else
     uint32_t c = f->cfsr;
@@ -59,7 +61,8 @@ const char *kw_fault_reason(const kw_fault_info_t *f)
 #endif
 }
 
-/* ---- printing ---------------------------------------------------------- */
+/* ---- printing ----------------------------------------------------------
+ * 출력 */
 struct out {
     void (*putc)(void *ctx, char c);
     void *ctx;

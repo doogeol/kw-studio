@@ -8,6 +8,8 @@ import ctypes
 
 # struct kw_sim_env, struct kw_sim_model_ops, struct kw_sim_model_cfg and struct kw_sim_model_desc of kw_sim_model.h:
 # a change there needs the same change here.
+# kw_sim_model.h의 struct kw_sim_env, struct kw_sim_model_ops, struct kw_sim_model_cfg, struct kw_sim_model_desc다. 그곳을 바꾸면
+# 여기도 똑같이 바꿔야 한다.
 NOW = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_void_p)
 IRQ = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int)
 MEMR = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32)
@@ -18,6 +20,7 @@ MASTW = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.
 REQS = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int)
 REQG = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)
 KW_EINVAL = -3                                  # kw/kw_err.h
+                                                # kw/kw_err.h 참조
 
 
 class Env(ctypes.Structure):
@@ -59,7 +62,9 @@ class KwSim:
         self.levels, self.violations, self.models = {}, [], []
         self.dma_reads = self.dma_writes = 0
         self.reqs = {}                          # request line -> level
+                                                # 요청 라인별 신호 레벨
         self.ticking = self.mastering = None    # the model whose tick() runs; the model a master access has reached
+                                                # tick()이 실행 중인 모델과 마스터 접근이 도달한 모델
         self.env = Env(None, NOW(self._now), IRQ(self._irq), MEMR(self._mem_read), MEMW(self._mem_write),
                        VIOL(self._violation), MASTR(self._master_read), MASTW(self._master_write),
                        REQS(self._req_set), REQG(self._req_get))
@@ -127,6 +132,7 @@ class KwSim:
         try:
             ctypes.memmove(buf, bytes(self.machine.read_bytes(addr, length)), length)
         except Exception as e:          # the device reaches memory that does not exist
+                                        # 장치가 존재하지 않는 메모리에 접근한다.
             self.violations.append('device reads unmapped memory 0x%08x: %s' % (addr, e))
             return -1
         self.dma_reads += 1

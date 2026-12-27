@@ -1,5 +1,7 @@
 /* PLACEHOLDER derived board "ref_m0_rec": the recovery BL1 of ref_m0. It asks for a firmware on its own UART when storage
- * has none. Sent through the stream of the ROM, it brings in a firmware that the ROM itself refuses (min_bl1 of 1 or more). */
+ * has none. Sent through the stream of the ROM, it brings in a firmware that the ROM itself refuses (min_bl1 of 1 or more).
+ * 가상 파생 보드 "ref_m0_rec"은 ref_m0의 복구용 BL1이다. 저장장치에 펌웨어가 없으면 자체 UART로 요청한다. ROM의 스트림으로 이
+ * BL1을 보내면 ROM이 직접 받지 않는 펌웨어(min_bl1이 1 이상)도 가져올 수 있다. */
 #include <ref_m0/board.dts>
 
 / {

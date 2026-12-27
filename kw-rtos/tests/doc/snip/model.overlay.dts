@@ -1,8 +1,9 @@
-/* Devices of doc/snip/model.c, on the empty bus of board sim. */
+/* Devices of doc/snip/model.c, on the empty bus of board sim.
+ * sim 보드의 빈 버스에 놓은 doc/snip/model.c의 장치들이다. */
 /* doc:begin nodes */
 / {
 	aliases {
-		status-lamp = &lamp0;	/* the name for the application */
+		status-lamp = &lamp0;	/* the name for the application / 앱에서 쓸 이름 */
 		front-lamp = &lamp1;
 	};
 };
@@ -14,12 +15,14 @@
 	};
 
 	lamp1: lamp@2000 {
-		compatible = "doc,lamp-bright";	/* a variant: the driver gets another limit */
+		compatible = "doc,lamp-bright";	/* a variant: the driver gets another limit
+                                                 * 변형 모델이라 드라이버에 다른 한도를 전달한다. */
 		reg = <0x2000 0x8>;
 	};
 
 	lamp2: lamp@3000 {
-		compatible = "doc,lamp";	/* described, but nothing answers at this address */
+		compatible = "doc,lamp";	/* described, but nothing answers at this address
+                                                 * 기술은 돼 있지만 이 주소에서 응답하는 장치는 없다. */
 		reg = <0x3000 0x8>;
 	};
 };

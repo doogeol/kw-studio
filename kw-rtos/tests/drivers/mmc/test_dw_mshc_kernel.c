@@ -1,7 +1,10 @@
 /* The driver of the DW MSHC on the real kernel: threads of all cores use the device at the same time, the handler runs on the
  * interrupt core, and the system is suspended and resumed in the middle of it. Nothing here measures host time.
  *
- * A thread is the hardware: it lets the time of the bus go on in single microseconds, below the priority of the others. */
+ * A thread is the hardware: it lets the time of the bus go on in single microseconds, below the priority of the others.
+ * 실제 커널에서 DW MSHC 드라이버를 시험한다. 모든 코어의 스레드가 동시에 장치를 쓰고 인터럽트 코어에서 핸들러가 실행되며
+ * 도중에 시스템이 중단되고 재개된다. 호스트 시간은 재지 않는다. 하드웨어 역할을 하는 스레드가 다른 스레드보다 낮은 우선순위로
+ * 버스 시간을 1마이크로초씩 진행시킨다. */
 #include <sched.h>
 #include <time.h>
 #include "devicetree_generated.h"
@@ -16,11 +19,12 @@
 #define DEV    (&kw_dev_emmc)
 #define USERS  4u
 #define ROUNDS 60u
-#define MOST   6u                   /* blocks per call */
+#define MOST   6u                   /* blocks per call / 호출당 블록 수 */
 #define NAPS   12u
 
 const void *kw_mod_base(const void *addr);
-const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
+     * 모든 호출자가 펌웨어다. */
 
 static uint32_t value(const uint32_t *p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
 static void     add(uint32_t *p, uint32_t n) { (void)__atomic_add_fetch(p, n, __ATOMIC_SEQ_CST); }
@@ -39,7 +43,8 @@ static void hardware(void *arg)
     (void)arg;
     while (value(&hw_stop) == 0u) {
         kw_sim_time_advance(1u);
-        (void)sched_yield();            /* of the host: the other cores want the bus, too */
+        (void)sched_yield();            /* of the host: the other cores want the bus, too
+                                         * 호스트 쪽이다. 다른 코어도 버스를 쓰려 한다. */
         kw_thread_yield();
     }
     (void)kw_sem_give(&done);
@@ -51,7 +56,8 @@ static uint32_t next(uint32_t *seed)
     return *seed >> 16;
 }
 
-/* Waits while the system is suspended. */
+/* Waits while the system is suspended.
+ * 시스템이 중단된 동안 기다린다. */
 static int again(int (*call)(uint32_t block, uint8_t *buf, uint32_t n), uint32_t block, uint8_t *buf, uint32_t n, uint32_t *naps)
 {
     int r;
@@ -76,7 +82,8 @@ static void user(void *arg)
 
     for (round = 0; round < ROUNDS; round++) {
         n = 1u + next(&seed) % MOST;
-        off = next(&seed) % 4u;                         /* 0: the internal DMA, where it is on */
+        off = next(&seed) % 4u;                         /* 0: the internal DMA, where it is on
+                                                         * 0이면 내부 DMA가 켜진 곳에서 이를 쓴다. */
         block = 1000u * (me + 1u) + next(&seed) % 40u;
         for (i = 0; i < 512u * n; i++) {
             out[off + i] = (uint8_t)(next(&seed) >> 3);
@@ -100,7 +107,8 @@ static void sleeper(void *arg)
     (void)arg;
     while (suspends < NAPS && value(&users_left) != 0u) {
         (void)kw_thread_sleep(5);
-        wrong += kw_pm_suspend() != KW_OK;              /* waits for the transfer that runs */
+        wrong += kw_pm_suspend() != KW_OK;              /* waits for the transfer that runs
+                                                         * 진행 중인 전송이 끝나기를 기다린다. */
         wrong += mmcclk_on[0] != 0 || mmcclk_on[1] != 0 || dw_hw.data != 0u || dw_mshc_model_hz(&dw_hw) != 0u;
         wrong += kw_pm_resume() != KW_OK;
         suspends++;
@@ -137,11 +145,18 @@ static void test_threads(void)
  *   1. the wait of `late` is over and it looks at the hardware for the last time: nothing has happened. Only now the command
  *      ends, and the thread `gate`, more urgent and on the same core, keeps `late` from its next step;
  *   2. the handler takes the spinlock, reads the cause and the request, and stops at its next register access;
- *   3. `gate` lets `late` go on: to the spinlock, or, in a driver without it, to the registers. */
-#define HOLD_MS 100u                /* the handler waits so long for the wrong step: that is what a good driver costs */
+ *   3. `gate` lets `late` go on: to the spinlock, or, in a driver without it, to the registers.
+ * 다른 코어의 핸들러가 요청을 처리하는 도중 시간 한도가 끝난다. 요청이 스레드의 스택에 있으므로 핸들러가 끝나기 전에 스레드가
+ * 복귀하면 안 된다. 다음 순서로 강제 진행한다. 1. `late`의 대기가 끝나고 하드웨어를 마지막으로 볼 때까지 아무 일도 없었다.
+ * 그제야 명령이 끝나고 같은 코어의 우선순위가 더 높은 스레드 `gate`가 `late`의 다음 진행을 막는다. 2. 핸들러가 스핀락을 잡고
+ * 원인과 요청을 읽은 뒤 다음 레지스터 접근에서 멈춘다. 3. `gate`가 `late`를 진행시킨다. 스핀락까지 가거나 스핀락이 없는
+ * 드라이버에서는 레지스터까지 간다. */
+#define HOLD_MS 100u                /* the handler waits so long for the wrong step: that is what a good driver costs
+                                     * 핸들러는 잘못된 단계가 오기를 이만큼 기다린다. 정상 드라이버에서는 이 시간이 든다. */
 static kw_thread_t *late_thread;
 static kw_sem_t last_look;
-static uint32_t held, passed, through;          /* step 2 is reached; the wrong step was made; the handler goes on */
+static uint32_t held, passed, through;          /* step 2 is reached; the wrong step was made; the handler goes on
+                                                 * 2단계 도달, 잘못된 단계 실행, 핸들러 진행을 나타낸다. */
 static int late_result;
 
 static void steps(void *arg, uintptr_t addr, uint32_t width, uint32_t val, int is_write)
@@ -201,7 +216,7 @@ static void test_late_handler(void)
     uint32_t status = 0;
 
     kw_sem_init(&last_look, 0, 1);
-    dw_hw.cmd_us = 5000000u;                            /* the limit of a command is 10 ms */
+    dw_hw.cmd_us = 5000000u;                            /* the limit of a command is 10 ms / 명령의 시간 한도는 10 ms다. */
     spawn("gate", gate, NULL, 10, KW_CORE(1));
     spawn("late", late, NULL, 12, KW_CORE(1));
     wait_done(2);

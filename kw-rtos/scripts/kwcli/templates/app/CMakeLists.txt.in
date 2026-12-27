@@ -1,6 +1,8 @@
 # @NAME@, an application of kw-rtos outside its tree.
 #   kw --app . build BOARD          or: KW_ROOT=<kw-rtos> cmake -S . -B build/BOARD -DKW_BOARD=BOARD
 # A file budgets.conf beside this one sets size limits of its own; directories boards/, soc/, dts/bindings/ and drivers/ are used, too.
+# kw --app . build BOARD 또는 KW_ROOT=<kw-rtos> cmake -S . -B build/BOARD -DKW_BOARD=BOARD로 빌드한다. 이 파일 옆에 budgets.conf를
+# 두면 자체 크기 한도를 정한다. boards/, soc/, dts/bindings/, drivers/ 디렉터리도 쓴다.
 cmake_minimum_required(VERSION 3.21)
 find_package(KwRtos REQUIRED HINTS $ENV{KW_ROOT})
 project(@NAME@ LANGUAGES C ASM)

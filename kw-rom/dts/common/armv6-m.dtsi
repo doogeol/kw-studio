@@ -1,3 +1,5 @@
 /* CPU without a vector base register (Cortex-M0): the vector table at the start of the ROM serves every image, so the start
- * code hands each exception on to the table of the running image (contract 5.5). */
+ * code hands each exception on to the table of the running image (contract 5.5).
+ * 벡터 기준 주소 레지스터가 없는 CPU(Cortex-M0)에서는 ROM 시작의 벡터 테이블을 모든 이미지가 함께 쓴다. 따라서 시작 코드가 각
+ * 예외를 실행 중인 이미지의 테이블로 넘긴다(규약 5.5). */
 / { cpus { kw,vector-relay; }; };

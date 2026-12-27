@@ -23,7 +23,9 @@ EMMC = {'kw_emmc_read', 'kw_emmc_write', 'kw_emmc_sync', 'kw_emmc_get_info', 'kw
 TABLES = {'kw_partitions', 'kw_storage', 'kw_storage_class'}
 DEVICES = {'kw_devices', 'kw_dev_class'}
 GUARD = {'kw_guard_trip'}                           # the second check behind the window (kw/guard.h)
+                                                    # 허용 구간 뒤의 두 번째 검사다(kw/guard.h).
 ATOMIC = {'kw_atomic_rmw', 'kw_atomic_load'}        # what is known of a partition is a bit; on a CPU that has no such instruction
+                                                    # 파티션에 관해 아는 정보는 한 비트다. 해당 명령이 없는 CPU의 경우다.
 
 
 class Layer(Compile):
@@ -91,6 +93,7 @@ extern const uint8_t kw_storage_class[4];
 
 class Boards(unittest.TestCase):
     # Medium: (area, first byte, bytes) of the slots 1 to 4, from section 3 of the boot contract.
+    # 매체별로 부트 규약 3절에 나온 slot 1~4의 (영역, 첫 바이트, 바이트 수)를 둔다.
     BL1, FIRMWARE = 0x10000, 0x70000
     SLOTS = {'mmc': ((1, 0, BL1), (2, 0, BL1), (1, 0x10000, FIRMWARE), (2, 0x10000, FIRMWARE)),
              'flash': ((0, 0, BL1), (0, 0x10000, BL1), (0, 0x20000, FIRMWARE), (0, 0x90000, FIRMWARE))}

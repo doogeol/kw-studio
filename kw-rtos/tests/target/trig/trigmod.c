@@ -3,7 +3,11 @@
  * the modules are machine code in the block of the loader, reached through the export table.
  *
  * The runner tests/emu/run_trigmod.py writes the module files into file[] and starts the test with `go`. Exit code 0, or
- * 0x100 + the line of the check that failed. */
+ * 0x100 + the line of the check that failed.
+ * 펌웨어의 트리거를 쓰는 모듈 파일들이다. mod_scene.c는 exit()에서 모두 회수하고 mod_left.c는 하나도 회수하지 않는다. 언로드
+ * 조건은 tests/subsys/module/test_module_trig.c와 같다. 여기서는 모듈 함수가 로더 블록의 기계어이며 내보내기 표를 통해
+ * 호출한다. 실행기 tests/emu/run_trigmod.py가 모듈 파일을 file[]에 쓰고 `go`로 테스트를 시작한다. 종료 코드는 0 또는 0x100 +
+ * 실패한 검사의 줄 번호다. */
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 #include <kw/kw_export.h>
@@ -16,9 +20,10 @@
 FATAL_ENDS_THE_RUN
 
 #define MUST(c) do { if (!(c)) finish(0x100u + __LINE__); } while (0)
-#define WAIT 2000u                              /* ticks */
+#define WAIT 2000u                              /* ticks / tick 수 */
 
-/* ---- for the modules ---------------------------------------------------- */
+/* ---- for the modules ----------------------------------------------------
+ * 모듈용 */
 KW_EXPORT_HEADER(app, "trigmod.h");
 
 static kw_atomic_t notes[TRIGMOD_WHO], lates;
@@ -37,10 +42,12 @@ KW_EXPORT(app, trigmod_note);
 void trigmod_from(uint32_t frame) { first_frame = frame; }
 KW_EXPORT(app, trigmod_from);
 
-/* ---- the firmware ------------------------------------------------------- */
+/* ---- the firmware -------------------------------------------------------
+ * 펌웨어 */
 enum { SCENE, LEFT, FILES };
 KW_USED volatile struct { const void *data; uint32_t size; } file[FILES];
-KW_USED volatile uint32_t ready, go, scenes, lefts, refused, busy_rounds, frames;     /* the runner reads the last five */
+KW_USED volatile uint32_t ready, go, scenes, lefts, refused, busy_rounds, frames;     /* the runner reads the last five
+     * 실행기가 마지막 5개를 읽는다 */
 
 static kw_trig_t vsync;
 static kw_trig_job_t j_fw, j_own;
@@ -90,7 +97,8 @@ static int load(uint32_t which)
     return kw_mod_load(file[which].data, file[which].size, 0, NULL);
 }
 
-/* Frames go on, and only the firmware takes part. */
+/* Frames go on, and only the firmware takes part.
+ * 프레임이 계속되고 펌웨어만 참여한다. */
 static void only_firmware(uint32_t before)
 {
     uint32_t seen[TRIGMOD_WHO], i, n;
@@ -105,7 +113,8 @@ static void only_firmware(uint32_t before)
     MUST(vsync.n_jobs == 1u && vsync.set == NULL && vsync.has_next == 0u && kw_mod_free_bytes() == before);
 }
 
-/* The module posts for the next frame; it goes after 0 to 5 frames. */
+/* The module posts for the next frame; it goes after 0 to 5 frames.
+ * 모듈은 다음 프레임에 작업을 등록하고 0~5프레임 뒤에 제거된다. */
 static void scene(uint32_t n, uint32_t before)
 {
     uint32_t f = kw_trig_frame(&vsync);
@@ -137,7 +146,8 @@ static void left(uint32_t n, uint32_t before)
     lefts++;
 }
 
-/* Frames start all the time while the module comes and goes. */
+/* Frames start all the time while the module comes and goes.
+ * 모듈을 로드하고 제거하는 동안에도 프레임이 계속 시작된다. */
 static void tick_frame(void *arg) { (void)arg; kw_arch_irq_pend(KW_DT_SOURCE_IRQ); }
 
 static void busy(uint32_t before)
@@ -176,7 +186,7 @@ static void host(void *arg)
     ready = 1;
     while (!go)
         (void)kw_thread_sleep(1);
-    MUST(load(SCENE) == KW_ENOENT);                         /* no trigger of this name */
+    MUST(load(SCENE) == KW_ENOENT);                         /* no trigger of this name / 이 이름의 트리거가 없다 */
     begin(&open);
     MUST(kw_arch_irq_enable(KW_DT_SOURCE_IRQ, KW_DT_SOURCE_IRQ_PRIO) == KW_OK);
     run_frames(1);
@@ -186,7 +196,7 @@ static void host(void *arg)
     }
     busy(before);
     end();
-    begin(&strict);                                         /* the ISR stage is the firmware's alone */
+    begin(&strict);                                         /* the ISR stage is the firmware's alone / ISR 단계는 펌웨어만 쓴다 */
     for (i = SCENE; i < FILES; i++) {
         MUST(load(i) == KW_EPERM && vsync.n_jobs == 1u && kw_trig_find("own") == NULL);
         refused++;

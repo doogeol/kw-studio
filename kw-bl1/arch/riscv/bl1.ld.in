@@ -1,6 +1,9 @@
 /* kw-bl1, RV32: DRAFT, never linked. Same two areas as the Cortex-M script: LOAD = the loader area at the end of
  * code RAM, DATA = the last 4096 bytes of data RAM. The entry code comes first: the load address of the image is also
- * its entry. gp is never set up, so nothing may be placed for gp-relative access (the build turns relaxation off). */
+ * its entry. gp is never set up, so nothing may be placed for gp-relative access (the build turns relaxation off).
+ * kw-bl1의 RV32용 초안이며 링크한 적이 없다. Cortex-M 스크립트와 같은 두 영역을 쓴다. LOAD는 코드 RAM 끝의 로더 영역, DATA는
+ * 데이터 RAM의 마지막 4096바이트다. 진입 코드를 맨 앞에 두므로 이미지의 적재 주소가 진입점이기도 하다. gp를 설정하지 않으므로
+ * gp 상대 주소로 접근할 항목을 두면 안 된다. 빌드에서 relaxation을 끈다. */
 #include <kw/layout.h>
 
 MEMORY {
@@ -8,7 +11,9 @@ MEMORY {
     DATA (rw)  : ORIGIN = KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - 4096, LENGTH = 4096
 }
 /* Named here so that no segment holds the headers of the ELF file. Left alone, GNU ld up to 2.38 puts them in front of the image,
- * below the loader area: a debugger that loads bl1.elf would write them there. */
+ * below the loader area: a debugger that loads bl1.elf would write them there.
+ * 어떤 세그먼트에도 ELF 파일의 헤더가 들어가지 않게 여기서 지정한다. 그대로 두면 GNU ld 2.38까지는 헤더를 이미지 앞인 로더
+ * 영역 아래에 놓아 bl1.elf를 적재하는 디버거가 거기에 쓰게 된다. */
 PHDRS {
     image PT_LOAD;
     data PT_LOAD;

@@ -1,5 +1,7 @@
 /* The program in the second half of its RAM: nothing of it at address 0, where the CPU looks for a vector table after a
- * reset, so every exception needs the VTOR that the start code writes. */
+ * reset, so every exception needs the VTOR that the start code writes.
+ * 프로그램을 RAM의 뒤쪽 절반에 둔다. 리셋 후 CPU가 벡터 표를 찾는 주소 0에는 프로그램이 없으므로 모든 예외에 시동 코드가
+ * 설정한 VTOR가 필요하다. */
 &{/chosen} {
 	kw,code-ram = &upper;
 };

@@ -1,6 +1,7 @@
-/* The time of the kernel from timer0 of the chip. tests/emu/kernel/run_systimer.py attaches the C model of the unit. */
+/* The time of the kernel from timer0 of the chip. tests/emu/kernel/run_systimer.py attaches the C model of the unit.
+ * 칩의 timer0으로 커널 시간을 제공한다. tests/emu/kernel/run_systimer.py가 이 장치의 C 모델을 연결한다. */
 / {
-	kw,placeholder;			/* an invented unit */
+	kw,placeholder;			/* an invented unit / 가상 장치 */
 
 	chosen {
 		kw,system-timer = &timer0;

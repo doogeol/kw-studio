@@ -1,5 +1,7 @@
 # condition<TAB>reason, one line per removed CHECK of the baseline
 # the driver model without file calls, ioctl numbers and init() of a driver
+# 조건<TAB>이유 형식으로 기준에서 삭제한 CHECK마다 한 줄씩 적는다. 파일 호출, ioctl 번호, 드라이버 init()이 없는 드라이버
+# 모델이다.
 KW_IOC_DIR(KW_IOWR('U', 7, uint32_t)) == 3 && KW_IOC_SIZE(KW_IOWR('U', 7, uint32_t)) == 4 && KW_IOC_GROUP(KW_IOWR('U', 7, uint32_t)) == 'U' && KW_IOC_NR(KW_IOWR('U', 7, uint32_t)) == 7	there are no ioctl numbers any more
 cons_inits == 1 && aon_probed == 1	struct kw_driver has no init(): nothing runs once per driver; a failing probe() is tested
 kw_dev_close(&f) == KW_EINVAL && kw_dev_open(&kw_dev_rt1, &f, 0) == KW_ENODEV	there is no open file whose fields could be wrong; references: refs 1 after kw_dev_get(), 0 after kw_dev_put(), KW_ENODEV for rt1
@@ -46,6 +48,8 @@ kw_irq_spurious == 2 && kw_irq_spurious_line == 200 && soc_irqs == 1	the dispatc
 kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && kw_dev_close(&f) == KW_OK	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
 ok == 254 && kw_dev_aon.state->refs == 255 && kw_dev_open(&kw_dev_aon, &g, 0) == KW_EBUSY && g.dev == NULL	the same with references only: ok == 255 && refs == 255, the next one KW_EBUSY
 # test_module_validation: a file of the format KWM1, which the loader no longer reads; the same cases with files of format 2 are in tests/subsys/module/test_module.c
+# test_module_validation은 로더가 더 이상 읽지 않는 KWM1 파일을 쓴다. 형식 2 파일을 쓰는 같은 사례는
+# tests/subsys/module/test_module.c에 있다.
 kw_mod_init(arena, sizeof(arena), 0x1234) == KW_OK	there is no build ID any more; kw_mod_init(arena, sizeof(arena)) == KW_OK in kw_test_area_init()
 kw_mod_load(file, sizeof(file), NULL) == KW_ENOEXEC	an image without code that can run: a file for another CPU kind is KW_EVERSION, an entry outside the text KW_ENOEXEC in test_header_fields()
 kw_mod_load(file, sizeof(file) - 1, NULL) == KW_ENOEXEC	test_damaged_files() loads every length but the right one

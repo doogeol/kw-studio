@@ -2,7 +2,10 @@
  * goes, and the blocks of the modules themselves from that heap (kw_mod_init(NULL, 0)).
  *
  * The files are made as in test_module.c: the image holds no code of the host, `entry` and `exit` are indices of code[].
- * The pieces of the system heap are named here in place of the build. */
+ * The pieces of the system heap are named here in place of the build.
+ * 모듈과 시스템 힙을 시험한다. 모듈의 kw_malloc()(kw_mod_malloc() 등), 모듈을 제거할 때 로더가 해제하는 것, 같은 힙에서
+ * 할당하는 모듈 자체 블록(kw_mod_init(NULL, 0))을 확인한다. 파일은 test_module.c와 같은 방식으로 만든다. 이미지에는 호스트
+ * 코드가 없으며 `entry`와 `exit`는 code[]의 인덱스다. 시스템 힙의 각 영역은 빌드 대신 여기서 지정한다. */
 #include "kw_test.h"
 #include <kw/crc.h>
 #include <kw/kw_fs.h>
@@ -30,7 +33,8 @@ void kw_fatal_hook(int code, kw_thread_t *thread)
     (void)__atomic_add_fetch(&fatal, 1, __ATOMIC_SEQ_CST);
 }
 
-/* ---- files */
+/* ---- files
+ * 파일 */
 #define IMAGE_WORDS 8u
 #define HEAP_STACK  16384u
 static uint8_t file[256];
@@ -47,7 +51,7 @@ static uint32_t make(const char *name, int type, int entry, int exit_fn)
     h.abi = KW_MOD_ABI;
     h.cpu = KW_CPU_KIND_HOST;
     h.image_words = h.text_words = IMAGE_WORDS;
-    h.bss_words = 600;                                  /* room for a second thread */
+    h.bss_words = 600;                                  /* room for a second thread / 두 번째 스레드용 공간 */
     h.entry = (uint16_t)entry;
     h.exit = exit_fn < 0 ? KW_MOD_NO_EXIT : (uint16_t)exit_fn;
     h.type = (uint8_t)type;
@@ -63,7 +67,8 @@ static uint32_t make(const char *name, int type, int entry, int exit_fn)
     return n + 4u;
 }
 
-/* The memory of the newest module. */
+/* The memory of the newest module.
+ * 가장 최근 모듈의 메모리. */
 static void *own(void)
 {
     kw_mod_status_t st;
@@ -71,10 +76,12 @@ static void *own(void)
     return kw_mod_list(&st, 1) ? st.base : NULL;
 }
 
-/* ---- code of the modules */
+/* ---- code of the modules
+ * 모듈 코드 */
 static volatile uint32_t rounds;
 
-/* Takes and gives back for ever, all calls, with blocks in use at every moment. */
+/* Takes and gives back for ever, all calls, with blocks in use at every moment.
+ * 모든 호출을 사용해 계속 할당하고 반환하며 항상 사용 중인 블록이 있다. */
 static void work(void *self)
 {
     static const uint8_t what[] = { 0, 1, 2, 3, 0, 2, 0, 3 };
@@ -118,7 +125,8 @@ static int a_two_threads(int argc, char **argv)
     return 0;
 }
 
-/* The object and the stack of the second thread come from kw_malloc(). */
+/* The object and the stack of the second thread come from kw_malloc().
+ * 두 번째 스레드의 객체와 스택을 kw_malloc()으로 할당한다. */
 static int a_heap_thread(int argc, char **argv)
 {
     void *self = own();
@@ -128,11 +136,13 @@ static int a_heap_thread(int argc, char **argv)
 
     (void)argv;
     CHECK(t && stack && kw_thread_create(t, "second", work, self, stack, HEAP_STACK, 12, KW_AFFINITY_ANY) == KW_OK);
-    memset(&elsewhere, 0, sizeof(elsewhere));               /* one whose object is not the module's, but its stack */
+    memset(&elsewhere, 0, sizeof(elsewhere));               /* one whose object is not the module's, but its stack
+                                                             * 객체는 모듈 소유가 아니지만 스택은 모듈 소유인 스레드 */
     elsewhere.stack_base = (void *)stack;
     CHECK(kw_mod_thread_base(t) == kw_mod_base(self) && kw_mod_thread_base(&elsewhere) == kw_mod_base(self));
     CHECK(kw_mod_thread_base(kw_thread_self()) == kw_mod_base(self));
-    while (argc > 1)                                    /* with an argument it works, too, until it is killed */
+    while (argc > 1)                                    /* with an argument it works, too, until it is killed
+                                                         * 인수를 주면 강제 종료될 때까지 이쪽도 작업한다 */
         work(self);
     (void)kw_thread_sleep(5);
     return 0;
@@ -142,7 +152,8 @@ static volatile uint32_t late;
 static void work_fn(kw_work_t *w) { (void)w; late++; }
 static void timer_fn(void *arg) { (void)arg; late++; }
 
-/* Delayed work, whose timer calls a function of the firmware, and a timer: both left behind. */
+/* Delayed work, whose timer calls a function of the firmware, and a timer: both left behind.
+ * 펌웨어 함수를 호출하는 타이머를 둔 지연 작업과 별도 타이머를 모두 남겨 둔다. */
 static int d_objects(void)
 {
     const void *self = own();
@@ -181,17 +192,17 @@ static int d_init(void)
     for (i = 0; i < 150u && !q[i]; i++) { }
     CHECK(i == 150u);
     memset(p, 0x11, 100);
-    r = (uint8_t *)kw_mod_realloc(p, 5000, self);       /* moves: q is behind it */
+    r = (uint8_t *)kw_mod_realloc(p, 5000, self);       /* moves: q is behind it / 뒤에 q가 있어 이동한다 */
     CHECK(r && r != p && r[0] == 0x11 && r[99] == 0x11);
     CHECK(kw_mod_realloc(r, 40, self) == r && r[39] == 0x11);
     p = (uint8_t *)kw_mod_malloc_aligned(256, 30, self);
     CHECK(p && ((uintptr_t)p & 255u) == 0u);
     memset(p, 0x22, 30);
     r = (uint8_t *)kw_mod_realloc(p, 200000, self);
-    CHECK(r == NULL && p[29] == 0x22);                  /* too large: it stays */
+    CHECK(r == NULL && p[29] == 0x22);                  /* too large: it stays / 너무 커서 그대로 남는다 */
     r = (uint8_t *)kw_mod_realloc(p, 3000, self);
     CHECK(r && r[0] == 0x22 && r[29] == 0x22);
-    kw_mod_free(q);                                     /* from the middle of the list */
+    kw_mod_free(q);                                     /* from the middle of the list / 목록 중간에서 */
     CHECK(kw_mod_realloc(NULL, 0, self) == NULL);
     q = (uint8_t *)kw_mod_realloc(NULL, 10, self);
     CHECK(q && kw_mod_realloc(q, 0, self) == NULL);
@@ -214,14 +225,16 @@ static const uintptr_t code[] = { (uintptr_t)d_init, (uintptr_t)d_exit, (uintptr
                                   (uintptr_t)a_open_file };
 uintptr_t kw_mod_host_fn(uint32_t index) { return index < ELEMENTS(code) ? code[index] : 0; }
 
-/* ---- the tests */
+/* ---- the tests
+ * 테스트 */
 static void test_blocks_of_a_driver(void)
 {
     static uint8_t arena[8000] __attribute__((aligned(8)));
     uint32_t before = kw_sys_heap.free_bytes, n, free_of_arena;
     struct kw_heap_info info;
 
-    /* 1. The block of the module from the system heap, too: there is no fixed share. */
+    /* 1. The block of the module from the system heap, too: there is no fixed share.
+     * 1. 모듈의 블록도 시스템 힙에서 할당한다. 고정된 몫은 없다. */
     CHECK(kw_mod_init(NULL, 0) == KW_OK);
     CHECK(kw_mod_free_bytes() == before);
     n = make("drv", KW_MOD_DRIVER, 0, 1);
@@ -233,12 +246,14 @@ static void test_blocks_of_a_driver(void)
     CHECK(kw_sys_heap.free_bytes == before);
     CHECK(kw_heap_info(&kw_sys_heap, KW_HEAP_ALL, &info) == KW_OK && info.used_blocks == 0u);
 
-    /* 2. init() refuses: what it has taken by then is freed. */
+    /* 2. init() refuses: what it has taken by then is freed.
+     * 2. init()이 거부하면 그때까지 할당한 메모리가 해제된다. */
     n = make("no", KW_MOD_DRIVER, 2, -1);
     CHECK(kw_mod_load(file, n, 0, NULL) == -9);
     CHECK(kw_sys_heap.free_bytes == before);
 
-    /* 3. With an arena of its own the loader takes nothing else from the system heap than kw_malloc(). */
+    /* 3. With an arena of its own the loader takes nothing else from the system heap than kw_malloc().
+     * 3. 로더가 자체 영역을 쓰면 kw_malloc() 외에는 시스템 힙에서 할당하지 않는다. */
     CHECK(kw_mod_init(arena, sizeof(arena)) == KW_OK);
     free_of_arena = kw_mod_free_bytes();
     CHECK(free_of_arena < sizeof(arena));
@@ -258,7 +273,7 @@ static void test_bad_calls(void)
     uint8_t *p, *q;
     const void *self;
 
-    CHECK(kw_mod_malloc(10, &before) == NULL);          /* nobody's address */
+    CHECK(kw_mod_malloc(10, &before) == NULL);          /* nobody's address / 누구에게도 속하지 않는 주소 */
     CHECK(kw_mod_malloc(10, NULL) == NULL);
     CHECK(kw_sys_heap.free_bytes == before);
     CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK);
@@ -276,7 +291,8 @@ static void test_bad_calls(void)
     kw_mod_free(q);
     kw_mod_free(q);
     CHECK(fatal == 2);
-    /* a block that was given back, and whose place belongs to the firmware now: it keeps its size */
+    /* a block that was given back, and whose place belongs to the firmware now: it keeps its size
+     * 반환 후 펌웨어가 사용 중인 블록은 크기를 유지한다 */
     p = (uint8_t *)kw_mod_malloc(400, self);
     CHECK(p != NULL);
     kw_mod_free(p);
@@ -290,7 +306,8 @@ static void test_bad_calls(void)
     CHECK(kw_mod_unload("drv") == KW_OK);
     CHECK(kw_sys_heap.free_bytes == before);
 
-    /* The module has written in front of its newer block: reported once, and the module goes all the same. */
+    /* The module has written in front of its newer block: reported once, and the module goes all the same.
+     * 모듈이 더 최근에 할당한 블록 앞에 썼다. 한 번 보고하고 모듈은 그대로 제거한다. */
     n = make("wild", KW_MOD_DRIVER, 4, 5);
     CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK);
     p = (uint8_t *)kw_mod_malloc(50, own());
@@ -300,13 +317,15 @@ static void test_bad_calls(void)
     fatal = 0;
     CHECK(kw_mod_unload("wild") == KW_OK);
     CHECK(fatal == 1);
-    kw_free(q - 2u * sizeof(uintptr_t));                /* the two blocks that are lost, by the start that the heap knows */
+    kw_free(q - 2u * sizeof(uintptr_t));                /* the two blocks that are lost, by the start that the heap knows
+                                                         * 유실된 두 블록을 힙이 아는 시작 주소로 확인한다 */
     kw_free(p - 2u * sizeof(uintptr_t));
     CHECK(kw_sys_heap.free_bytes == before);
     fatal = 0;
 }
 
-/* What a module leaves behind in the memory that it has from kw_malloc() goes with it, before that memory is free. */
+/* What a module leaves behind in the memory that it has from kw_malloc() goes with it, before that memory is free.
+ * 모듈이 kw_malloc()으로 얻은 메모리에 남긴 항목은 해당 메모리가 해제되기 전에 모듈과 함께 제거된다. */
 static void test_objects_in_the_heap(void)
 {
     static uint8_t disk_mem[64 * 512];
@@ -319,7 +338,7 @@ static void test_objects_in_the_heap(void)
     seen = GET(rounds);
     CHECK(seen > 0u && kw_sys_heap.free_bytes == before);
     (void)kw_thread_sleep(20);
-    CHECK(GET(rounds) == seen);                         /* the thread has ended, too */
+    CHECK(GET(rounds) == seen);                         /* the thread has ended, too / 스레드도 종료됐다 */
 
     CHECK(kw_sys_workq_start() == KW_OK);
     n = make("dw", KW_MOD_DRIVER, 7, 5);
@@ -343,11 +362,13 @@ static void test_objects_in_the_heap(void)
     CHECK(kw_fs_unmount(&fs) == KW_OK && fatal == 0);
 }
 
-/* A thread of the firmware that waits at a semaphore in a block of the module. */
+/* A thread of the firmware that waits at a semaphore in a block of the module.
+ * 모듈 블록의 세마포어에서 기다리는 펌웨어 스레드. */
 static kw_sem_t *in_block;
 static void waiter(void *arg) { (void)arg; (void)kw_sem_take(in_block, KW_FOREVER); }
 
-/* A module that is stuck gets nothing more and gives nothing back: its blocks are the same until it can go. */
+/* A module that is stuck gets nothing more and gives nothing back: its blocks are the same until it can go.
+ * 제거할 수 없는 모듈은 더 할당받지도 반환하지도 않는다. 제거할 수 있을 때까지 같은 블록을 유지한다. */
 static void test_stuck_module(void)
 {
     static kw_thread_t t;
@@ -374,7 +395,9 @@ static void test_stuck_module(void)
 }
 
 /* A program that is killed while its two threads allocate and free on all cores: whatever a thread was doing, no block is
- * lost and none is freed twice. program: number of its main() in code[]; one has its second thread in a heap block. */
+ * lost and none is freed twice. program: number of its main() in code[]; one has its second thread in a heap block.
+ * 두 스레드가 모든 코어에서 할당과 해제를 하는 동안 프로그램을 강제 종료한다. 어떤 작업 중이었든 블록 유실이나 이중 해제가
+ * 없어야 한다. program은 code[]에서 main()의 번호다. 한 프로그램은 두 번째 스레드가 힙 블록에 있다. */
 static void killed_at_work(int program, uint32_t times)
 {
     char *arg[] = { "x" };

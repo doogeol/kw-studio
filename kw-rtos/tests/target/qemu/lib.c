@@ -1,6 +1,9 @@
 /* The library of the firmware as ARMv7-M code: string functions, number conversions, formatter. Without a kernel, from
  * main(). An access across a word border is a fault here (CCR.UNALIGN_TRP), although these CPUs could do it: the functions
- * are made for ARMv6-M, where it always is one. */
+ * are made for ARMv6-M, where it always is one.
+ * 펌웨어 라이브러리의 문자열 함수, 숫자 변환, 형식 변환기를 ARMv7-M 코드로 시험한다. 커널 없이 main()에서 실행한다. 이 CPU는
+ * 워드 경계를 넘는 접근이 가능하지만 여기서는 폴트로 처리한다(CCR.UNALIGN_TRP). 함수의 대상인 ARMv6-M에서는 항상 폴트이기
+ * 때문이다. */
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -11,7 +14,8 @@
 #define LONGEST 80u
 #define CCR     (*(volatile uint32_t *)0xE000ED14u)
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, copies, texts, numbers;
 
 static uint8_t mem[256] __attribute__((aligned(4))), want[256];
@@ -33,7 +37,8 @@ static void fill(uint32_t seed)
         mem[i] = want[i] = (uint8_t)(i * 7u + seed);
 }
 
-static void compare(void)                       /* the whole memory: also what lies around the target */
+static void compare(void)                       /* the whole memory: also what lies around the target
+                                                 * 대상 주변을 포함한 메모리 전체 */
 {
     uint32_t i;
 
@@ -61,7 +66,7 @@ static void check_memory(void)
             MUST(memset(mem + 8u + to, 0x1E7, n) == mem + 8u + to);
             compare();
         }
-    for (n = 0; n <= LONGEST; n += 3u)          /* every overlap, up and down */
+    for (n = 0; n <= LONGEST; n += 3u)          /* every overlap, up and down / 양방향의 모든 겹침 */
         for (to = 20; to < 52u; to++) {
             fill(n);
             for (i = 0; i < n; i++)
@@ -103,7 +108,8 @@ static void check_formatter(void)
     TEXT("-0042 ab 20001234", "%05d %.*s %p", -42, 2, "abc", (void *)0x20001234);
     TEXT("(null) abc|", "%s %.3s|", (char *)NULL, "abcdef");
     TEXT("1 %q %d", "%d %q %d", 1, 2);
-#if KW_CFG_FMT_LL       /* a 64-bit argument starts at an even word: r2 and r3, or the stack behind a hole */
+#if KW_CFG_FMT_LL       /* a 64-bit argument starts at an even word: r2 and r3, or the stack behind a hole
+                         * 64비트 인수는 짝수 번째 워드인 r2와 r3 또는 스택에서 한 칸 건너뛴 위치부터 시작한다 */
     TEXT("1 -9223372036854775808 7", "%d %lld %u", 1, (long long)0x8000000000000000ull, 7u);
     TEXT("18446744073709551615 123456789ABCDEF0 5", "%llu %llX %d", ~0ull, 0x123456789ABCDEF0ull, 5);
 #endif
@@ -141,8 +147,8 @@ int main(void)
     check_memory();
     check_formatter();
     check_numbers();
-    if (copies)                                 /* always; the compiler does not know it */
+    if (copies)                                 /* always; the compiler does not know it / 항상 그렇지만 컴파일러는 모른다 */
         finish(0);
-    kw_kernel_start();                          /* not reached: refers to the kernel */
+    kw_kernel_start();                          /* not reached: refers to the kernel / 도달하지 않는 코드로 커널을 참조한다 */
     return 0;
 }

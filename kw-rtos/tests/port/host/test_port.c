@@ -1,4 +1,5 @@
-/* The items of port_conf on the simulated cores. What a host cannot say anything about is skipped, by name. */
+/* The items of port_conf on the simulated cores. What a host cannot say anything about is skipped, by name.
+ * 가상 코어에서 port_conf 항목을 실행한다. 호스트로 판정할 수 없는 항목은 이름을 지정해 건너뛴다. */
 #include "port_host.h"
 #include "kw_test.h"
 
@@ -30,7 +31,8 @@ static void test_items(void)
     CHECK(host.resets == 0u && host.end[0] == '3');
 }
 
-/* The information block is that of a start; one that makes no sense is found, and no block is no failure. */
+/* The information block is that of a start; one that makes no sense is found, and no block is no failure.
+ * 기동 시의 정보 블록이다. 내용이 맞지 않으면 잡아내며 블록이 없는 것 자체는 실패가 아니다. */
 static void test_block(void)
 {
     host_info.fw_slot = 1;

@@ -11,6 +11,7 @@ from tooltest import ROOT, ToolTest
 GCC = shutil.which('arm-none-eabi-gcc')
 HERE = os.path.join(ROOT, 'tests', 'build')
 CASES = (                                       # -mcpu, KW_CPU_KIND, cores, flags
+                                                # -mcpu, KW_CPU_KIND, 코어 수, 플래그 순이다.
     ('cortex-m0', 'CM0', 1, ''),
     ('cortex-m0plus', 'CM0P', 1, ''),
     ('cortex-m3', 'CM3', 1, '-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE'),
@@ -28,6 +29,7 @@ class OrderPatterns(ToolTest):
         obj = self.path('t.o')
         folders = ['include', 'arch/arm/include', 'soc/kwref_arm', 'boards/ref_m3']
         if 'KW_MODULE_BUILD' in flags:          # a module file sees the CPU, not the chip
+                                                # 모듈 파일은 CPU만 알고 칩 정보는 모른다.
             folders = folders[:2]
         r = subprocess.run([GCC, optimize, f'-mcpu={cpu}', '-mthumb', '-std=c11', '-Wall', '-Wextra', '-Werror', '-Wundef',
                             '-ffreestanding', '-ffunction-sections', f'-DKW_CPU_KIND=KW_CPU_KIND_{kind}',

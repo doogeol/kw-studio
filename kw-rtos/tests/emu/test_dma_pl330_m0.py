@@ -30,8 +30,10 @@ ARM_CC = 'arm-none-eabi-gcc'
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
 OPTIONS = '-mthumb -Os -ffreestanding -ffunction-sections -fdata-sections -nostdlib'.split()
 CONSOLE, TIME, PERIPHERAL, MEMORY = 0x40000000, 0x40002000, 0x40001000, 0x80000000     # as in main.c
+    # main.c와 같다.
 MAX_STEPS = 3_000_000
 # CPU: (its kind, arguments of the simulator, most cycles of kw_dma_start(), GCC 13.3: what was measured, + 2 %).
+# CPU별로 (종류, 시뮬레이터 인수, kw_dma_start()의 최대 사이클 수)를 둔다. GCC 13.3에서 측정한 값에 2%를 더했다.
 CPUS = {'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {'copy': 864, 'receive': 1162}),
         'cortex-m0': ('KW_CPU_KIND_CM0', {}, {'copy': 1077, 'receive': 1445})}
 SUMMARY = {'copy': '38 bytes, channel 0, secure, memory to memory: 0x80001000 -> 0x80002000, 1024 x 16 units of 4 bytes = 65536 bytes',
@@ -65,10 +67,12 @@ def build(cpu, out, host_cc):
         objects.append(os.path.join(out, os.path.basename(source) + '.o'))
         c = [] if source.endswith('.S') else [*WARN, '-DKW_CPU_KIND=' + CPUS[cpu][0], '-DKW_CFG_NUM_CORES=1',
                                               '-DKW_CFG_LOCK_STATS=1',      # main.c defines the locks: not in place
+                                                  # main.c에 잠금을 정의하므로 제자리 구현은 쓰지 않는다.
                                               '-include', 'kw/kw_config.h', *('-I' + d for d in dirs)]
         dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, *c, '-c', source, '-o', objects[-1]])
     elf = os.path.join(out, 'dma_pl330.elf')
     image = '-Wl,--defsym=__kw_image_start=0,--defsym=__kw_image_end=__data_load'         # kw/linker.h: what is firmware
+        # 펌웨어의 범위는 kw/linker.h에서 정한다.
     dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, '-Wl,-T,' + path('tests', 'emu', 'crt', 'link.ld'), '-Wl,--gc-sections',
                  image, *objects, '-lgcc', '-o', elf])
     return elf, library, facts
@@ -79,6 +83,7 @@ def run(cpu, elf, library, facts, what, cycles=None, channels=8):
     Returns (exit code or why it ended otherwise, violations, the summary of the program, the data are right)."""
     machine = Machine(1, schedule='cycles' if cycles is not None else 'lockstep', **CPUS[cpu][1])
     machine.map_rom(0, 0x40000)                                 # tests/emu/crt/link.ld
+                                                                # tests/emu/crt/link.ld 참조
     machine.map_ram(0x20000000, 0x40000, fill=0xA5)
     machine.map_ram(MEMORY, 0x20000)
     pattern = bytes((7 * i + (i >> 8) * 13 + 1) & 0xFF for i in range(0x1100))
@@ -88,6 +93,7 @@ def run(cpu, elf, library, facts, what, cycles=None, channels=8):
     cr0 = (8 - 1) << 17 | (8 - 1) << 12 | (channels - 1) << 4 | (what == 'receive') << 2 | 1
     sim.attach('pl330', facts['KW_DT_DMA0_REG_BASE'], facts['KW_DT_DMA0_REG_SIZE'], irqs=[1, 1], params=[cr0, 0x0FFF7F72, 3, 0, 0, 1, 1])
     sim.attach('dmadev', PERIPHERAL, 0x10, irqs=[2], params=[1, 128, 4, 6, 8])     # 1 byte, 128 deep, bursts of 4, interface 3
+        # 1바이트, 깊이 128, 버스트 길이 4, 인터페이스 3
     peripheral = sim.models[-1][1]
     symbols = Elf(elf)
     machine.load_elf(elf)
@@ -107,6 +113,7 @@ def run(cpu, elf, library, facts, what, cycles=None, channels=8):
         sim.lib.dmadev_requests(peripheral, 1, 0)
     for _ in range(MAX_STEPS // 256):
         if what == 'receive' and fed < 4102:                    # the data arrive while the program runs
+                                                                # 프로그램 실행 중에 데이터가 도착한다.
             fed += sim.lib.dmadev_feed(peripheral, pattern[fed:fed + 40], min(40, 4102 - fed))
         why = sim.run(256)
         if why != 'max_steps':
@@ -117,6 +124,7 @@ def run(cpu, elf, library, facts, what, cycles=None, channels=8):
     except kwpl330.ProgramError as e:
         summary = str(e)
     if what == 'copy':                                          # source and destination overlap: the first 4 KiB, 16 times
+                                                                # 원본과 목적지가 겹친다. 처음 4 KiB를 16번 쓴다.
         right = bytes(machine.read_bytes(MEMORY + 0x2000, 0x10000)) == pattern[:0x1000] * 16
     else:
         right = bytes(machine.read_bytes(MEMORY + 0x3000, 4102)) == pattern[:4102]

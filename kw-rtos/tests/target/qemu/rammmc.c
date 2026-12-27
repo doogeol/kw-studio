@@ -1,10 +1,12 @@
-/* Driver and device of rammmc.h, by the rules of doc/drivers/mmc.md for a host. */
+/* Driver and device of rammmc.h, by the rules of doc/drivers/mmc.md for a host.
+ * doc/drivers/mmc.md의 호스트 규칙에 따른 rammmc.h의 드라이버와 장치. */
 #include <string.h>
 #include <kw/dtcfg/rammmc.h>
 #include "mmc/mmc_owner.h"
 #include "rammmc.h"
 
-/* What CMD8 answers: EXT_CSD of a 5.1 device without cache, high speed and wider bus. */
+/* What CMD8 answers: EXT_CSD of a 5.1 device without cache, high speed and wider bus.
+ * CMD8은 캐시, 고속 모드, 더 넓은 버스를 지원하지 않는 5.1 장치의 EXT_CSD로 응답한다. */
 static void ext_csd(uint8_t *e)
 {
     memset(e, 0, KW_MMC_BLOCK);
@@ -61,8 +63,10 @@ static int rammmc_request(const struct kw_device *dev, struct kw_mmc_req *req)
     d->seen++;
     d->last = req->opcode;
     req->err = 0u;
-    req->resp[0] = req->opcode == 1u ? 0xC0FF8080u : 0x00000900u;       /* ready, sector addresses; transfer state, ready for data */
-    if (req->opcode == 9u) {                            /* CSD: version 4, 26 MHz, blocks of 512 bytes, C_SIZE 0xFFF */
+    req->resp[0] = req->opcode == 1u ? 0xC0FF8080u : 0x00000900u;       /* ready, sector addresses; transfer state, ready for data
+         * 준비 완료, 섹터 주소 사용, 전송 상태, 데이터 수신 준비 완료 */
+    if (req->opcode == 9u) {                            /* CSD: version 4, 26 MHz, blocks of 512 bytes, C_SIZE 0xFFF
+                                                         * CSD는 버전 4, 26 MHz, 512바이트 블록, C_SIZE 0xFFF다 */
         req->resp[3] = 4u << 26 | 0x32u;
         req->resp[2] = 9u << 16 | 0x3FFu;
         req->resp[1] = 0xC0000000u;

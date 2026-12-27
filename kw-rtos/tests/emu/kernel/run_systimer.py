@@ -27,6 +27,7 @@ from kwsim import KwSim
 ROOT = os.path.join(kwrun.HERE, '..', '..', '..')
 LINE, FRAME, PAD, MARGIN = 184, 32, 4, 64
 GAP = 64                                        # steps between two looks of the model at the time
+                                                # 모델이 시간을 다시 확인할 때까지의 단계 수
 
 
 def rule():
@@ -51,6 +52,7 @@ def library(folder):
     out = os.path.join(folder, 'libmodels.so')
     subprocess.run([cc, '-shared', '-fPIC', '-O1', '-std=c11', '-I' + os.path.join(ROOT, 'arch', 'sim'), *models, '-o', out],
                    check=True, timeout=500)     # the machine may be busy
+                                                # 머신이 바쁠 수 있다.
     return out
 
 
@@ -87,6 +89,7 @@ def main():
         base, size, line = device_facts(image, 'TIMER0')
         sim = KwSim(m, models, cycles_per_us=image.options['CPU_HZ'] // 1_000_000)
         # The counter wraps in the first milliseconds.
+        # 처음 몇 밀리초 안에 카운터가 한 바퀴 돈다.
         sim.attach('xtimer', base, size, irqs=[line], params=[0xFFFFF000, 1_000_000])
 
         def tick():

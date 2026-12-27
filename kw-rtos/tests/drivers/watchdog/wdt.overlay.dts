@@ -1,8 +1,8 @@
 /*
  * Devices of the watchdog tests: an overlay of boards/sim/board.dts.
- */
+ * watchdog 테스트 장치다. boards/sim/board.dts의 오버레이다. */
 / {
-	kw,placeholder;			/* the devices are models of invented hardware */
+	kw,placeholder;			/* the devices are models of invented hardware / 가상의 하드웨어를 모델링한 장치들이다. */
 
 	osc: clock-1000000 {
 		compatible = "fixed-clock";
@@ -20,7 +20,7 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		clock@2 {			/* gate of wdt0 */
+		clock@2 {			/* gate of wdt0 / wdt0의 게이트 */
 			reg = <2>;
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <2>;
@@ -34,7 +34,8 @@
 		timeout-sec = <5>;
 	};
 
-	help0: help0 {				/* its handler feeds wdt0, its probe() takes as long as the test says */
+	help0: help0 {				/* its handler feeds wdt0, its probe() takes as long as the test says
+                                                 * 핸들러가 wdt0을 갱신하고 probe()는 테스트가 지정한 시간만큼 걸린다. */
 		compatible = "kw,sim-wdhelp";
 		interrupts = <7 1>;
 	};

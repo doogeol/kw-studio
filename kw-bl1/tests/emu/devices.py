@@ -14,10 +14,14 @@ the speed of the code, so these reads do not count when the accesses of two buil
 from kwemu import SimError
 
 ANSWER_BITS = 100                       # command and short answer on the wire, about
+                                        # 선에서 명령과 짧은 응답에 드는 대략적인 시간
 FIFO_WORDS = 64                         # DW MSHC: smaller than a block, so BL1 has to keep up with a level
+                                        # DW MSHC는 FIFO가 한 블록보다 작아 BL1이 레벨 변화에 맞춰 처리해야 한다.
 EMMC_PROGRAM, EMMC_SWITCH = 8000, 800   # busy phases in CPU cycles
+                                        # CPU 사이클 단위의 사용 중 구간
 NOR_PROGRAM, NOR_RESET = 5600, 240
 SLOT_BLOCK = {1: 0, 2: 128, 3: 256, 4: 1152}            # contract section 3: first block of a slot in SPI NOR
+                                                        # 규약 3절의 SPI NOR slot 첫 블록
 
 
 class EmmcCard:
@@ -44,6 +48,7 @@ class EmmcCard:
             return None
         self.log.append(('cmd', index, arg))
         reliable, self.reliable = self.reliable, None           # CMD23 counts for the next command only
+                                                                # CMD23은 바로 다음 명령에만 적용된다.
         if index == 0:
             self.power_on()
             return None
@@ -51,6 +56,7 @@ class EmmcCard:
             self.polls += 1
             if self.polls < 3:
                 return 0x40FF8080                               # still busy with its power-up
+                                                                # 아직 전원 켜기 작업 중이다.
             self.state = 'ready'
             return 0xC0FF8080
         if index == 2 and self.state == 'ready':
@@ -106,6 +112,7 @@ class _Host:
     def __init__(self, machine, base, card, hz):
         self.m, self.card, self.hz = machine, card, hz
         self.bit = None                         # CPU cycles of one bit on the wire, None = card clock off
+                                                # 선에서 한 비트를 전송하는 CPU 사이클 수다. None이면 카드 클록이 꺼져 있다.
         self.reset_until = 0
         machine.map_mmio(base, 0x1000, lambda a, s: self.read(a - base, s), lambda a, s, v: self.write(a - base, s, v))
 
@@ -150,8 +157,10 @@ class DwMshc(_Host):
             return
         while self.next_word <= now and self.data is not None:
             if self.out:                                        # FIFO -> device
+                                                                # FIFO에서 장치로 전송
                 if self.taken == len(self.data):
                     self.next_word = now + 1                    # nothing to send yet: the card clock stands
+                                                                # 아직 보낼 것이 없어 카드 클록이 멈춘다.
                     return
                 self.taken += 1
                 if self.taken == 128:
@@ -159,10 +168,12 @@ class DwMshc(_Host):
                     self.busy_until, self.data = now + EMMC_PROGRAM, None
                     self.ints |= 8
             else:                                               # device -> FIFO
+                                                                # 장치에서 FIFO로 전송
                 if self.arrived == 128:
                     return
                 if self.arrived - self.taken == FIFO_WORDS:
                     self.next_word = now + 1                    # full: the card clock stands
+                                                                # 가득 차서 카드 클록이 멈춘다.
                     return
                 self.arrived += 1
                 if self.arrived == 128:
@@ -230,6 +241,7 @@ class DwMshc(_Host):
             raise SimError(self.m.report(f'DW MSHC: command {cmd:#010x} while the last one runs, or without power'))
         self.start_until = now + 30
         if cmd & 0x00200000:                                    # no command: the clock registers take effect
+                                                                # 명령이 없다. 클록 레지스터가 적용된다.
             self.bit = None
             if r[0x10] & 1:
                 self.set_clock(r[0x08] & 0xFF)
@@ -249,6 +261,7 @@ class DwMshc(_Host):
             self.answer_ints, self.busy_until = 4, 0
         elif reply is None:
             self.answer_ints = 4 | 0x100                        # response timeout
+                                                                # 응답 시간 초과
         else:
             self.answer_ints, self.resp = 4, reply
             if index in (6, 7):
@@ -353,6 +366,7 @@ class Sdhci(_Host):
         self.command_busy = True
         if index and reply is None:
             self.later(done, lambda: self.signal(0x18000))      # command timeout; the lines stay inhibited until a reset
+                                                                # 명령 시간 초과. 리셋할 때까지 선이 금지 상태로 남는다.
             return
         self.data_busy = data or index == 6
 
@@ -402,6 +416,9 @@ class NorFlash:
 
     # The PLACEHOLDER controller: control at 0 (bit 0 on, bit 16 selected), divider at 4, data at 8, status at 12 (bit 0 busy, bit 1
     # a byte came in, bit 2 room).  One byte takes 16 * (divider + 1) cycles; BL1 has to take each before it sends the next.
+    # 가상 컨트롤러다. 오프셋 0은 제어(비트 0은 켜기, 비트 16은 선택됨), 4는 분주기, 8은 데이터, 12는 상태(비트 0은 사용 중, 비트
+    # 1은 한 바이트 수신, 비트 2는 여유 있음)다. 한 바이트에 16 * (분주값 + 1)사이클이 걸린다. BL1은 각 바이트를 읽은 뒤 다음
+    # 바이트를 보내야 한다.
     ON, SELECTED = 1, 0x10001
 
     def read(self, off, size):
@@ -493,8 +510,11 @@ class Uart:
     def __init__(self, machine, base, divider, files=()):
         self.m, self.divider, self.files = machine, divider, list(files)
         self.byte = 10 * divider                                # cycles of a byte: start bit, 8 data bits, stop bit
+                                                                # 한 바이트의 사이클 수는 시작 비트, 데이터 8비트, 정지 비트를
+                                                                # 포함한다.
         self.set_up, self.right, self.free_at, self.place = {}, {8: 0x301, 12: divider}, 0, 0
         self.block, self.first_at, self.taken = b'', 0, 0       # what is on its way, when its first byte is there
+                                                                # 전송 중인 내용과 첫 바이트가 도착할 때
         self.sent, self.times = bytearray(), []
         machine.map_mmio(base, 0x100, lambda a, s: self.read(a - base, s), lambda a, s, v: self.write(a - base, s, v))
 
@@ -552,6 +572,7 @@ class Clock:
     control keeps the last value.  The CPU keeps its speed: the simulator counts cycles, not time."""
     STATUS = {0x04}
     LOCK = 2000                                                 # cycles
+                                                                # 사이클 수
 
     def __init__(self, machine, base):
         self.m, self.control, self.locked_at = machine, 0, None

@@ -16,6 +16,7 @@ import ratchet                                                                  
 
 UPDATER = 'subsys/boot/kw_update.c'
 # Contract section 3: unit, then START, COUNT and HWPART of slot 1 to 4.
+# 규약 3절의 단위와 slot 1~4의 START, COUNT, HWPART 순이다.
 NOR = 1, [(0x00000, 0x10000, 0), (0x10000, 0x10000, 0), (0x20000, 0x70000, 0), (0x90000, 0x70000, 0)]
 BOOT = 512, [(0, 128, 1), (0, 128, 2), (128, 896, 1), (128, 896, 2)]
 USER = 512, [(2048, 128, 0), (2176, 128, 0), (2304, 896, 0), (3200, 896, 0)]
@@ -23,6 +24,7 @@ MEDIA = {'nor': NOR, 'boot areas': BOOT, 'user area': USER}
 CHIP = ('-DKW_DT_CODE_RAM_BASE=0x10000000u', '-DKW_DT_CODE_RAM_SIZE=0x20000u', '-DKW_DT_LOADER_RAM_SIZE=0x4000u')
 IDENTITY = ('-DKW_BOOT_CHIP_ID=0x4B01', '-DKW_BOOT_BOARD_ID=0x0001', '-DKW_BOOT_CPU_ACCEPT=0xAu')
 MOST = {'cortex-m0': 4500, 'cortex-m3': 4500}           # bytes of code with GCC 13.3, on any medium
+                                                        # GCC 13.3을 쓸 때 모든 매체에 적용되는 코드 바이트 수
 
 
 class Updater(Compile):
@@ -103,6 +105,7 @@ _Static_assert(sizeof(struct kw_update_slot) == 24, "");
 
     def test_what_is_missing(self):
         for n in (1, 2):                                # a board whose BL1 is never updated
+                                                        # BL1을 갱신하지 않는 보드
             self.accepted('cortex-m3', UPDATER, *self.flags(self.changed(BOOT, n), IDENTITY))
         for n in (3, 4):
             self.rejected('cortex-m3', UPDATER, 'KW_CFG_UPDATE=1 needs the partitions with kw,index 3 and 4 in the devicetree',

@@ -2,7 +2,11 @@
  * two threads that uses the device meanwhile. Then a program of plain C on a stack of its own.
  *
  * The runner tests/emu/run_drvmod.py is the hardware behind the driver, writes the module files into file[] and starts the test
- * with `go`. Exit code 0, or 0x100 + the line of the check that failed. */
+ * with `go`. Exit code 0, or 0x100 + the line of the check that failed.
+ * devicetree에 장치가 있고 드라이버는 나중에 모듈 파일로 들어오는 펌웨어다. 두 스레드가 있는 프로그램이 장치를 사용하는 동안
+ * 장치와 드라이버의 수명 주기를 확인한다. 이후 자체 스택에서 일반 C 프로그램을 실행한다. 실행기 tests/emu/run_drvmod.py가
+ * 드라이버 아래 하드웨어 역할을 하며 모듈 파일을 file[]에 쓰고 `go`로 테스트를 시작한다. 종료 코드는 0 또는 0x100 + 실패한
+ * 검사 줄 번호다. */
 #include "../kernel/test_image.h"
 #include "core/kw_core.h"
 #include <kw/drivers/spmi.h>
@@ -19,13 +23,16 @@ FATAL_ENDS_THE_RUN
 #define MUST(c) do { if (!(c)) finish(0x100u + __LINE__); } while (0)
 #define BUS     KW_DT_ALIAS_SPMI0
 #define SLAVE   2u
-#define WAIT    2000u                       /* ticks: far more than anything here takes */
+#define WAIT    2000u                       /* ticks: far more than anything here takes
+                                             * 틱 단위이며 여기서 어떤 작업보다도 훨씬 길다 */
 
-/* ---- for the program ------------------------------------------------------------------------------------------ */
+/* ---- for the program ------------------------------------------------------------------------------------------
+ * 프로그램용 */
 KW_EXPORT_HEADER(app, "drvmod.h");
 
 static int order;
-static kw_atomic_t good[2], asleep[2], bad;   /* results of each thread: KW_OK; KW_ENODEV; anything else */
+static kw_atomic_t good[2], asleep[2], bad;   /* results of each thread: KW_OK; KW_ENODEV; anything else
+                                               * 스레드별 결과를 KW_OK, KW_ENODEV, 그 외로 나눈다 */
 
 int drvmod_order(void) { return __atomic_load_n(&order, __ATOMIC_ACQUIRE); }
 KW_EXPORT(app, drvmod_order);
@@ -40,7 +47,8 @@ KW_EXPORT(app, drvmod_count);
 
 static void set_order(int to) { __atomic_store_n(&order, to, __ATOMIC_RELEASE); }
 
-/* Waits until *p has grown by n. */
+/* Waits until *p has grown by n.
+ * *p가 n만큼 늘 때까지 기다린다. */
 static void grows(const kw_atomic_t *p, uint32_t n)
 {
     uint32_t from = kw_atomic_get(p), t;
@@ -51,14 +59,16 @@ static void grows(const kw_atomic_t *p, uint32_t n)
     }
 }
 
-/* ---- module files ----------------------------------------------------------------------------------------------- */
+/* ---- module files -----------------------------------------------------------------------------------------------
+ * 모듈 파일 */
 enum { DRIVER, PAIR, PLAIN, FILES };
 KW_USED volatile struct { const void *data; uint32_t size; } file[FILES];
 KW_USED volatile uint32_t ready, go;
 
 static int load(uint32_t which, int argc, char *const argv[]) { return kw_mod_load(file[which].data, file[which].size, argc, argv); }
 
-/* 1: there is a module of this name. */
+/* 1: there is a module of this name.
+ * 1이면 이 이름의 모듈이 있다. */
 static int loaded(const char *name, kw_mod_status_t *out)
 {
     kw_mod_status_t list[4];
@@ -74,7 +84,8 @@ static int loaded(const char *name, kw_mod_status_t *out)
 
 static uint32_t refs(void) { return __atomic_load_n(&BUS->state->refs, __ATOMIC_ACQUIRE); }
 
-/* The driver cannot go, and nothing has changed by the attempt: the device works on. */
+/* The driver cannot go, and nothing has changed by the attempt: the device works on.
+ * 드라이버는 제거할 수 없고 시도해도 아무것도 바뀌지 않아 장치가 계속 동작한다. */
 static void driver_stays(uint32_t state)
 {
     kw_mod_status_t st;
@@ -91,20 +102,24 @@ static void no_driver(void)
     MUST(kw_dev_get(BUS) == KW_ENODEV && kw_spmi_reg_read(BUS, SLAVE, 0, &v) == KW_ENODEV);
 }
 
-/* ---- the driver and its users ------------------------------------------------------------------------------------- */
+/* ---- the driver and its users -------------------------------------------------------------------------------------
+ * 드라이버와 사용자 */
 static void driver_and_users(void)
 {
     uint32_t before = kw_mod_free_bytes(), n;
     int code = 99;
 
-    /* The device is there from the start, its driver is not. */
+    /* The device is there from the start, its driver is not.
+     * 장치는 처음부터 있지만 드라이버는 없다. */
     no_driver();
     MUST(load(PAIR, 0, NULL) == KW_OK && kw_mod_wait("pair", &code, WAIT) == KW_OK && code == 1);
 
-    /* Loaded: init() has registered the driver, and the driver core has given it the device. */
+    /* Loaded: init() has registered the driver, and the driver core has given it the device.
+     * 로드하면 init()이 드라이버를 등록하고 드라이버 코어가 장치를 연결한다. */
     MUST(load(DRIVER, 0, NULL) == KW_OK && kw_dev_is_ready(BUS) && refs() == 0u);
 
-    /* Two threads use it. */
+    /* Two threads use it.
+     * 두 스레드가 사용한다. */
     set_order(DRVMOD_USE);
     MUST(load(PAIR, 0, NULL) == KW_OK);
     grows(&good[0], 20);
@@ -112,7 +127,8 @@ static void driver_and_users(void)
     MUST(refs() == 2u);
     driver_stays(KW_DEV_READY);
 
-    /* The device sleeps: calls of its users end with KW_ENODEV, their references stay good, and it cannot lose its driver. */
+    /* The device sleeps: calls of its users end with KW_ENODEV, their references stay good, and it cannot lose its driver.
+     * 장치가 절전 상태이면 사용자 호출은 KW_ENODEV로 끝난다. 참조는 계속 유효하고 드라이버는 제거할 수 없다. */
     for (n = 0; n < 5u; n++) {
         MUST(kw_pm_suspend() == KW_OK && kw_dev_state(BUS) == KW_DEV_SUSPENDED);
         grows(&asleep[0], 2);
@@ -123,7 +139,8 @@ static void driver_and_users(void)
         grows(&good[1], 5);
     }
 
-    /* One of them leaves. The other one still holds the device. */
+    /* One of them leaves. The other one still holds the device.
+     * 한쪽이 떠나도 다른 쪽이 여전히 장치를 잡고 있다. */
     set_order(DRVMOD_ONE_LEAVES);
     for (n = 0; refs() != 1u; n++) {
         MUST(n < WAIT);
@@ -132,22 +149,26 @@ static void driver_and_users(void)
     driver_stays(KW_DEV_READY);
     grows(&good[1], 20);
 
-    /* The last one leaves: the driver can go. */
+    /* The last one leaves: the driver can go.
+     * 마지막 사용자도 떠나면 드라이버를 제거할 수 있다. */
     set_order(DRVMOD_END);
     MUST(kw_mod_wait("pair", &code, WAIT) == KW_OK && code == 0 && refs() == 0u);
-    MUST(kw_pm_suspend() == KW_OK);         /* but not while the device sleeps, also without users */
+    MUST(kw_pm_suspend() == KW_OK);         /* but not while the device sleeps, also without users
+                                             * 사용자가 없어도 장치가 절전 상태인 동안에는 안 된다 */
     driver_stays(KW_DEV_SUSPENDED);
     MUST(kw_pm_resume() == 0);
     MUST(kw_mod_unload("xspmi") == KW_OK && BUS->drv == NULL);
     no_driver();
     MUST(kw_mod_free_bytes() == before);
 
-    /* Once more, but the program is ended while it holds two references. They do not outlive it. */
+    /* Once more, but the program is ended while it holds two references. They do not outlive it.
+     * 이번에는 참조 두 개를 가진 상태에서 프로그램을 종료한다. 두 참조 모두 프로그램과 함께 사라진다. */
     set_order(DRVMOD_USE);
     MUST(load(DRIVER, 0, NULL) == KW_OK && load(PAIR, 0, NULL) == KW_OK);
     grows(&good[0], 5);
     grows(&good[1], 5);
-    set_order(DRVMOD_HOLD);                 /* a thread that is ended inside the driver would keep the lock of the bus */
+    set_order(DRVMOD_HOLD);                 /* a thread that is ended inside the driver would keep the lock of the bus
+                                             * 드라이버 안에서 스레드를 종료하면 버스 잠금을 놓지 못한다 */
     (void)kw_thread_sleep(20);
     MUST(refs() == 2u);
     driver_stays(KW_DEV_READY);
@@ -158,12 +179,14 @@ static void driver_and_users(void)
     MUST(kw_drv_irq_missed == 0u && kw_irq_spurious == 0u);
 }
 
-/* ---- a program of plain C ------------------------------------------------------------------------------------------- */
+/* ---- a program of plain C -------------------------------------------------------------------------------------------
+ * 일반 C 프로그램 */
 static int plain(int argc, char *const argv[], kw_mod_status_t *st)
 {
     int code = 0;
 
-    MUST(load(PLAIN, argc, argv) == KW_OK && loaded("plain", st) && st->type == KW_MOD_APP);     /* less urgent than this thread */
+    MUST(load(PLAIN, argc, argv) == KW_OK && loaded("plain", st) && st->type == KW_MOD_APP);     /* less urgent than this thread
+         * 이 스레드보다 우선순위가 낮다 */
     MUST(kw_mod_wait("plain", &code, WAIT) == KW_OK && !loaded("plain", st + 1));
     return code;
 }
@@ -178,12 +201,14 @@ static void plain_program(void)
     MUST(plain(4, args, st) == 42);
     MUST(plain(0, NULL, st) == -1);
     MUST(plain(1, again, st) == 1 && plain(1, again, st) == 1);
-    at = (uint32_t)plain(1, where, st);                         /* on its own stack, inside its block */
+    at = (uint32_t)plain(1, where, st);                         /* on its own stack, inside its block
+                                                                 * 자체 블록 안에 있는 자기 스택에서 */
     MUST(at >= (uintptr_t)st[0].base && at < (uintptr_t)st[0].base + st[0].size);
     MUST(kw_mod_free_bytes() == before);
 }
 
-/* ---- start ------------------------------------------------------------------------------------------------------------ */
+/* ---- start ------------------------------------------------------------------------------------------------------------
+ * 시작 */
 static kw_thread_t host_thread;
 static uint32_t host_stack[384] TEST_STACK;
 

@@ -1,4 +1,5 @@
-/* Host tests: the board under test with eMMC alone: no SPI NOR, no recovery stream. */
+/* Host tests: the board under test with eMMC alone: no SPI NOR, no recovery stream.
+ * 호스트 테스트에서 대상 보드에 eMMC만 남긴다. SPI NOR와 복구 스트림은 없다. */
 / {
     chosen {
         kw,boot-media = <1>;

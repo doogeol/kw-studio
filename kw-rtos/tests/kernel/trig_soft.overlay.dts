@@ -1,4 +1,5 @@
-/* A spare line for the soft stage of the triggers. The driver core serves it: kw_soc_irq() is not needed. */
+/* A spare line for the soft stage of the triggers. The driver core serves it: kw_soc_irq() is not needed.
+ * 트리거의 소프트 단계용 여분 라인이다. 드라이버 코어가 처리하므로 kw_soc_irq()는 필요 없다. */
 &bus {
 	trig_soft: trig-soft {
 		compatible = "kw,trig-soft";

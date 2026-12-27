@@ -21,13 +21,17 @@ from .thumb import REG, make_decoder
 
 M = 0xFFFFFFFF
 NEVER = 1 << 62                                   # "no SysTick interrupt is scheduled"
+                                                  # 예약된 SysTick 인터럽트가 없다.
 CALL_RETURN = 0xDEADBEEE                          # return address used by Cpu.call()
+                                                  # Cpu.call()이 쓰는 복귀 주소
 NMI, HARDFAULT, SVCALL, PENDSV, SYSTICK = 2, 3, 11, 14, 15
 ALWAYS_ENABLED = 1 << NMI | 1 << HARDFAULT | 1 << SVCALL | 1 << PENDSV | 1 << SYSTICK
 FAULT_LEVEL = 1 << NMI | 1 << HARDFAULT           # active exceptions with a negative priority
+                                                  # 우선순위가 음수인 활성 예외
 EXC_NAMES = {0: 'Thread', NMI: 'NMI', HARDFAULT: 'HardFault', SVCALL: 'SVCall', PENDSV: 'PendSV',
              SYSTICK: 'SysTick'}
 # What a call() that fails puts back, besides the registers and flags: the mode, the stacks and the sleep state.
+# call() 실패 시 레지스터와 플래그 외에 모드, 스택과 절전 상태도 복원한다.
 CONTEXT = ('thumb', 'ipsr', 'active', '_primask', '_control', '_other_sp', '_psp_active', 'sleeping', '_busy')
 
 
@@ -84,35 +88,49 @@ class Cpu:
     def __init__(self, machine, index):
         self.machine, self.index = machine, index
         self.refill = 2                           # pipeline refill cycles of a taken branch
+                                                  # 분기가 일어날 때 파이프라인을 다시 채우는 사이클 수
         self._regs = [0] * 16                     # r0..r12, the active SP, LR, PC (address of the next instruction)
+                                                  # r0..r12, 현재 SP, LR, PC(다음 명령 주소)
         self._view = Registers(self)
         self.flags = [0, 0, 0, 0]                 # APSR N, Z, C, V
+                                                  # APSR의 N, Z, C, V
         self.prio = [0, -3, -2, -1] + [0] * 44    # priority by exception number
+                                                  # 예외 번호별 우선순위
         self.cycles = self._skew = 0              # clock; clocks that did not start an instruction
+                                                  # 클록 수와 명령을 시작하지 않은 클록 수
         self._busy = self._entry_cost = 0         # cycle-weighted schedule: remaining / extra cycles
+                                                  # 사이클 가중 스케줄의 남은 사이클과 추가 사이클
         self._weighted = False
         self._trace = None
         self._stop_at = None
         self._hist = deque(maxlen=16)             # addresses of the last executed instructions
+                                                  # 최근 실행한 명령의 주소
         self._raw = machine.bus.accessors(index, self._scs_read, self._scs_write)
         self._code = {}                           # decoded instructions by address
+                                                  # 주소별로 디코드한 명령
         self._decode = make_decoder(self, self._raw, machine.bus.fetch)
         self._clear()
 
     # ---- state ------------------------------------------------------------------------------------------
+    # 상태
 
     def _clear(self):
         self._regs[:] = [0] * 14 + [M, 0]
         self.flags[:] = 0, 0, 0, 0
         self.thumb, self.ipsr, self._primask, self._control = 1, 0, 0, 0
         self._other_sp, self._psp_active = 0, False          # the banked stack pointer
+                                                             # 뱅크별 스택 포인터
         self.pending, self.active, self.enabled = 0, 0, ALWAYS_ENABLED   # bit masks by exception number
+            # 예외 번호별 비트 마스크
         self.prio[4:] = [0] * 44
         self.scr = 0
         self.st_csr, self.st_rvr, self.st_cvr = 4, 0, 0      # SysTick as of clock st_t; CLKSOURCE is always 1
+                                                             # 클록 st_t 시점의 SysTick이다. CLKSOURCE는 항상 1이다.
         self.st_t, self._st_fire = self.cycles, NEVER
         self.sleeping, self._halted, self.event = False, False, False     # sleeping: False, 'wfi' or 'wfe'
+            # 절전 상태는 False, 'wfi', 'wfe' 중 하나다.
         self.fault_reason, self._faults = None, deque(maxlen=4)           # the last fault; the last few, for report()
+            # 마지막 fault와 report()용 최근 fault 몇 개
         self._busy = 0
         self.attn = True
 
@@ -154,6 +172,7 @@ class Cpu:
 
     @xpsr.setter
     def xpsr(self, value):                        # sets the flags and the T bit; IPSR is left alone
+                                                  # 플래그와 T 비트를 설정하고 IPSR은 그대로 둔다.
         self.flags[:] = value >> 31 & 1, value >> 30 & 1, value >> 29 & 1, value >> 28 & 1
         self.thumb = value >> 24 & 1
         self.attn = True
@@ -173,6 +192,7 @@ class Cpu:
 
     @control.setter
     def control(self, value):                     # SPSEL is writable in thread mode only
+                                                  # SPSEL은 스레드 모드에서만 쓸 수 있다.
         self._control = self._control & 2 if self.ipsr else value & 2
         self._select_sp(bool(self._control & 2))
         self.attn = True
@@ -228,17 +248,20 @@ class Cpu:
 
     def _pend(self, mask):
         if mask & ~self.pending and self.scr & 0x10:          # SCR.SEVONPEND
+                                                              # SCR.SEVONPEND 비트
             self.event = True
         self.pending |= mask
         self.attn = True
 
     # ---- instruction fetch ------------------------------------------------------------------------------------------------
+    # 명령 인출
 
     def _fetch(self, pc):
         """Slow path of instruction fetch: validate and decode the instruction at pc."""
         if pc == self._stop_at:
             raise Stop
         if pc >> 29 in (2, 5, 6, 7):              # peripheral, device and system regions are execute-never
+                                                  # 주변 장치, 장치와 시스템 영역에서는 명령 실행이 금지된다
             raise Fault(f"instruction fetch at {pc:#010x} is not permitted")
         op = self._code[pc] = self._decode(pc)
         self.machine.bus.mark_code(pc)
@@ -248,6 +271,7 @@ class Cpu:
     def _forget(self, lo, hi):
         """Drop the decoded instructions that overlap [lo, hi).  True if there were any."""
         hit, first, cache = False, (lo & ~1) - 2, self._code          # a 32-bit instruction may start 2 bytes earlier
+            # 32비트 명령은 2바이트 앞에서 시작할 수 있다
         for key in range(first, hi, 2) if hi - first < 2 * len(cache) else [k for k in cache if first <= k < hi]:
             if key in cache and key + cache[key].size > lo:
                 del cache[key]
@@ -255,6 +279,7 @@ class Cpu:
         return hit
 
     # ---- exceptions ---------------------------------------------------------------------------------------
+    # 예외
 
     def _base_priority(self):
         """Priority of the highest priority active exception; 256 in thread mode."""
@@ -323,19 +348,24 @@ class Cpu:
         R = self._regs
         sp = R[13]
         frame = sp - 0x20 & 0xFFFFFFF8            # 8-byte aligned: CCR.STKALIGN is always 1
+                                                  # 8바이트 정렬이다. CCR.STKALIGN은 항상 1이다.
         lr = 0xFFFFFFF1 if self.ipsr else 0xFFFFFFFD if self._psp_active else 0xFFFFFFF9
         write32 = self._raw[5]
         try:
             for i, word in enumerate((R[0], R[1], R[2], R[3], R[12], R[14], R[15],
                                       self.xpsr | (sp & 4) << 7)):       # xPSR bit 9: SP was not aligned
+                                          # xPSR 비트 9는 SP가 정렬되지 않았음을 나타낸다.
                 write32(frame + 4 * i & M, word)
         except Fault as fault:                    # derived exception, B1.5.11
+                                                  # 파생 예외(B1.5.11)
             if self.active & FAULT_LEVEL:
                 raise EmuError(f"lockup: {fault} while stacking for {exc_name(number)}", self) from None
             self._note_fault(f"{fault} (stacking for {exc_name(number)})")
             if number == NMI:                     # the NMI has the higher priority and goes first
+                                                  # NMI의 우선순위가 더 높아 먼저 실행된다.
                 self.pending |= 1 << HARDFAULT
             else:                                 # the original exception stays pending
+                                                  # 원래 예외는 계속 대기한다.
                 number = HARDFAULT
         R[13] = frame
         self._vector_to(number, lr)
@@ -345,6 +375,7 @@ class Cpu:
         try:
             vector = self._raw[2](4 * number)
         except Fault as fault:                    # derived exception, too; NMI and HardFault cannot do without a vector
+                                                  # 이것도 파생 예외다. NMI와 HardFault에는 벡터가 꼭 필요하다.
             reason = f"{fault} (vector of {exc_name(number)})"
             if number <= HARDFAULT:
                 raise EmuError(f"lockup: {reason}", self) from None
@@ -372,6 +403,7 @@ class Cpu:
         self.active &= ~(1 << number)
         following = self._ready()
         if following:                             # tail-chaining, B1.5.12: the frame is not popped, valid or not
+                                                  # 꼬리 연결(B1.5.12)에서는 유효 여부와 관계없이 프레임을 꺼내지 않는다.
             self._vector_to(following, value)
             return
         self._control = 2 if kind == 13 else 0
@@ -382,14 +414,18 @@ class Cpu:
         try:
             words = [read32(frame + 4 * i & M) for i in range(8)]
         except Fault as fault:                    # B1.5.8: lockup on the main stack, else a derived HardFault
+                                                  # B1.5.8에 따라 메인 스택이면 lockup, 아니면 파생 HardFault다.
             if kind != 13:
                 raise EmuError(f"lockup: {fault} while unstacking", self) from None
             self._note_fault(f"{fault} (unstacking on exception return)")
             self._vector_to(HARDFAULT, value)     # the frame stays where it is
+                                                  # 프레임은 제자리에 둔다.
             return
         R[0], R[1], R[2], R[3], R[12], R[14], pc, psr = words
         R[13] = (frame + 0x20 | psr >> 7 & 4) & M             # xPSR bit 9: undo the alignment padding
+                                                              # xPSR 비트 9를 보고 정렬 패딩을 되돌린다.
         R[15] = pc & 0xFFFFFFFE                               # bit 0 of the stacked PC is ignored
+                                                              # 스택에 저장한 PC의 비트 0은 무시한다.
         self.flags[:] = psr >> 31 & 1, psr >> 30 & 1, psr >> 29 & 1, psr >> 28 & 1
         self.thumb, self.ipsr = psr >> 24 & 1, psr & 0x3F
         if (kind == 1) != (self.ipsr != 0):
@@ -398,6 +434,7 @@ class Cpu:
         self.event = True
         self.attn = True
         if kind != 1 and self.scr & 2 and not self._ready(wfi=True):       # SCR.SLEEPONEXIT
+            # SCR.SLEEPONEXIT 비트
             self.sleeping = 'wfi'
 
     def _active_names(self):
@@ -425,6 +462,7 @@ class Cpu:
         self._enter(HARDFAULT)
 
     # ---- instructions that need the core --------------------------------------------------------------------
+    # 코어가 필요한 명령
 
     def _bx_write_pc(self, target):
         """BXWritePC outside the common case: exception return, or an interworking branch."""
@@ -434,6 +472,7 @@ class Cpu:
             self._regs[15] = target & 0xFFFFFFFE
             if not target & 1:
                 self.thumb = 0                    # faults before the next instruction
+                                                  # 다음 명령 전의 fault
                 self.attn = True
 
     def _svc(self):
@@ -441,8 +480,10 @@ class Cpu:
         if self.prio[SVCALL] < self._exec_priority():
             self._pend(1 << SVCALL)
         elif self.active & FAULT_LEVEL:           # lockup
+                                                  # 코어 잠김(lockup)
             raise Fault(reason)
         else:                                     # B1.5.4: a HardFault, but with the return address of an SVCall
+                                                  # B1.5.4의 HardFault지만 복귀 주소는 SVCall의 것이다.
             self._note_fault(reason)
             self._pend(1 << HARDFAULT)
 
@@ -456,6 +497,7 @@ class Cpu:
 
     def _mrs(self, sysm):
         if sysm < 8:                              # xPSR combinations; EPSR reads as zero
+                                                  # xPSR 조합이다. EPSR은 0으로 읽힌다.
             return (self.ipsr if sysm & 1 else 0) | (0 if sysm & 4 else self.xpsr & 0xF0000000)
         if sysm == 20:
             return self._control
@@ -488,9 +530,11 @@ class Cpu:
 
     def _sev(self):
         for cpu in self.machine.cores:            # a sleeping core looks at it every clock
+                                                  # 잠든 코어는 매 클록마다 확인한다.
             cpu.event = True
 
     # ---- system control space -------------------------------------------------------------------------------
+    # 시스템 제어 공간
 
     def _st_sync(self):
         """Bring the lazily evaluated SysTick up to the current clock and schedule its next interrupt."""
@@ -500,7 +544,9 @@ class Cpu:
         self._st_fire = NEVER
         if csr & 1:
             first = count or reload and reload + 1            # clocks until the count next becomes zero
+                                                              # 다음에 카운트가 0이 될 때까지의 클록 수
             if first and elapsed >= first:                    # it did: COUNTFLAG, interrupt, maybe wrapped
+                                                              # 0이 됐다. COUNTFLAG와 인터럽트를 처리하고 값이 순환했을 수도 있다.
                 count = reload - (elapsed - first - 1) % (reload + 1)
                 self.st_csr = csr | 0x10000
                 if csr & 2:
@@ -509,6 +555,7 @@ class Cpu:
                 count -= elapsed
             elif reload and elapsed:
                 count = reload - elapsed + 1                  # reloaded on the first clock
+                                                              # 첫 클록에 다시 로드했다.
             self.st_cvr = count
             first = count or reload and reload + 1
             if first and csr & 2:
@@ -519,6 +566,7 @@ class Cpu:
             raise EmuError(f"UNPREDICTABLE: {size}-byte read of the system control space at {addr:#010x}", self)
         reg = addr & 0xFFF
         if reg == 0x010:                          # SYST_CSR; reading clears COUNTFLAG
+                                                  # SYST_CSR을 읽으면 COUNTFLAG가 지워진다.
             self._st_sync()
             value, self.st_csr = self.st_csr, self.st_csr & 7
             return value
@@ -528,32 +576,42 @@ class Cpu:
             self._st_sync()
             return self.st_cvr
         if reg == 0x01C:                          # SYST_CALIB: no reference clock, TENMS unknown
+                                                  # SYST_CALIB에 기준 클록이 없고 TENMS는 알 수 없다.
             return 0x80000000
         if reg in (0x100, 0x180):                 # NVIC_ISER / ICER
+                                                  # NVIC_ISER / ICER 레지스터
             return self.enabled >> 16
         if reg in (0x200, 0x280):                 # NVIC_ISPR / ICPR
+                                                  # NVIC_ISPR / ICPR 레지스터
             return self.pending >> 16
         if 0x400 <= reg < 0x420:                  # NVIC_IPR0-7
+                                                  # NVIC_IPR0-7 레지스터
             return sum(self.prio[reg - 0x400 + 16 + i] << 8 * i for i in range(4))
         if reg == 0xD00:                          # CPUID: Cortex-M0 r0p0
+                                                  # CPUID는 Cortex-M0 r0p0이다
             return 0x410CC200
         if reg == 0xD04:                          # ICSR
+                                                  # ICSR 레지스터
             pending = self.pending
             return ((pending >> NMI & 1) << 31 | (pending >> PENDSV & 1) << 28 | (pending >> SYSTICK & 1) << 26 |
                     (pending >> 16 != 0) << 22 | self._best_pending() << 12 | self.ipsr)
         if reg == 0xD0C:                          # AIRCR: VECTKEYSTAT, little endian
+                                                  # AIRCR의 VECTKEYSTAT, 리틀 엔디언
             return 0xFA050000
         if reg == 0xD10:
             return self.scr
         if reg == 0xD14:                          # CCR: STKALIGN and UNALIGN_TRP read as one
+                                                  # CCR에서 STKALIGN과 UNALIGN_TRP는 1로 읽힌다.
             return 0x208
         if reg == 0xD1C:
             return self.prio[SVCALL] << 24
         if reg == 0xD20:
             return self.prio[PENDSV] << 16 | self.prio[SYSTICK] << 24
         if reg == 0xD24:                          # SHCSR.SVCALLPENDED
+                                                  # SHCSR.SVCALLPENDED 비트
             return (self.pending >> SVCALL & 1) << 15
         return 0                                  # reserved: RAZ/WI
+                                                  # 예약 영역으로 RAZ/WI다.
 
     def _scs_write(self, addr, size, value):
         if size != 4:
@@ -561,12 +619,14 @@ class Cpu:
         reg = addr & 0xFFF
         self.attn = True
         if reg in (0x010, 0x014, 0x018):          # SysTick
+                                                  # SysTick 타이머
             self._st_sync()
             if reg == 0x010:
                 self.st_csr = self.st_csr & 0x10000 | value & 3 | 4
             elif reg == 0x014:
                 self.st_rvr = value & 0xFFFFFF
             else:                                 # any write clears the counter and COUNTFLAG
+                                                  # 어떤 값이든 쓰면 카운터와 COUNTFLAG가 지워진다.
                 self.st_cvr = 0
                 self.st_csr &= 7
             self._st_sync()
@@ -582,9 +642,11 @@ class Cpu:
             for i in range(4):
                 self.prio[reg - 0x400 + 16 + i] = value >> 8 * i & 0xC0
         elif reg == 0xD04:                        # ICSR: NMIPENDSET, PENDSVSET/CLR, PENDSTSET/CLR
+                                                  # ICSR의 NMIPENDSET, PENDSVSET/CLR, PENDSTSET/CLR
             self._pend((value >> 31 & 1) << NMI | (value >> 28 & 1) << PENDSV | (value >> 26 & 1) << SYSTICK)
             self.pending &= ~((value >> 27 & 1) << PENDSV | (value >> 25 & 1) << SYSTICK)
         elif reg == 0xD0C:                        # AIRCR: only SYSRESETREQ, and only with the key
+                                                  # AIRCR은 키가 있을 때만 SYSRESETREQ를 처리한다.
             if value >> 16 == 0x05FA and value & 4:
                 self.machine.stop('sysresetreq')
         elif reg == 0xD10:
@@ -600,6 +662,7 @@ class Cpu:
                 self.pending &= ~(1 << SVCALL)
 
     # ---- running --------------------------------------------------------------------------------------------
+    # 실행
 
     def tick(self):
         """One clock of this core: start the next instruction unless the core is busy, asleep or halted.
@@ -607,8 +670,10 @@ class Cpu:
         self.cycles = now = self.cycles + 1
         ran = bool(self._busy) or not self.attn or not self._service()
         if not ran:                               # halted or asleep
+                                                  # 멈췄거나 잠든 상태
             self._skew += 1
         elif self._busy:                          # cycle-weighted: inside an instruction or an exception entry
+                                                  # 사이클 가중 방식으로 명령 실행 또는 예외 진입 도중이다.
             self._busy -= 1
             self._skew += 1
         else:
@@ -662,11 +727,13 @@ class Cpu:
             R[:], self.flags[:] = before, flags
             vars(self).update(context)
             self.pending &= ~(1 << HARDFAULT)     # one that the function has left behind
+                                                  # 함수가 남긴 것
             self.attn = True
             if isinstance(error, Fault):
                 raise EmuError(f"call: {error} (stack arguments)", self) from None
             raise
         if context['_psp_active']:                # the function may have changed CONTROL.SPSEL
+                                                  # 함수가 CONTROL.SPSEL을 바꿨을 수 있다.
             self.psp = before[13]
         else:
             self.msp = before[13]
@@ -674,6 +741,7 @@ class Cpu:
         return R[0]
 
     # ---- diagnostics ----------------------------------------------------------------------------------------
+    # 진단
 
     def report(self, reason):
         """Multi-line description of the core for EmuError."""
@@ -687,6 +755,7 @@ class Cpu:
         lines.append(f"  steps = {self.steps}   cycles = {self.cycles}   pending = {self.pending:#x}   "
                      f"active = {self._active_names()}   sleeping = {self.sleeping}")
         for step, fault, pc, mode in self._faults:            # oldest first
+                                                              # 오래된 것부터
             lines.append(f"  fault in step {step} ({mode}): {fault}; pc = {pc:08x} {where(pc) or ''}".rstrip())
         for name, value in (("pc", R[15]), ("lr", R[14] & ~1)):
             if where(value):

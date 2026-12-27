@@ -1,4 +1,5 @@
-/* Behavioural model of a RISC-V CLINT: see clint_model.h. */
+/* Behavioural model of a RISC-V CLINT: see clint_model.h.
+ * RISC-V CLINT의 동작 모델이다. clint_model.h를 참고한다. */
 #include <string.h>
 #include "clint_model.h"
 
@@ -22,7 +23,8 @@ static void update(struct clint_model *m)
     }
 }
 
-/* The 64-bit register that holds the word at `off`, or NULL. `t`: where to put mtime. */
+/* The 64-bit register that holds the word at `off`, or NULL. `t`: where to put mtime.
+ * off 위치의 워드가 들어 있는 64비트 레지스터 또는 NULL이다. t는 mtime을 저장할 곳이다. */
 static uint64_t *wide(struct clint_model *m, uint32_t off, uint64_t *t)
 {
     if (off >= CLINT_MODEL_MTIMECMP(0) && off < CLINT_MODEL_MTIMECMP(m->harts))

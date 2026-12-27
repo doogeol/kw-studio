@@ -1,9 +1,11 @@
 /* kw-rtos data passing: queue (FIFO/LIFO), stack, pipe, mailbox, poll,
- * ring buffer. */
+ * ring buffer.
+ * kw-rtos의 데이터 전달 기능이다. 큐(FIFO/LIFO), 스택, 파이프, 메일박스, 폴링과 링 버퍼를 제공한다. */
 #include <string.h>
 #include "kw_internal.h"
 
-/* Deadline helper for calls that may have to wait more than once. */
+/* Deadline helper for calls that may have to wait more than once.
+ * 여러 번 대기할 수 있는 호출을 위한 기한 계산 함수다. */
 struct deadline {
     int timed;
     kw_tick_t at;
@@ -20,7 +22,8 @@ static int deadline_passed(const struct deadline *d)
     return d->timed && d->at <= kw_now_locked();
 }
 
-/* ---- queue ------------------------------------------------------------- */
+/* ---- queue -------------------------------------------------------------
+ * 큐 */
 #define LINK(item) (*(void **)(item))
 
 void kw_queue_init(kw_queue_t *q)
@@ -58,17 +61,20 @@ static void *queue_pop(kw_queue_t *q)
     return item;
 }
 
-enum { AT_TAIL, AT_HEAD, KEEP };         /* KEEP: at the tail, also if a getter waits (kw_queue_append_keep()) */
+enum { AT_TAIL, AT_HEAD, KEEP };         /* KEEP: at the tail, also if a getter waits (kw_queue_append_keep())
+                                          * KEEP이면 수신자가 기다려도 큐 끝에 둔다(kw_queue_append_keep()) */
 
 /* Kernel lock held. In place in both callers: a function of its own costs an interrupt that submits work a stack frame more
- * (tests/emu/kernel/run_stack.py), and the second caller is only in images with delayed work. */
+ * (tests/emu/kernel/run_stack.py), and the second caller is only in images with delayed work.
+ * 커널 잠금을 잡은 상태다. 두 호출 위치에 코드를 직접 넣는다. 별도 함수로 만들면 작업을 제출하는 인터럽트에 스택 프레임 하나가
+ * 더 필요하고(tests/emu/kernel/run_stack.py), 두 번째 호출은 지연 작업을 쓰는 이미지에만 있기 때문이다. */
 static inline __attribute__((always_inline)) void queue_insert_slow(kw_queue_t *q, void *item, int how)
 {
     kw_thread_t *w;
 
     kw_slow_enter(&q->lock, &q->nwait);
     w = kw_waitq_first(&q->waitq);
-    if (w && how != KEEP) {             /* hand over to a waiting getter */
+    if (w && how != KEEP) {             /* hand over to a waiting getter / 대기 중인 수신자에게 직접 전달한다 */
         w->wait_data = item;
     } else {
         queue_link(q, item, how == AT_HEAD);
@@ -82,7 +88,7 @@ static inline __attribute__((always_inline)) void queue_insert_slow(kw_queue_t *
 static void queue_insert(kw_queue_t *q, void *item, int how)
 {
     uint32_t skey = kw_spin_lock(&q->lock);
-    int alone = !kw_nwait(&q->nwait);   /* no getter or poller to wake */
+    int alone = !kw_nwait(&q->nwait);   /* no getter or poller to wake / 깨울 수신자나 폴링 중인 스레드가 없다 */
     kw_key_t key;
 
     if (alone)
@@ -104,7 +110,7 @@ void kw_queue_append_keep_locked(kw_queue_t *q, void *item) { queue_insert_slow(
 void *kw_queue_get(kw_queue_t *q, uint32_t timeout)
 {
     uint32_t skey = kw_spin_lock(&q->lock);
-    void *item = queue_pop(q);          /* taking never needs to wake anyone */
+    void *item = queue_pop(q);          /* taking never needs to wake anyone / 꺼낼 때는 아무도 깨울 필요가 없다 */
     kw_thread_t *cur;
     kw_key_t key;
 
@@ -114,7 +120,7 @@ void *kw_queue_get(kw_queue_t *q, uint32_t timeout)
 
     key = kw_lock();
     kw_slow_enter(&q->lock, &q->nwait);
-    item = queue_pop(q);                /* appended in the meantime? */
+    item = queue_pop(q);                /* appended in the meantime? / 그사이에 추가됐는지 확인한다 */
     if (item) {
         kw_slow_leave(&q->lock, &q->nwait);
         kw_unlock(key);
@@ -165,11 +171,13 @@ int kw_queue_remove(kw_queue_t *q, void *item)
     return r;
 }
 
-/* ---- stack ------------------------------------------------------------- */
+/* ---- stack -------------------------------------------------------------
+ * 스택 */
 int kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap)
 {
     if (!kw_area_ok(buf, sizeof(*buf), cap))
-        cap = 0;                        /* always full, always empty: buf is never touched */
+        cap = 0;                        /* always full, always empty: buf is never touched
+                                         * 항상 가득 찬 동시에 비어 있다. buf에는 절대 접근하지 않는다. */
     kw_list_init(&s->waitq);
     s->base = buf;
     s->cap = cap;
@@ -186,7 +194,7 @@ int kw_stack_push(kw_stack_t *s, uintptr_t value)
     kw_key_t key;
     int r = KW_OK;
 
-    if (!kw_nwait(&s->nwait)) {         /* nobody waiting to pop */
+    if (!kw_nwait(&s->nwait)) {         /* nobody waiting to pop / 꺼내려고 기다리는 스레드가 없다 */
         if (s->top < s->cap)
             s->base[s->top++] = value;
         else
@@ -233,7 +241,7 @@ int kw_stack_pop(kw_stack_t *s, uintptr_t *value, uint32_t timeout)
 
     key = kw_lock();
     kw_slow_enter(&s->lock, &s->nwait);
-    if (s->top) {                       /* pushed in the meantime */
+    if (s->top) {                       /* pushed in the meantime / 그사이에 값이 들어왔다 */
         *value = s->base[--s->top];
         kw_slow_leave(&s->lock, &s->nwait);
         kw_unlock(key);
@@ -247,11 +255,13 @@ int kw_stack_pop(kw_stack_t *s, uintptr_t *value, uint32_t timeout)
     return r;
 }
 
-/* ---- pipe -------------------------------------------------------------- */
+/* ---- pipe --------------------------------------------------------------
+ * 파이프 */
 int kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size)
 {
     if (!kw_area_ok(buf, 1, size))
-        size = 0;                        /* always full, always empty: buf is never touched */
+        size = 0;                        /* always full, always empty: buf is never touched
+                                          * 항상 가득 찬 동시에 비어 있다. buf에는 절대 접근하지 않는다. */
     kw_list_init(&p->rq);
     kw_list_init(&p->wq);
     p->buf = (uint8_t *)buf;
@@ -268,7 +278,8 @@ static void wake_all(kw_list_t *q)
         kw_unblock(kw_waitq_first(q), KW_OK);
 }
 
-/* Copy in / out as much as fits. p->lock held. Return the byte count. */
+/* Copy in / out as much as fits. p->lock held. Return the byte count.
+ * p->lock을 잡고 들어가는 만큼 복사해 넣거나 꺼낸다. 바이트 수를 반환한다. */
 static uint32_t pipe_put(kw_pipe_t *p, const uint8_t *src, uint32_t len)
 {
     uint32_t n = p->size - p->count, first;
@@ -279,7 +290,8 @@ static uint32_t pipe_put(kw_pipe_t *p, const uint8_t *src, uint32_t len)
         first = n;
     memcpy(p->buf + p->tail, src, first);
     memcpy(p->buf, src + first, n - first);
-    p->tail = n >= p->size - p->tail ? n - (p->size - p->tail) : p->tail + n;    /* also with a size of 0 */
+    p->tail = n >= p->size - p->tail ? n - (p->size - p->tail) : p->tail + n;    /* also with a size of 0
+         * 크기가 0일 때도 같다 */
     p->count += n;
     return n;
 }
@@ -304,7 +316,8 @@ int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout
     struct deadline dl;
     kw_key_t key;
 
-    /* All of it fits and nobody is waiting to read: no kernel lock. */
+    /* All of it fits and nobody is waiting to read: no kernel lock.
+     * 전부 들어가고 읽기를 기다리는 스레드가 없으므로 커널 잠금이 필요 없다. */
     skey = kw_spin_lock(&p->lock);
     if (!kw_nwait(&p->nwait) && p->size - p->count >= len) {
         (void)pipe_put(p, src, len);
@@ -326,8 +339,8 @@ int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->wq, dl.timed, dl.at);
-        (void)kw_wait_block(&key, &p->lock, &p->nwait);     /* still counted: no moment in */
-        kw_raw_lock(&p->lock);                              /* which the pipe could go */
+        (void)kw_wait_block(&key, &p->lock, &p->nwait);     /* still counted: no moment in / 여전히 대기자 수에 포함되므로 */
+        kw_raw_lock(&p->lock);                              /* which the pipe could go / 그사이에 파이프가 사라질 틈이 없다 */
     }
     kw_slow_leave(&p->lock, &p->nwait);
     kw_unlock(key);
@@ -343,7 +356,8 @@ int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
     struct deadline dl;
     kw_key_t key;
 
-    /* Data is there and no writer is blocked: no kernel lock. */
+    /* Data is there and no writer is blocked: no kernel lock.
+     * 데이터가 있고 대기 중인 쓰기 스레드가 없어 커널 잠금이 필요 없다. */
     skey = kw_spin_lock(&p->lock);
     if (!kw_nwait(&p->nwait) && (p->count || !len)) {
         n = pipe_take(p, dst, len);
@@ -365,8 +379,8 @@ int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->rq, dl.timed, dl.at);
-        (void)kw_wait_block(&key, &p->lock, &p->nwait);     /* still counted: no moment in */
-        kw_raw_lock(&p->lock);                              /* which the pipe could go */
+        (void)kw_wait_block(&key, &p->lock, &p->nwait);     /* still counted: no moment in / 여전히 대기자 수에 포함되므로 */
+        kw_raw_lock(&p->lock);                              /* which the pipe could go / 그사이에 파이프가 사라질 틈이 없다 */
     }
     kw_slow_leave(&p->lock, &p->nwait);
     kw_unlock(key);
@@ -375,14 +389,16 @@ int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
     return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_ETIMEOUT;
 }
 
-/* ---- mailbox ----------------------------------------------------------- */
+/* ---- mailbox -----------------------------------------------------------
+ * 메일박스 */
 void kw_mbox_init(kw_mbox_t *mb)
 {
     kw_list_init(&mb->txq);
     kw_list_init(&mb->rxq);
 }
 
-/* Copy from the sender's message to the receiver's and report back. */
+/* Copy from the sender's message to the receiver's and report back.
+ * 송신 메시지를 수신 메시지로 복사한 뒤 결과를 알린다. */
 static void mbox_transfer(kw_mbox_msg_t *tx, kw_thread_t *sender,
                           kw_mbox_msg_t *rx)
 {
@@ -453,7 +469,8 @@ int kw_mbox_get(kw_mbox_t *mb, kw_mbox_msg_t *msg, uint32_t timeout)
     return kw_wait_commit(key);
 }
 
-/* ---- poll -------------------------------------------------------------- */
+/* ---- poll --------------------------------------------------------------
+ * 폴링 */
 void kw_poll_event_init(kw_poll_event_t *ev, uint8_t type, void *obj, uint32_t arg)
 {
     kw_list_init(&ev->node);
@@ -475,7 +492,8 @@ static kw_list_t *poll_list(const kw_poll_event_t *ev)
     return NULL;
 }
 
-/* Waiter counter of the object behind an event (NULL: always slow path). */
+/* Waiter counter of the object behind an event (NULL: always slow path).
+ * 이벤트에 연결된 객체의 대기자 수다. NULL이면 항상 느린 경로를 쓴다. */
 static uint32_t *poll_nwait(const kw_poll_event_t *ev)
 {
     switch (ev->type) {
@@ -487,7 +505,8 @@ static uint32_t *poll_nwait(const kw_poll_event_t *ev)
     return NULL;
 }
 
-/* Lock of the object behind an event (NULL: the kernel lock covers it). */
+/* Lock of the object behind an event (NULL: the kernel lock covers it).
+ * 이벤트에 연결된 객체의 잠금이다. NULL이면 커널 잠금으로 보호한다. */
 static kw_spinlock_t *poll_lock(const kw_poll_event_t *ev)
 {
     switch (ev->type) {
@@ -500,7 +519,8 @@ static kw_spinlock_t *poll_lock(const kw_poll_event_t *ev)
 }
 
 /* Word-sized reads without the object lock: a hint. kw_poll() decides with
- * poll_cond_sync() after it has counted itself in. */
+ * poll_cond_sync() after it has counted itself in.
+ * 객체 잠금 없이 한 워드씩 읽은 값은 참고용이다. kw_poll()은 자신을 대기자 수에 포함한 뒤 poll_cond_sync()로 결정한다. */
 static int poll_cond(const kw_poll_event_t *ev)
 {
     switch (ev->type) {
@@ -516,7 +536,10 @@ static int poll_cond(const kw_poll_event_t *ev)
 /* The look that decides whether kw_poll() sleeps: after nwait was raised,
  * under the object's own lock (kernel lock held: order kernel -> object).
  * A fast path that changes the object holds that lock from its nwait check
- * to its change, so one of the two always sees the other. */
+ * to its change, so one of the two always sees the other.
+ * kw_poll()이 대기할지 결정하는 검사다. nwait를 올린 뒤 객체 잠금을 잡고 검사한다. 커널 잠금을 이미 잡았으므로 순서는 커널에서
+ * 객체 순이다. 객체를 바꾸는 빠른 경로는 nwait를 확인할 때부터 변경할 때까지 이 잠금을 잡으므로 둘 중 하나는 항상 상대를
+ * 감지한다. */
 static int poll_cond_sync(const kw_poll_event_t *ev)
 {
     kw_spinlock_t *l = poll_lock(ev);
@@ -537,7 +560,9 @@ void kw_poll_notify(kw_list_t *pollq)
         kw_poll_event_t *ev = KW_CONTAINER(n, kw_poll_event_t, node);
         kw_thread_t *t = ev->poller;
         /* A registered poller that is still blocked is blocked in kw_poll():
-         * it unregisters before it can wait on anything else. */
+         * it unregisters before it can wait on anything else.
+         * 등록된 폴링 스레드가 여전히 대기 중이라면 kw_poll() 안에 있다. 다른 대기를 시작하기 전에 폴링 등록을 해제하기
+         * 때문이다. */
         if (poll_cond(ev) && t->state == KW_ST_BLOCKED)
             kw_unblock(t, KW_OK);
     }
@@ -604,7 +629,8 @@ int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout)
             ev[i].poller = cur;
             kw_list_insert_before(poll_list(&ev[i]), &ev[i].node);
             /* Objects are changed without the kernel lock while nobody
-             * waits: count ourselves in, then look once more below. */
+             * waits: count ourselves in, then look once more below.
+             * 대기자가 없으면 커널 잠금 없이 객체가 바뀔 수 있으므로 자신을 대기자 수에 포함한 뒤 아래에서 한 번 더 확인한다. */
             if (poll_nwait(&ev[i]))
                 kw_nwait_inc(poll_nwait(&ev[i]));
         }
@@ -613,7 +639,7 @@ int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout)
         for (i = 0; i < n; i++)
             if (poll_cond_sync(&ev[i]))
                 break;
-        if (i < n) {            /* became ready while we were registering */
+        if (i < n) {            /* became ready while we were registering / 등록하는 동안 준비 상태가 됐다 */
             poll_unregister(cur);
             continue;
         }
@@ -648,9 +674,11 @@ void kw_poll_signal_reset(kw_poll_signal_t *s)
     kw_unlock(key);
 }
 
-/* ---- ring buffer ------------------------------------------------------- */
+/* ---- ring buffer -------------------------------------------------------
+ * 링 버퍼 */
 /* head and tail are free-running counters; only the producer writes head
- * and only the consumer writes tail, so no lock is needed for one of each. */
+ * and only the consumer writes tail, so no lock is needed for one of each.
+ * head와 tail은 계속 증가하는 카운터다. head는 생산자만, tail은 소비자만 쓰므로 각각 하나씩이면 잠금이 필요 없다. */
 int kw_ring_init(kw_ring_t *r, void *buf, uint32_t size)
 {
     if (!r || !buf || !size || (size & (size - 1)))
@@ -665,9 +693,11 @@ uint32_t kw_ring_used(const kw_ring_t *r)
 {
     uint32_t tail = kw_atomic_get_relaxed(&r->tail), used;
 
-    kw_smp_mb();                /* the tail first: no head that is read later lies behind it */
+    kw_smp_mb();                /* the tail first: no head that is read later lies behind it
+                                 * tail부터 읽는다. 나중에 읽은 head는 그보다 뒤처질 수 없다. */
     used = kw_atomic_get_relaxed(&r->head) - tail;
-    return used < r->size ? used : r->size;     /* more: both sides went on between the two reads */
+    return used < r->size ? used : r->size;     /* more: both sides went on between the two reads
+                                                 * 더 크면 두 번 읽는 사이에 양쪽 모두 진행했다 */
 }
 
 uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len)
@@ -676,7 +706,7 @@ uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len)
     uint32_t space = r->size - (head - kw_atomic_get_relaxed(&r->tail));
     uint32_t off = head & (r->size - 1), first;
 
-    kw_smp_mb();                /* the index before the space it has freed */
+    kw_smp_mb();                /* the index before the space it has freed / 반환한 공간에 접근하기 전에 인덱스를 읽는다 */
     if (len > space)
         len = space;
     first = r->size - off;
@@ -684,7 +714,7 @@ uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len)
         first = len;
     memcpy(r->buf + off, data, first);
     memcpy(r->buf, (const uint8_t *)data + first, len - first);
-    kw_smp_mb();                /* the data before the index */
+    kw_smp_mb();                /* the data before the index / 인덱스보다 데이터를 먼저 쓴다 */
     kw_arch_store(&r->head, head + len);
     return len;
 }
@@ -695,7 +725,7 @@ uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len)
     uint32_t used = kw_atomic_get_relaxed(&r->head) - tail;
     uint32_t off = tail & (r->size - 1), first;
 
-    kw_smp_mb();                /* the index before the data behind it */
+    kw_smp_mb();                /* the index before the data behind it / 해당 위치의 데이터보다 인덱스를 먼저 읽는다 */
     if (len > used)
         len = used;
     first = r->size - off;
@@ -703,7 +733,7 @@ uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len)
         first = len;
     memcpy(data, r->buf + off, first);
     memcpy((uint8_t *)data + first, r->buf, len - first);
-    kw_smp_mb();                /* the data has been read before the space is free */
+    kw_smp_mb();                /* the data has been read before the space is free / 공간을 비우기 전에 데이터를 다 읽었다 */
     kw_arch_store(&r->tail, tail + len);
     return len;
 }
@@ -714,7 +744,7 @@ const void *kw_ring_span(const kw_ring_t *r, uint32_t *len)
     uint32_t used = kw_atomic_get_relaxed(&r->head) - tail;
     uint32_t off = tail & (r->size - 1), first = r->size - off;
 
-    kw_smp_mb();                /* the index before the data behind it */
+    kw_smp_mb();                /* the index before the data behind it / 해당 위치의 데이터보다 인덱스를 먼저 읽는다 */
     *len = used < first ? used : first;
     return r->buf + off;
 }
@@ -726,12 +756,13 @@ uint32_t kw_ring_skip(kw_ring_t *r, uint32_t len)
 
     if (len > used)
         len = used;
-    kw_smp_mb();                /* the data has been read before the space is free */
+    kw_smp_mb();                /* the data has been read before the space is free / 공간을 비우기 전에 데이터를 다 읽었다 */
     kw_arch_store(&r->tail, tail + len);
     return len;
 }
 
-/* ---- exports for loadable modules ------------------------------------------------------------------ */
+/* ---- exports for loadable modules ------------------------------------------------------------------
+ * 동적 모듈용 내보내기 항목 */
 #include <kw/kw_export.h>
 KW_EXPORT_HEADER(ipc, "kw/kw.h");
 KW_EXPORT_RULE(ipc, "const KW_CFG_TICK_HZ KW_NO_WAIT KW_FOREVER KW_HEAP_ALL KW_POLL_SEM KW_POLL_MSGQ KW_POLL_EVT KW_POLL_QUEUE KW_POLL_SIGNAL");

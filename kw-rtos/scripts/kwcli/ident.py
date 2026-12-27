@@ -18,15 +18,19 @@ from .mline import Line, Reader
 from .run import Stop
 
 BLOCK = struct.Struct('<IBBHIIIHHI')                # struct kw_image_info
+                                                    # struct kw_image_info 구조체
 MAGIC = 0x4949574B
 NOTE = bytes.fromhex('040000001400000003000000474e5500')        # name size 4, id size 20, type 3 (build id), "GNU"
+                                                                # 이름 크기 4, ID 크기 20, 종류 3(빌드 ID), "GNU"
 ID_BYTES = 20
 DIRTY, PLACEHOLDER, NO_SOURCE = 1, 2, 4             # KW_IMAGE_F_*
+                                                    # KW_IMAGE_F_* 플래그
 
 Identity = collections.namedtuple('Identity', 'kw_version image_version build_id source_id flags chip board cpu tick_hz')
 
 
 # ---- files
+# 파일
 
 def in_bytes(data):
     """The Identity in the bytes of a load image, or None: the block at a multiple of 4 with the note of the build id
@@ -101,6 +105,7 @@ def find_elf(wanted, files):
 
 
 # ---- devices
+# 장치
 
 def from_line(line):
     """The Identity of a $KV line; ValueError if it is none."""
@@ -115,6 +120,7 @@ def ask(device, command, done, seconds=3.0):
     is true. The caller sees from the last one whether it came. The wait ends when the device has said nothing for `seconds`,
     after ten times that in any case (a log goes on for ever), or at the end of the stream."""
     device.write(b'\x03' + command.encode() + b'\r')    # Ctrl-C: what somebody has typed before is dropped
+                                                        # Ctrl-C를 누르면 앞서 입력한 내용은 버린다.
     reader, lines, start = Reader(), [], device.now()
     heard = start
     while device.now() - heard < seconds and device.now() - start < 10 * seconds:
@@ -144,6 +150,7 @@ def of_device(device, tries=3):
 
 
 # ---- text
+# 텍스트
 
 def dotted(number):
     """KW_VERSION_NUMBER for people."""
@@ -192,6 +199,7 @@ def version(ctx, a):
         try:
             rows = describe(ctx.root, of_file(path))
         except Stop as e:                               # the other files are still of interest
+                                                        # 다른 파일도 여전히 확인할 필요가 있다.
             ctx.say(f'error: {e}')
             status = max(status, e.status)
             continue

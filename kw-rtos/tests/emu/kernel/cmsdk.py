@@ -3,6 +3,7 @@ machines of QEMU have them; Board (kwrun.py) adds them to the simulated chip whe
 (tests/target/kernel/timers.overlay.dts). A step of the machine is one clock."""
 
 WATCHDOG, NMI = 0x40008000, 2 - 16                      # where faults.c expects it; the exception as a line number
+                                                        # faults.c가 예상하는 위치다. 예외를 라인 번호로 표시한다.
 
 
 class Timer:
@@ -25,11 +26,13 @@ class Timer:
 
     def end(self, epoch):
         if epoch != self.epoch:                         # somebody has written a register since
+                                                        # 그 뒤 누군가 레지스터에 썼다.
             return
         if self.ctrl & 8:
             self.request = 1
             self.core.set_pending(self.line)
         self.start(self.reload + 1 if self.reload else 0)       # one clock at 0
+                                                                # 0에서 한 클록
 
     def read(self, addr, size, core):
         return {0: self.ctrl, 4: self.value() & 0xFFFFFFFF, 8: self.reload, 12: self.request}.get(addr - self.base, 0)

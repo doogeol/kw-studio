@@ -12,6 +12,7 @@ if sys.version_info < (3, 12):
     print(f'kw: needs Python 3.12 or newer, this is {sys.version.split()[0]}', file=sys.stderr)
     sys.exit(2)
 sys.dont_write_bytecode = True                      # a source tree stays as it is
+                                                    # 소스 트리는 그대로 둔다.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 from kwcli import commands  # noqa: E402

@@ -32,14 +32,18 @@ from kwemu import EmuError, Machine                                             
 ARM_CC = 'arm-none-eabi-gcc'
 LIBC = os.path.join(ROOT, 'lib', 'libc')
 KW_INCLUDE = os.path.join(ROOT, 'include')         # string.c names its exports with kw/kw_export.h
+                                                   # string.c는 kw/kw_export.h로 내보낼 항목을 지정한다.
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes'.split()
 FUNCTIONS = ('memcpy', 'memmove', 'memset')
 LONGEST = 80
 SIZE = 512                                      # bytes of the memory that a call works in
+                                                # 호출 한 번이 사용하는 메모리의 바이트 수
 MIDDLE = 256
 
 # Cycles of one call, first to last instruction of the function, memory without wait states, for these numbers of bytes:
 # what the loops of single bytes took on a Cortex-M0, and what a change of string.c may take at most.
+# 지정한 바이트 수마다 함수의 첫 명령부터 마지막 명령까지 호출 한 번의 사이클 수다. 메모리 대기 상태는 없다. Cortex-M0에서 한
+# 바이트씩 처리하는 루프의 측정값과 string.c를 변경한 뒤 허용할 최댓값을 둔다.
 LENGTHS = (1, 4, 16, 64, 512)
 BYTE_LOOPS = {
     'memcpy, aligned':          (24, 60, 204, 780, 6156),
@@ -74,6 +78,7 @@ LIMITS_M3 = {
 LIMITS = {'m0': LIMITS_M0, 'm3': LIMITS_M3}
 CPUS = {'m0': 'cortex-m0', 'm3': 'cortex-m3'}
 CALLS = {                                       # target, source or value: offsets in the memory of the calls
+                                                # 목적지와 원본은 호출용 메모리 안의 오프셋이다. 원본 대신 값이 올 수도 있다.
     'memcpy, aligned':          ('memcpy', 0, 2048),
     'memcpy, places 0 and 1':   ('memcpy', 0, 2049),
     'memmove, up by 4':         ('memmove', 4, 0),
@@ -85,6 +90,7 @@ CALLS = {                                       # target, source or value: offse
 }
 
 # Planted defects: (what is wrong, text of string.c, text in its place).
+# 심어 둔 결함은 (잘못된 점, string.c 원문, 대체문) 순이다.
 DEFECTS = (
     ('memmove() copies every overlap from the end', '(uintptr_t)q - (uintptr_t)p >= n', 'n + 1 != 0'),
     ('words are moved to and from any address', 'n >= 4 && !unaligned((uintptr_t)d ^ (uintptr_t)s)', 'n >= 4'),
@@ -115,6 +121,7 @@ class Arm:
     """The functions as code of a Cortex-M. Memory of the calls: SIZE bytes, seen as offsets."""
     BASE = 0x20000000
     UNALIGN_TRP = 8                             # in the register CCR of a Cortex-M3
+                                                # Cortex-M3의 CCR 레지스터 안
 
     def __init__(self, cpu, out, name, defect=None):
         with open(os.path.join(LIBC, 'CMakeLists.txt'), encoding='utf-8') as f:
@@ -159,6 +166,7 @@ class Host:
         library = os.path.join(out, name + '.so')
         with open(os.path.join(LIBC, 'include', 'string.h'), encoding='utf-8') as f:
             names = re.findall(r'^\S.*?(\w+)\(.*\);$', f.read(), re.M)           # none may meet the C library's
+                # 어느 것도 C 라이브러리의 것과 겹치면 안 된다.
         must([host_cc(), '-shared', '-fPIC', '-O1', '-fno-builtin', '-ffreestanding', *WARN, '-I' + os.path.join(LIBC, 'include'), '-I' + KW_INCLUDE,
               '-fsanitize=undefined', '-fsanitize-undefined-trap-on-error',
               *(f'-D{f}=kw_test_{f}' for f in names), source_of(out, name, defect), '-o', library])
@@ -194,12 +202,14 @@ def cases():
             for value in (0, 0xA5, 0x17F, -2):
                 yield 'memset', MIDDLE + to, value, n
             for distance in range(-n - 1, n + 2):                               # every overlap, and just none
+                # 모든 중첩과 경계에서 막 겹치지 않는 경우
                 yield 'memmove', MIDDLE + to, MIDDLE + to + distance, n
 
 
 def compare(code, stop_at_first=False):
     """(calls, failures as text)."""
     fresh = bytes((i * 167 + (i >> 8) * 13 + 5) & 0xFF for i in range(SIZE))    # neighbours differ, 256 values
+        # 이웃한 값이 서로 다른 256가지 값
     count, bad = 0, []
     for function, target, other, n in cases():
         want = bytearray(fresh)

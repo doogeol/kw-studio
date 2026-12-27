@@ -2,7 +2,10 @@
  * table of the blocks that should exist and what they should hold. On the host and as Cortex-M3 firmware: that a TLSF block
  * has 8k + 4 bytes is so on a 32-bit CPU only.
  *
- * OPERATIONS: number of random operations on each engine; CHECK_EVERY: the whole structure is checked after every so many. */
+ * OPERATIONS: number of random operations on each engine; CHECK_EVERY: the whole structure is checked after every so many.
+ * kw-rtos의 두 힙 구현에 같은 연산을 수백만 번 적용하고 예상 블록 및 내용의 표를 모델로 삼아 비교한다. TLSF 블록 크기가 8k +
+ * 4바이트인 경우는 32비트 CPU에서만 나타나므로 호스트와 Cortex-M3 펌웨어에서 모두 실행한다. OPERATIONS는 구현별 무작위 연산
+ * 횟수다. CHECK_EVERY회마다 전체 구조를 검사한다. */
 #include "kw_test.h"
 #include "heap_engines.h"
 
@@ -15,7 +18,8 @@
 
 static const struct heap_engine *const engines[2] = { &heap_list, &heap_tlsf };
 
-/* Regions of all sizes and at all distances; gap 0: it touches the one before. `at` of the first is odd. */
+/* Regions of all sizes and at all distances; gap 0: it touches the one before. `at` of the first is odd.
+ * 영역의 크기와 간격을 다양하게 잡는다. 간격 0이면 앞 영역과 맞닿는다. 첫 영역의 `at`은 홀수다. */
 static const struct { uint16_t gap, size; } part[] = {
     { 3, 8192 }, { 255, 1024 }, { 0, 512 }, { 61, 96 }, { 128, 20001 }, { 0, 2048 }, { 41, 256 }, { 17, 4097 }
 };
@@ -23,7 +27,8 @@ static const struct { uint16_t gap, size; } part[] = {
 static uint8_t ram[2][37000 + 2048] __attribute__((aligned(8)));
 static kw_heap_t heap[2];
 
-/* The model. */
+/* The model.
+ * 모델. */
 #define SLOTS 200u
 static struct { uint8_t *p; uint32_t n; } slot[2][SLOTS];
 static uint32_t live[2], seed;
@@ -37,7 +42,8 @@ void heap_assert_failed(int line)
 
 static uint32_t rnd(void) { return (seed = seed * 1664525u + 1013904223u) >> 8; }
 
-/* What a block holds: a byte that depends on the slot and the place. */
+/* What a block holds: a byte that depends on the slot and the place.
+ * 블록의 각 바이트는 slot과 위치에 따라 정해진다. */
 static void fill(uint8_t *p, uint32_t from, uint32_t to, uint32_t s)
 {
     for (; from < to; from++)
@@ -69,7 +75,8 @@ static void setup(int e)
     }
 }
 
-/* The block of n bytes at p is good: it is the slot's now. */
+/* The block of n bytes at p is good: it is the slot's now.
+ * p의 n바이트 블록은 유효하며 이제 이 slot에 속한다. */
 static void give(int e, uint32_t s, uint8_t *p, uint32_t n, uint32_t align)
 {
     if (((uintptr_t)p & (align - 1u)) || p < ram[e] || p + n > ram[e] + sizeof(ram[e]))
@@ -80,7 +87,9 @@ static void give(int e, uint32_t s, uint8_t *p, uint32_t n, uint32_t align)
 
 /* A refusal is right if the request is larger than what the engine calls its largest one: that is the largest free block with
  * the list, and with TLSF at least the lower end of its class. A block with an alignment needs room for that, and TLSF then
- * takes one of a higher class. */
+ * takes one of a higher class.
+ * 요청이 구현에서 정한 최대 요청 크기보다 크면 거부해도 된다. 리스트에서는 가장 큰 빈 블록 크기이고 TLSF에서는 적어도 해당
+ * 등급의 하한이다. 정렬을 지정하면 추가 공간이 필요하며 TLSF는 더 높은 등급의 블록을 고른다. */
 static void judge(int e, uint32_t n, uint32_t room)
 {
     uint32_t request, block = engines[e]->largest(&heap[e], &request);
@@ -103,12 +112,13 @@ static void step(uint32_t largest)
         const struct heap_engine *g = engines[e];
 
         p = slot[e][s].p;
-        if (p && what < 11u) {                                  /* free */
+        if (p && what < 11u) {                                  /* free / 해제 */
             if (!same(p, slot[e][s].n, s) || g->free(&heap[e], p))
                 CHECK(!"contents and free");
             slot[e][s].p = NULL;
             live[e]--;
-        } else if (p) {                                         /* another size where it is, or not */
+        } else if (p) {                                         /* another size where it is, or not
+                                                                 * 제자리 또는 다른 곳에서 크기를 바꾼다 */
             old = 0;
             r = g->resize(&heap[e], p, n, &old);
             if (r < 0 || old < slot[e][s].n || (r > 0 && old >= n))
@@ -120,7 +130,8 @@ static void step(uint32_t largest)
                 fill(p, i, n, s);
                 give(e, s, p, n, 8);
             }
-        } else {                                                /* allocate, one in eight with an alignment */
+        } else {                                                /* allocate, one in eight with an alignment
+                                                                 * 할당 8번 중 한 번은 정렬을 지정한다 */
             if (what % 8u != 3u)
                 align = 8;
             p = (uint8_t *)(align > 8u ? g->aligned(&heap[e], align, n) : g->alloc(&heap[e], n));
@@ -161,7 +172,8 @@ static void test_random(void)
         seed = 12345u + round;
         for (i = 0; i < 40000u && done_ops < OPERATIONS; i++)
             step(largest[round % 5u]);
-        for (e = 0; e < 2; e++) {                               /* everything back: each region is one block again */
+        for (e = 0; e < 2; e++) {                               /* everything back: each region is one block again
+                                                                 * 모두 반환하면 각 영역이 다시 한 블록이 된다 */
             for (i = 0; i < SLOTS; i++)
                 if (slot[e][i].p) {
                     CHECK(same(slot[e][i].p, slot[e][i].n, i));
@@ -181,7 +193,8 @@ static void test_random(void)
     CHECK(refused[0] > 0u && refused[1] > 0u);
 }
 
-/* Fill with small blocks, then free them in an order that leaves holes: every byte comes back in one block per region. */
+/* Fill with small blocks, then free them in an order that leaves holes: every byte comes back in one block per region.
+ * 작은 블록으로 채우고 중간에 빈틈이 생기는 순서로 해제한다. 결국 모든 바이트가 영역마다 한 블록으로 돌아온다. */
 static void test_holes(void)
 {
     static void *held[2600];
@@ -203,7 +216,8 @@ static void test_holes(void)
     }
 }
 
-/* Every size from 1 byte to the largest, each alone in the heap: exactly the sizes up to the largest request succeed. */
+/* Every size from 1 byte to the largest, each alone in the heap: exactly the sizes up to the largest request succeed.
+ * 1바이트부터 최대 크기까지 각각 빈 힙에 하나씩 할당한다. 최대 요청 크기까지만 성공한다. */
 static void test_every_size(void)
 {
     uint32_t n, request, wrong, total;

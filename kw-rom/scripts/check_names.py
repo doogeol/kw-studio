@@ -61,6 +61,7 @@ def device_labels(texts):
     """Labels of all nodes below the node "soc" in these sources of trees, also of those added by &label { ... }."""
     labels, count = {'soc'}, 0
     while len(labels) > count:                          # until a round finds no more: &label may come before its node
+                                                        # &label이 노드보다 앞에 올 수 있어 더 이상 찾지 못할 때까지 반복한다
         count = len(labels)
         for text in texts:
             inside = []
@@ -79,6 +80,7 @@ def device_facts(root):
     trees = [read(os.path.join(root, p)) for top in ('soc', 'boards', 'dts') for p in files(root, top)
              if p.endswith(('.dts', '.dtsi'))]
     members = {'base'}                                  # class "none"
+                                                        # "none" 클래스
     for path in files(root, 'dts/bindings'):
         binding = json.loads(read(os.path.join(root, path)))
         for entry in binding.values() if path.endswith('/classes.json') else [binding]:
@@ -95,6 +97,7 @@ def check_identity(path, text):
     code = strip_comments(text)
     m = re.search(r'^(?:static|KW_HOST_STATIC) uint32_t hdr_check\(.*?^\}', code, flags=re.S | re.M)
     if m:                                               # the one place that must compare identities
+                                                        # 식별 정보가 같은지 비교해야 하는 유일한 곳
         code = code[:m.start()] + re.sub(r'[^\n]', ' ', m[0]) + code[m.end():]
     errors = []
     code = re.sub(r'\\\n', '  ', code)

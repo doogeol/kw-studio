@@ -1,5 +1,7 @@
 /* The device of the suites of the eMMC subsystem with partitions in all three areas, see mmc_fixture.h: included in the node of a
- * host, whose #address-cells is 1 and #size-cells 0. */
+ * host, whose #address-cells is 1 and #size-cells 0.
+ * 세 영역 모두에 파티션이 있는 eMMC 서브시스템 테스트 모음의 장치다(mmc_fixture.h 참조). #address-cells가 1이고 #size-cells가
+ * 0인 호스트 노드 안에 포함한다. */
 	card@0 {
 		compatible = "mmc-card";
 		reg = <0>;

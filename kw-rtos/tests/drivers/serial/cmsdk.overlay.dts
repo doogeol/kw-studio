@@ -1,4 +1,5 @@
-/* The UART of Arm's CMSDK on the simulated board: an overlay of boards/sim/board.dts. */
+/* The UART of Arm's CMSDK on the simulated board: an overlay of boards/sim/board.dts.
+ * 모의 보드의 Arm CMSDK UART다. boards/sim/board.dts의 오버레이다. */
 / {
 	aliases {
 		uart0 = &uart0;

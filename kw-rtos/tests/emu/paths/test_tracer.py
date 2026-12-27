@@ -19,23 +19,29 @@ CC, LINE = 'arm-none-eabi-gcc', 3
 # name: (code between .thumb_func labels, cycles, masked, jumps, locks, reads); the first instruction is a PUSH or not
 CASES = {
     'direct': ('push {r4, lr}\n bl leaf\n pop {r4, pc}', 4 + 3, 0, 0, 0, 0),                # BL 4, BX 3
+        # BL은 4, BX는 3이다.
     'by_pointer': ('push {r4, lr}\n ldr r3, =leaf\n blx r3\n pop {r4, pc}', 2 + 3 + 3, 0, 1, 0, 0),
     'no_frame': ('nop\n nop\n bx lr', 2, 0, 0, 0, 0),
     # a veneer that comes back through the stack: the BLX, and the POP that ends in the function instead of the caller
+    # 스택을 통해 돌아오는 veneer다. BLX와 호출자 대신 함수로 향하는 POP을 센다.
     'veneer': ('push {r4, lr}\n bl stub\n pop {r4, pc}', 4 + 3 + 2 + 2 + 6 + 3, 0, 1, 0, 0),
     'tail_call': ('push {r4, lr}\n bl jumps_on\n pop {r4, pc}', 4 + 3 + 3, 0, 0, 0, 0),     # B: direct, and its BX returns to us
+        # B는 직접 분기하며 그곳의 BX가 우리 쪽으로 돌아온다.
     'tail_pointer': ('push {r4, lr}\n bl jumps_by\n pop {r4, pc}', 4 + 2 + 3 + 3, 0, 1, 0, 0),
     'nested': ('push {r4, lr}\n bl outer\n pop {r4, pc}', 4 + 3 + (4 + 3) + 6, 0, 0, 0, 0),
     # two sections; the second one saves the mask inside the first one again, which is no section of its own
+    # 구간이 두 개다. 두 번째는 첫 번째 안에서 마스크를 한 번 더 저장하는데, 이 저장은 별도 구간으로 세지 않는다.
     'locks': ('mrs r3, primask\n cpsid i\n nop\n msr primask, r3\n cpsid i\n mrs r2, primask\n cpsid i\n nop\n msr primask, r2\n'
               ' nop\n cpsie i\n bx lr', 4 + 1 + 1 + 4 + 1 + 4 + 1 + 1 + 4 + 1 + 1, 4 + 1 + 1 + 4 + 1 + 1, 0, 2, 0),
     'reads': ('ldr r1, =watched\n ldr r2, [r1, #0]\n ldrb r2, [r1, #5]\n ldr r2, [r1, #8]\n str r2, [r1, #4]\n ldmia r1!, {r2, r3}\n'
               ' bx lr', 2 + 2 + 2 + 2 + 2 + 3, 0, 0, 0, 4),
     # What the compiler makes of a jump farther than 2 KB, and of a switch, for a Cortex-M0.
+    # Cortex-M0용 컴파일러가 2 KB보다 먼 점프와 switch에 생성하는 코드다.
     'far_jump': ('push {r4, lr}\n bl 1f\n nop\n1: nop\n pop {r4, pc}', 4 + 1, 0, 0, 0, 0),
     'switch': ('push {r4, lr}\n movs r0, #1\n bl __gnu_thumb1_case_uqi\n .byte 1, 2\n nop\n pop {r4, pc}',
                1 + 4 + 2 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 3, 0, 1, 0, 0),
     # A handler in the middle: 16 cycles of entry, its call and return, and one more jump than the interrupted code has.
+    # 중간에 핸들러가 실행된다. 진입에 16사이클이 걸리고 호출과 반환이 있으며 중단된 코드보다 점프가 하나 더 많다.
     'interrupted': ('push {r4, lr}\n nop\n bl leaf\n pop {r4, pc}', 1 + 16 + (3 + 2 + 3 + 3 + 6) + 4 + 3, 0, 1, 0, 0),
 }
 # name: (code, None, None, jumps, locks, reads) for a Cortex-M3: other ways to return, to jump and to mask

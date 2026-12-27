@@ -1,5 +1,7 @@
 /* The command status: every line against the calls that know the value, and against stand-ins for crash record, supervision
- * and boot information, whose sources are not linked. */
+ * and boot information, whose sources are not linked.
+ * status 명령의 각 줄을 실제 값을 알려 주는 함수와 비교한다. 크래시 기록, 감시, 부트 정보는 소스를 링크하지 않고 대체 구현과
+ * 비교한다. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "devicetree_generated.h"
@@ -17,14 +19,15 @@
 #include "../../../subsys/diag/diag.h"
 #include "kw_test.h"
 
-/* ---- stand-ins --------------------------------------------------------------------------------------- */
+/* ---- stand-ins ---------------------------------------------------------------------------------------
+ * 대체 구현 */
 static struct { struct kw_crash_head head; uint8_t body[60]; struct kw_crash_tail tail; } area;
 static int have_record;
 const struct kw_crash_head *kw_crash_get(uint32_t *size)
 {
     if (!have_record)
         return NULL;
-    *size = (uint32_t)sizeof(area) - 4u;        /* up to the magic */
+    *size = (uint32_t)sizeof(area) - 4u;        /* up to the magic / 매직 값까지 */
     return &area.head;
 }
 int kw_crash_clear(void) { return KW_OK; }
@@ -54,14 +57,17 @@ const struct kw_boot_info *kw_boot_info(void) { return have_block ? &block : NUL
 void kw_boot_reset(void) { abort(); }
 uint32_t kw_boot_request_bits(void) { return 0; }
 
-/* The system heap: scripts/kwheap.py writes this table for an image. */
+/* The system heap: scripts/kwheap.py writes this table for an image.
+ * 시스템 힙에 대해 scripts/kwheap.py가 이미지용으로 작성하는 표다. */
 static uint8_t heap_ram[4096] __attribute__((aligned(8)));
 const struct kw_heap_piece kw_heap_pieces[] = { { heap_ram, heap_ram + sizeof(heap_ram), 0, 0, 0 } };
 const uint32_t kw_heap_npieces = 1;
 
-/* ---- the console ------------------------------------------------------------------------------------- */
+/* ---- the console -------------------------------------------------------------------------------------
+ * 콘솔 */
 static char out[8192];
-static uint32_t out_len, writes, log_after;     /* log_after: a line of the log comes behind that many lines */
+static uint32_t out_len, writes, log_after;     /* log_after: a line of the log comes behind that many lines
+                                                 * log_after에 지정한 줄 수 뒤에 로그 한 줄이 나온다 */
 
 static void put(void *ctx, char c)
 {
@@ -88,7 +94,8 @@ static void put_all(void *ctx, const char *text, uint32_t len)
         add(log_line, sizeof(log_line) - 1u);
 }
 
-/* ---- the lines of a sample --------------------------------------------------------------------------- */
+/* ---- the lines of a sample ---------------------------------------------------------------------------
+ * 샘플의 출력 줄 */
 #define MAX_LINES 96
 static struct { char type; const char *word, *text; uint32_t v[10], n; } line[MAX_LINES];
 static uint32_t nlines;
@@ -133,10 +140,12 @@ static void take_sample(void)
     parse();
     CHECK(nlines == writes && nlines > 4);
     CHECK(line[0].type == 'V' && strcmp(line[1].word, "up") == 0 && strcmp(line[nlines - 1].word, "end") == 0);
-    CHECK(line[nlines - 1].n == 1 && line[nlines - 1].v[0] == nlines - 3u);         /* without $KV, up and end */
+    CHECK(line[nlines - 1].n == 1 && line[nlines - 1].v[0] == nlines - 3u);         /* without $KV, up and end
+         * $KV, up, end 제외 */
 }
 
-/* Line number `nth` of this kind; -1: there are fewer. */
+/* Line number `nth` of this kind; -1: there are fewer.
+ * 이 종류의 `nth`번째 줄이다. 줄 수가 부족하면 -1이다. */
 static int find(const char *word, uint32_t nth)
 {
     uint32_t i;
@@ -156,10 +165,12 @@ static void setup(void)
         (void)kw_diag_init();
         done_once = 1;
     }
-    shell.io = io;                                          /* no banner: put() refuses single characters */
+    shell.io = io;                                          /* no banner: put() refuses single characters
+                                                             * put()이 한 글자씩 거부하므로 배너가 없다 */
 }
 
-/* ---- tests ------------------------------------------------------------------------------------------- */
+/* ---- tests -------------------------------------------------------------------------------------------
+ * 테스트 */
 static void test_up(void)
 {
     uint32_t t0 = (uint32_t)kw_tick_get(), i;
@@ -180,7 +191,7 @@ static void test_crash_record(void)
     setup();
     have_record = 1;
     area.tail.magic = KW_CRASH_NEW;
-    area.tail.ledger = 0x4BFF05B0u;                         /* counted, age 127 */
+    area.tail.ledger = 0x4BFF05B0u;                         /* counted, age 127 / 횟수에 반영됨, 경과 값 127 */
     take_sample();
     CHECK(line[1].v[4] == 1 && line[1].v[5] == 127);
     area.tail.magic = KW_CRASH_SAVED;
@@ -274,7 +285,7 @@ static void test_devices(void)
         CHECK(line[l].v[2] == kw_dev_state(kw_devices[i]) && line[l].v[3] == (uint32_t)kw_dev_error(kw_devices[i]));
     }
     CHECK(KW_DT_NUM_DEVICES > 0 && find("dev", KW_DT_NUM_DEVICES) < 0);
-    kw_devices[0]->state->state = KW_DEV_FAILED;            /* as after a probe that failed */
+    kw_devices[0]->state->state = KW_DEV_FAILED;            /* as after a probe that failed / 장치 탐색이 실패한 뒤와 같은 상태 */
     kw_devices[0]->state->err = KW_EIO;
     take_sample();
     l = find("dev", 0);
@@ -308,7 +319,8 @@ static void test_memory(void)
 
     setup();
     take_sample();
-    l = find("mem", 0);                                     /* the system heap, and no module memory yet */
+    l = find("mem", 0);                                     /* the system heap, and no module memory yet
+                                                             * 시스템 힙만 있고 모듈 메모리는 아직 없다 */
     CHECK(l > 0 && line[l].n == 5 && line[l].v[0] == KW_DIAG_MEM_HEAP && line[l].v[1] == (uint32_t)(uintptr_t)&kw_sys_heap);
     CHECK(kw_heap_info(&kw_sys_heap, KW_HEAP_ALL, &info) == KW_OK);
     CHECK(line[l].v[2] == info.size && line[l].v[3] == info.free_bytes && line[l].v[4] == info.least_free);
@@ -318,8 +330,8 @@ static void test_memory(void)
     kw_msgq_init(&queue, items, 1, sizeof(items));
     kw_diag_watch_queue(&mark_queue, &queue);
     kw_diag_watch_heap(&mark_own, &own);
-    kw_diag_watch_heap(&mark_empty, &empty);                /* no memory: no line */
-    kw_diag_watch_heap(&mark_own, &own);                    /* once is enough */
+    kw_diag_watch_heap(&mark_empty, &empty);                /* no memory: no line / 메모리가 없으면 출력 줄도 없다 */
+    kw_diag_watch_heap(&mark_own, &own);                    /* once is enough / 한 번이면 충분하다 */
     p = kw_heap_alloc(&own, 100, KW_NO_WAIT);
     q = kw_heap_alloc(&own, 300, KW_NO_WAIT);
     CHECK(p != NULL && q != NULL);
@@ -327,7 +339,8 @@ static void test_memory(void)
     CHECK(kw_msgq_send(&queue, &item, KW_NO_WAIT) == KW_OK && kw_msgq_send(&queue, &item, KW_NO_WAIT) == KW_OK);
     CHECK(kw_msgq_send(&queue, &item, KW_NO_WAIT) == KW_OK && kw_msgq_recv(&queue, &item, KW_NO_WAIT) == KW_OK);
     CHECK(kw_msgq_recv(&queue, &item, KW_NO_WAIT) == KW_OK);
-    CHECK(kw_msgq_send(&queue, &item, KW_NO_WAIT) == KW_OK && kw_msgq_recv(&queue, &item, KW_NO_WAIT) == KW_OK);    /* 2: no new mark */
+    CHECK(kw_msgq_send(&queue, &item, KW_NO_WAIT) == KW_OK && kw_msgq_recv(&queue, &item, KW_NO_WAIT) == KW_OK);    /* 2: no new mark
+         * 2이면 새 표시가 없다 */
     take_sample();
     l = find("mem", 1);
     CHECK(l > 0 && line[l].v[0] == KW_DIAG_MEM_MODULES && line[l].v[1] == (uint32_t)(uintptr_t)kw_mod_arena());
@@ -354,7 +367,7 @@ static void test_counters(void)
 
     setup();
     take_sample();
-    CHECK(find("N", 0) < 0);                                /* all of them are 0 */
+    CHECK(find("N", 0) < 0);                                /* all of them are 0 / 모두 0이다 */
     __kw_cnt_start[1] = 0xFFFFFFFFu;
     __kw_cnt_start[KW_TEST_COUNTERS - 1] = 3;
     take_sample();

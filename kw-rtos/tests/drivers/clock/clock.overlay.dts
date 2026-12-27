@@ -1,6 +1,6 @@
 /*
  * Clock controllers of the tests in clock_cases.c: an overlay of boards/sim/board.dts.
- */
+ * clock_cases.c 테스트의 클록 컨트롤러다. boards/sim/board.dts에 적용하는 오버레이다. */
 / {
 	osc24: clock-24000000 {
 		compatible = "fixed-clock";
@@ -24,7 +24,7 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		clock@0 {			/* the bus clock: a divider on the input */
+		clock@0 {			/* the bus clock: a divider on the input / 버스 클록은 입력에 분주기를 둔다. */
 			reg = <0>;
 			kw,div-reg = <0x04>;
 			kw,div-width = <4>;
@@ -56,7 +56,7 @@
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <3>;
 		};
-		clock@4 {			/* no gate */
+		clock@4 {			/* no gate / 게이트 없음 */
 			reg = <4>;
 			kw,parent = <0>;
 			kw,div-reg = <0x0c>;
@@ -64,20 +64,22 @@
 			kw,div-width = <4>;
 			kw,div-one-based;
 		};
-		/* 5: the chip does not have it */
+		/* 5: the chip does not have it
+		 * 5번은 칩에 없다. */
 		clock@6 {
 			reg = <6>;
 			kw,parent = <3>;
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <6>;
 		};
-		clock@7 {			/* behind the second input */
+		clock@7 {			/* behind the second input / 두 번째 입력 뒤 */
 			reg = <7>;
 			kw,parent = <254>;
 			kw,gate-reg = <0x18>;
 			kw,gate-bit = <31>;
 		};
-		clock@8 {			/* its gate lies in the register of the divider of clock 3 */
+		clock@8 {			/* its gate lies in the register of the divider of clock 3
+                                                 * 이 게이트는 클록 3의 분주기 레지스터에 있다. */
 			reg = <8>;
 			kw,parent = <3>;
 			kw,gate-reg = <0x08>;
@@ -85,7 +87,8 @@
 		};
 	};
 
-	/* A critical clock and another one behind the same gate. */
+	/* A critical clock and another one behind the same gate.
+	 * 같은 게이트 뒤에 있는 필수 클록과 다른 클록 하나 */
 	clk1: clock-controller@2000 {
 		compatible = "kw,reg-clocks";
 		reg = <0x2000 0x100>;
@@ -114,7 +117,8 @@
 		};
 	};
 
-	/* A controller that is fed by a clock of another one, with a mux of four parents that is set at start. */
+	/* A controller that is fed by a clock of another one, with a mux of four parents that is set at start.
+	 * 다른 컨트롤러의 클록을 입력으로 받는 컨트롤러다. 시작할 때 상위 클록 네 개를 갖는 mux를 설정한다. */
 	clk2: clock-controller@3000 {
 		compatible = "kw,reg-clocks";
 		reg = <0x3000 0x100>;

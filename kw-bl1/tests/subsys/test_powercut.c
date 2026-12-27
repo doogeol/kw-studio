@@ -1,7 +1,11 @@
 /* kw-bl1 host tests T4: the supply fails before, during or after the one write of a trial start (contract 4.4). Nothing
  * but the tried word (NOR) or the state block (eMMC) may have changed, and the next starts have to go on from what is
  * there: word not set = the trial again, word set = counted, block unreadable = no trial any more. Whatever happens, the
- * confirmed image is reached after at most the allowed number of trial starts. */
+ * confirmed image is reached after at most the allowed number of trial starts.
+ * kw-bl1 호스트 테스트 T4에서는 시험 시작의 유일한 쓰기 전, 도중 또는 후에 전원 공급이 끊긴다(규약 4.4). 시도 표시 워드(NOR)
+ * 또는 상태 블록(eMMC) 외에는 바뀌면 안 된다. 다음 시작은 남아 있는 내용에 따라 진행한다. 워드가 설정되지 않았으면 다시
+ * 시험하며 설정되었으면 횟수에 포함한다. 블록을 읽지 못하면 더는 시험하지 않는다. 무슨 일이 있어도 허용된 시험 시작 횟수 안에
+ * 확정 이미지에 도달해야 한다. */
 #include "host.h"
 
 enum { NOT_SET, SET, GARBAGE };
@@ -24,7 +28,8 @@ static void next_starts(uint32_t m, uint32_t slot, uint32_t trials, uint32_t cou
     CHECK(ev_count(EV_WRITE, 0) == 0, "a write without a trial");
 }
 
-/* One trial start that is cut, then the starts after it. [from, to) = the only bytes of the slot that may change. */
+/* One trial start that is cut, then the starts after it. [from, to) = the only bytes of the slot that may change.
+ * 전원이 끊기는 시험 시작 한 번과 그 이후의 시작을 다룬다. slot에서 [from, to)의 바이트만 바뀔 수 있다. */
 static void cut(uint32_t m, uint32_t slot, uint32_t trials, uint32_t counted, uint32_t from, uint32_t to, int left)
 {
     uint32_t inside, outside;
@@ -49,10 +54,11 @@ static void nor_cuts(uint32_t slot, uint32_t trials, uint32_t counted)
     uint32_t k, word, bits, at = 512 + 32 + 16 * counted;
 
     put_trial_pair(3, slot, (int)counted);
-    word = ~(le32(slot_ptr(3, slot) + 124) ^ 0x44495254u);      /* the bits a program has to clear */
+    word = ~(le32(slot_ptr(3, slot) + 124) ^ 0x44495254u);      /* the bits a program has to clear / 프로그램이 지워야 할 비트 */
     for (bits = 0; word; word &= word - 1)
         bits++;
-    for (k = 0; k <= 34; k++) {                                 /* 0..32 bits cleared, then before and after the program */
+    for (k = 0; k <= 34; k++) {                                 /* 0..32 bits cleared, then before and after the program
+                                                                 * 0..32비트를 지운 경우에 이어 프로그램 전과 후를 시험한다. */
         t_case("NOR slot %u, trials %u, %u counted, cut %u", slot, trials, counted, k);
         nor_k.cut = k == 33 ? CUT_BEFORE : k == 34 ? CUT_AFTER : CUT_GARBAGE;
         nor_k.cut_bits = k;
@@ -61,7 +67,9 @@ static void nor_cuts(uint32_t slot, uint32_t trials, uint32_t counted)
 }
 
 /* A part that takes no second program of a unit, not even after a cut one (contract 2.5 allows such parts). The unit of
- * the torn word is lost until the next erase, so there is no trial any more, but the confirmed image starts. */
+ * the torn word is lost until the next erase, so there is no trial any more, but the confirmed image starts.
+ * 한 단위의 프로그램이 끊겨도 두 번째 프로그램을 받지 않는 부품이다(규약 2.5에서 허용). 일부만 기록된 워드가 있는 단위는 다음
+ * 지우기까지 못 쓰므로 더는 시험하지 않지만 확정 이미지는 시작한다. */
 static void nor_unit_lost(uint32_t slot, uint32_t trials, uint32_t counted)
 {
     uint32_t k, round;
@@ -102,7 +110,8 @@ static void emmc_cuts(uint32_t m, uint32_t slot, uint32_t trials, uint32_t count
             t_case("eMMC layout %u, slot %u, trials %u, %u counted, %s%s", m, slot, trials, counted, c[i].when,
                    plain ? ", device without CMD23" : "");
 #ifndef T_SHIPPED
-            t_opt.reliable = c[i].reliable || plain;            /* plain: built for reliable writes, the device refuses */
+            t_opt.reliable = c[i].reliable || plain;            /* plain: built for reliable writes, the device refuses
+                                                                 * plain은 신뢰성 쓰기용으로 빌드했으나 장치가 거부한 경우다. */
 #endif
             if (KW_CFG_BL1_EMMC_RELIABLE != (c[i].reliable || plain))
                 continue;

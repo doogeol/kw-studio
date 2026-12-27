@@ -1,9 +1,11 @@
 /*
  * Four controllers: the model controller twice, of which the first has four data lines and the second one line (spi_world.c),
  * and the two test kinds. An overlay of boards/sim/board.dts.
- */
+ * 컨트롤러 네 개를 쓴다. 모델 컨트롤러 두 개 중 첫째는 데이터 라인이 네 개이고 둘째는 하나다(spi_world.c). 나머지 둘은
+ * 테스트용 컨트롤러다. boards/sim/board.dts의 오버레이다. */
 / {
-	kw,placeholder;			/* the model controller stands for hardware that is not known */
+	kw,placeholder;			/* the model controller stands for hardware that is not known
+                                         * 모델 컨트롤러로 알려지지 않은 하드웨어를 대신한다. */
 
 	spiclk: clock-100000000 {
 		compatible = "fixed-clock";

@@ -1,5 +1,7 @@
 /* An application that ends with kw_app_exit() below its main function, with a second thread that ends the same way before:
- * only the code of the first thread is the exit code. */
+ * only the code of the first thread is the exit code.
+ * 주 함수 아래에서 kw_app_exit()로 끝나는 애플리케이션이다. 두 번째 스레드가 먼저 같은 방식으로 종료해도 첫 스레드의 코드만
+ * 종료 코드가 된다. */
 #include <kw/app.h>
 
 static kw_thread_t helper;

@@ -1,4 +1,5 @@
-/* A program that calls one function or more of every class: what the firmware exports to programs. */
+/* A program that calls one function or more of every class: what the firmware exports to programs.
+ * 클래스마다 하나 이상의 함수를 호출해 펌웨어가 프로그램에 내보내는 기능을 확인한다. */
 #include <kw/app.h>
 #include <kw/device.h>
 #include <kw/drivers/block.h>

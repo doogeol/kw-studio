@@ -2,9 +2,11 @@ A port whose bytes leave at once.
 == include
 #include <kw/drivers/serial.h>
 == part
-    struct kw_serial_port port;     /* first member: the class finds it at dev->data */
+    struct kw_serial_port port;     /* first member: the class finds it at dev->data
+                                     * 첫 멤버다. 클래스가 dev->data에서 찾는다. */
 == isr
-/* Returns 1 if the interrupt was one of this device. The class takes the port lock. */
+/* Returns 1 if the interrupt was one of this device. The class takes the port lock.
+ * 이 장치의 인터럽트였으면 1을 반환한다. 포트 락은 클래스가 잡는다. */
 static int @NAME@_isr(const struct kw_device *dev)
 {
     uint32_t ctrl = rd(dev, @UP@_CTRL), st = rd(dev, @UP@_STATUS);
@@ -21,7 +23,8 @@ static int @NAME@_isr(const struct kw_device *dev)
     return work;
 }
 == ops
-/* The class calls all of them with the port lock held. */
+/* The class calls all of them with the port lock held.
+ * 클래스가 포트 락을 잡은 채 모두 호출한다. */
 static uint32_t @NAME@_fifo_fill(const struct kw_device *dev, const uint8_t *buf, uint32_t len)
 {
     uint32_t n = 0;
@@ -35,7 +38,8 @@ static uint32_t @NAME@_fifo_read(const struct kw_device *dev, uint8_t *buf, uint
 {
     uint32_t n = 0;
 
-    *status = 0;                            /* KW_UART_RX_*: the invented block knows no errors */
+    *status = 0;                            /* KW_UART_RX_*: the invented block knows no errors
+                                             * KW_UART_RX_*에 해당하는 오류를 이 가상 블록은 지원하지 않는다. */
     while (n < len && (rd(dev, @UP@_STATUS) & @UP@_ST_RXNE) != 0u)
         buf[n++] = (uint8_t)rd(dev, @UP@_FIFO);
     return n;
@@ -99,7 +103,8 @@ struct kw_serial_ops
     const struct @NAME@_data *d = dev->data;
 
     if (d->on != 0u) {
-        kw_serial_port_stop(dev);           /* a real port waits for its last bytes behind this call */
+        kw_serial_port_stop(dev);           /* a real port waits for its last bytes behind this call
+                                             * 실제 포트는 이 호출 뒤에 마지막 바이트가 나가기를 기다린다. */
         @NAME@_off(dev);
     }
     return KW_OK;
@@ -109,7 +114,8 @@ static void test_class(void)
     uint8_t in[4] = { 0 };
     uint32_t sent = model.tx_len, i;
 
-    CHECK(kw_reg_read32(KW_DT_@UP@0_REG_BASE + @UP@_VALUE0) == 9600u);  /* current-speed of the overlay */
+    CHECK(kw_reg_read32(KW_DT_@UP@0_REG_BASE + @UP@_VALUE0) == 9600u);  /* current-speed of the overlay
+         * 오버레이의 current-speed */
     CHECK(kw_serial_write(DEV, "abc", 3) == 3);
     for (i = 0; i < 100u && model.tx_len < sent + 3u; i++)
         (void)kw_thread_sleep(1);

@@ -10,6 +10,7 @@ from . import boards
 from .run import Stop, capture, version
 
 # tool: (least version, what needs it)
+# 도구별 (최소 버전, 필요한 곳)
 TOOLS = {
     'python3': ((3, 12), 'every build and every command'),
     'cmake': ((3, 21), 'every build'),

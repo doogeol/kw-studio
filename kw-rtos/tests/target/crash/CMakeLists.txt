@@ -1,5 +1,7 @@
 # Real crashes and what follows: the record, the recovery, supervision and the unload of a module that failed, on the simulator.
 # tests/emu/test_crash.py drives it through its shell and reads the records with "kw crash".
+# 시뮬레이터에서 실제 크래시와 이후 기록, 복구, 감시, 실패한 모듈의 언로드를 시험한다. tests/emu/test_crash.py가 셸로 제어하고 "kw
+# crash"로 기록을 읽는다.
 kw_add_image(crash
   COMPONENTS kernel work fs littlefs module arch arch_kernel arch_common soc boot libc libgcc crc fmt err mline shell diag
   SOURCES    main.c

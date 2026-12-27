@@ -1,4 +1,5 @@
-/* Uses one structure of the firmware: a firmware with another layout of it has to refuse this module. */
+/* Uses one structure of the firmware: a firmware with another layout of it has to refuse this module.
+ * 펌웨어의 구조체 하나를 쓴다. 구조체 배치가 다른 펌웨어는 이 모듈을 거부해야 한다. */
 #include <kw/kw_module.h>
 #include "fwapi.h"
 

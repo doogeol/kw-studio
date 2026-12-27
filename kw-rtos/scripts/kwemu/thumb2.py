@@ -49,12 +49,15 @@ from .thumb import COND, REG
 
 M = 0xFFFFFFFF
 REFILL, LOAD_REFILL = 2, 3                        # P after a branch, and after LDR PC, TBB, TBH
+                                                  # 분기 및 LDR PC, TBB, TBH 이후의 P
 UNDEFINSTR, INVSTATE, INVPC, NOCP, UNALIGNED, DIVBYZERO = 1 << 16, 1 << 17, 1 << 18, 1 << 19, 1 << 24, 1 << 25   # CFSR
+    # CFSR 레지스터
 
 SPECIAL = {0: 'apsr', 1: 'iapsr', 2: 'eapsr', 3: 'xpsr', 5: 'ipsr', 6: 'epsr', 7: 'iepsr', 8: 'msp', 9: 'psp',
            16: 'primask', 17: 'basepri', 18: 'basepri_max', 19: 'faultmask', 20: 'control'}
 
 # The condition of B<c> and of an IT block, as an expression.
+# B<c>와 IT 블록의 조건을 식으로 나타낸다.
 TEST = ('F[1]', 'not F[1]', 'F[2]', 'not F[2]', 'F[0]', 'not F[0]', 'F[3]', 'not F[3]', 'F[2] and not F[1]',
         'not F[2] or F[1]', 'F[0] == F[3]', 'F[0] != F[3]', 'not F[1] and F[0] == F[3]', 'F[1] or F[0] != F[3]', 'True')
 
@@ -63,6 +66,9 @@ TEST = ('F[1]', 'not F[1]', 'F[2]', 'not F[2]', 'F[0]', 'not F[0]', 'F[3]', 'not
 # value is UNPREDICTABLE.  Letters are fields; the bits of one letter form one number, also when they are not neighbours.
 # d n m t u a: registers; i: immediate; S: set the flags; r: register list; P U W: addressing; k: kind of shift.
 # The first row that fits counts.
+# 표에서 패턴 한 글자는 한 비트다. 0과 1로 행을 고른다. -는 0, +는 1이어야 하며 다른 값은 UNPREDICTABLE이다. 문자는 필드다. 같은
+# 문자에 해당하는 비트는 떨어져 있어도 한 숫자를 이룬다. d n m t u a는 레지스터, i는 즉시값, S는 플래그 설정, r은 레지스터 목록, P
+# U W는 주소 지정, k는 시프트 종류다. 처음 일치한 행을 쓴다.
 
 NARROW = [
     ('00000 00000 mmm ddd', 'move_low'),
@@ -87,6 +93,7 @@ NARROW = [
     ('0100000111 mmm ddd', 'shift_reg', 'ror'),
     ('0100001000 mmm nnn', 'alu_reg', 'tst'),
     ('0100001001 nnn ddd', 'alu_imm', 'rsb'),                                   # RSBS Rd, Rn, #0
+        # RSBS Rd, Rn, #0 명령
     ('0100001010 mmm nnn', 'alu_reg', 'cmp'),
     ('0100001011 mmm nnn', 'alu_reg', 'cmn'),
     ('0100001100 mmm ddd', 'alu_reg', 'orr'),
@@ -114,6 +121,7 @@ NARROW = [
     ('10000 iiiii nnn ttt', 'store_imm', 'strh', 2),
     ('10001 iiiii nnn ttt', 'load_imm', 'ldrh', 2),
     ('10010 ttt iiiiiiii', 'store_imm', 'str', 4),                              # base: SP
+        # 기준 레지스터는 SP다.
     ('10011 ttt iiiiiiii', 'load_imm', 'ldr', 4),
     ('10100 ddd iiiiiiii', 'address', 4),
     ('10101 ddd iiiiiiii', 'add_sp', 'add'),
@@ -144,6 +152,7 @@ NARROW = [
 
 WIDE = [
     # load / store multiple, dual, exclusive; table branch (A5.3.5, A5.3.6)
+    # 다중, 이중, 배타적 로드와 저장 및 테이블 분기(A5.3.5, A5.3.6)
     ('1110100010 W 0 nnnn rrrrrrrrrrrrrrrr', 'multiple', 'stmia'),
     ('1110100010 W 1 nnnn rrrrrrrrrrrrrrrr', 'multiple', 'ldmia'),
     ('1110100100 W 0 nnnn rrrrrrrrrrrrrrrr', 'multiple', 'stmdb'),
@@ -157,10 +166,12 @@ WIDE = [
     ('111010001101 nnnn tttt ++++ 0100 ++++', 'load_exclusive', 1),
     ('111010001101 nnnn tttt ++++ 0101 ++++', 'load_exclusive', 2),
     ('11101000 U 1 1 0 nnnn tttt uuuu iiiiiiii', 'dual', 'strd', 0, 1),         # P = 0, W = 1: post-indexed
+        # P = 0, W = 1이면 후위 인덱스 방식이다.
     ('11101000 U 1 1 1 nnnn tttt uuuu iiiiiiii', 'dual', 'ldrd', 0, 1),
     ('11101001 U 1 W 0 nnnn tttt uuuu iiiiiiii', 'dual', 'strd', 1),
     ('11101001 U 1 W 1 nnnn tttt uuuu iiiiiiii', 'dual', 'ldrd', 1),
     # data processing, shifted register (A5.3.11)
+    # 시프트한 레지스터로 데이터 처리(A5.3.11)
     ('11101010000 S nnnn - iii dddd iikk mmmm', 'wide_reg', 'and'),
     ('11101010001 S nnnn - iii dddd iikk mmmm', 'wide_reg', 'bic'),
     ('11101010010 S nnnn - iii dddd iikk mmmm', 'wide_reg', 'orr'),
@@ -172,6 +183,7 @@ WIDE = [
     ('11101011101 S nnnn - iii dddd iikk mmmm', 'wide_reg', 'sub'),
     ('11101011110 S nnnn - iii dddd iikk mmmm', 'wide_reg', 'rsb'),
     # data processing, modified immediate (A5.3.1)
+    # 변형한 즉시값으로 데이터 처리(A5.3.1)
     ('11110 i 00000 S nnnn 0 iii dddd iiiiiiii', 'wide_imm', 'and'),
     ('11110 i 00001 S nnnn 0 iii dddd iiiiiiii', 'wide_imm', 'bic'),
     ('11110 i 00010 S nnnn 0 iii dddd iiiiiiii', 'wide_imm', 'orr'),
@@ -183,6 +195,7 @@ WIDE = [
     ('11110 i 01101 S nnnn 0 iii dddd iiiiiiii', 'wide_imm', 'sub'),
     ('11110 i 01110 S nnnn 0 iii dddd iiiiiiii', 'wide_imm', 'rsb'),
     # data processing, plain immediate (A5.3.3)
+    # 일반 즉시값으로 데이터 처리(A5.3.3)
     ('11110 i 100000 1111 0 iii dddd iiiiiiii', 'address', 1),
     ('11110 i 101010 1111 0 iii dddd iiiiiiii', 'address', -1),
     ('11110 i 100000 nnnn 0 iii dddd iiiiiiii', 'wide_imm12', 'add'),
@@ -190,13 +203,16 @@ WIDE = [
     ('11110 j 100100 iiii 0 jjj dddd jjjjjjjj', 'move_half', 'movw'),
     ('11110 j 101100 iiii 0 jjj dddd jjjjjjjj', 'move_half', 'movt'),
     ('11110 - 1100 1 0 nnnn 0 000 dddd 00 - kkkkk', 'undefined'),               # SSAT16
+        # SSAT16 명령
     ('11110 - 1100 s 0 nnnn 0 iii dddd ii - kkkkk', 'saturate', 'ssat'),
     ('11110 - 1110 1 0 nnnn 0 000 dddd 00 - kkkkk', 'undefined'),               # USAT16
+        # USAT16 명령
     ('11110 - 1110 s 0 nnnn 0 iii dddd ii - kkkkk', 'saturate', 'usat'),
     ('11110 - 110100 nnnn 0 iii dddd ii - kkkkk', 'extract', 'sbfx'),
     ('11110 - 111100 nnnn 0 iii dddd ii - kkkkk', 'extract', 'ubfx'),
     ('11110 - 110110 nnnn 0 iii dddd ii - kkkkk', 'insert'),
     # branches and miscellaneous control (A5.3.4)
+    # 분기와 기타 제어(A5.3.4)
     ('11110 0 11100 - nnnn 10 - 0 kk -- iiiiiiii', 'msr'),
     ('11110 0 111010 ++++ 10 - 0 - 000 iiiiiiii', 'hint'),
     ('11110 0 111011 ++++ 10 - 0 ++++ 0010 ++++', 'clrex'),
@@ -206,10 +222,12 @@ WIDE = [
     ('11110 0 11111 - ++++ 10 - 0 dddd iiiiiiii', 'mrs'),
     ('11110 1 111111 iiii 1010 iiiiiiiiiiii', 'udf'),
     ('11110 s 111 xxxxxxx 10 x 0 x xxxxxxxxxxx', 'undefined'),                  # what is left of condition 111x
+        # 조건 111x에서 남은 부분
     ('11110 s cccc iiiiii 10 j 0 k iiiiiiiiiii', 'branch_if', 21),
     ('11110 s iiiiiiiiii 10 j 1 k iiiiiiiiiii', 'branch', 'b', 25),
     ('11110 s iiiiiiiiii 11 j 1 k iiiiiiiiiii', 'branch', 'bl', 25),
     # data processing, register (A5.3.12, A5.3.15)
+    # 레지스터로 데이터 처리(A5.3.12, A5.3.15)
     ('11111010000 S nnnn 1111 dddd 0000 mmmm', 'shift_reg', 'lsl'),
     ('11111010001 S nnnn 1111 dddd 0000 mmmm', 'shift_reg', 'lsr'),
     ('11111010010 S nnnn 1111 dddd 0000 mmmm', 'shift_reg', 'asr'),
@@ -224,6 +242,7 @@ WIDE = [
     ('111110101001 nnnn 1111 dddd 1011 mmmm', 'rev', 'revsh'),
     ('111110101011 nnnn 1111 dddd 1000 mmmm', 'rev', 'clz'),
     # multiply, divide (A5.3.16, A5.3.17)
+    # 곱셈과 나눗셈(A5.3.16, A5.3.17)
     ('111110110000 nnnn 1111 dddd 0000 mmmm', 'multiply'),
     ('111110110000 nnnn aaaa dddd 0000 mmmm', 'accumulate', 'mla', 'R[d] = R[a] + R[n] * R[m] & M'),
     ('111110110000 nnnn aaaa dddd 0001 mmmm', 'accumulate', 'mls', 'R[d] = R[a] - R[n] * R[m] & M'),
@@ -234,12 +253,14 @@ WIDE = [
     ('111110111001 nnnn ++++ dddd 1111 mmmm', 'divide', 'sdiv'),
     ('111110111011 nnnn ++++ dddd 1111 mmmm', 'divide', 'udiv'),
     # coprocessors (A5.3.18): the Cortex-M3 has none
+    # 보조 프로세서(A5.3.18)는 Cortex-M3에 없다.
     ('111x 1100000x xxxx xxxx xxxx xxxx xxxx', 'undefined'),
     ('111x 1111xxxx xxxx xxxx xxxx xxxx xxxx', 'undefined'),
     ('111x 11xxxxxx xxxx xxxx xxxx xxxx xxxx', 'coprocessor'),
 ]
 
 # Single loads and stores (A5.3.7 to A5.3.10): the same forms for every size and sign.
+# 단일 로드와 저장(A5.3.7~A5.3.10)은 크기와 부호에 관계없이 같은 형태다.
 for _bits, _name in (('0 {} 00', 'ldrb'), ('0 {} 01', 'ldrh'), ('0 {} 10', 'ldr'), ('1 {} 00', 'ldrsb'), ('1 {} 01', 'ldrsh')):
     _low, _high, _any = ('1111100' + _bits.format(_u) for _u in '01U')
     WIDE += [(_any + ' 1 1111 tttt iiiiiiiiiiii', 'load_literal', _name, 1),
@@ -294,6 +315,7 @@ ROWS = {2: _compile(NARROW, 16), 4: _compile(WIDE, 32)}
 
 
 # ---- closures from lines of text ----------------------------------------------------------------------------------
+# 텍스트 행에서 만든 클로저
 
 NAMES = ('R', 'F', 'cpu', 'npc', 'd', 'n', 'm', 't', 'u', 'a', 'k', 'c', 'call', 'regs', 'mask', 'lo', 'hi')
 
@@ -309,6 +331,7 @@ def _factory(lines):
 
 
 # Second operand: (value, carry out of the shifter) by kind of shift; k is the amount.  LSR and ASR go up to 32.
+# 두 번째 피연산자는 시프트 종류별 (값, 시프터의 캐리 출력)이다. k는 시프트 양이다. LSR과 ASR은 최대 32까지다.
 SHIFTED = {'': ('R[m]', None), 'const': ('k', None),
            'lsl': ('(R[m] << k & M)', 'R[m] >> 32 - k & 1'),
            'lsr': ('(R[m] >> k)', 'R[m] >> k - 1 & 1'),
@@ -318,14 +341,18 @@ SHIFTED = {'': ('R[m]', None), 'const': ('k', None),
 LOGICAL = {'and': '{x} & {y}', 'bic': '{x} & ~{y}', 'orr': '{x} | {y}', 'orn': '{x} | {y} ^ M', 'eor': '{x} ^ {y}',
            'mov': '{y}', 'mvn': '{y} ^ M'}
 # Arithmetic: the plain result, and the operands of AddWithCarry(x, y, carry) for the flags.
+# 산술 연산의 일반 결과와 플래그 계산용 AddWithCarry(x, y, carry)의 피연산자
 ARITHMETIC = {'add': ('{x} + {y}', '{x}', '{y}', ''), 'adc': ('{x} + {y} + F[2]', '{x}', '{y}', ' + F[2]'),
               'sub': ('{x} - {y}', '{x}', '{y} ^ M', ' + 1'), 'sbc': ('{x} - {y} - 1 + F[2]', '{x}', '{y} ^ M', ' + F[2]'),
               'rsb': ('{y} - {x}', '{x} ^ M', '{y}', ' + 1')}
 COMPARE = {'tst': 'and', 'teq': 'eor', 'cmp': 'sub', 'cmn': 'add'}                # these without a destination
+    # 이 명령들은 목적지가 없다.
 COMPARES = {plain: name for name, plain in COMPARE.items()}
 SIGNED = '((R[{0}] ^ 0x80000000) - 0x80000000)'
 SIZES = {'b': 1, 'h': 2, 'r': 4}                                                  # by the last letter of ldrb, ldrh, ldr
+    # ldrb, ldrh, ldr의 마지막 글자로 구분한다.
 # A value loaded into the PC: an interworking branch, or an exception return (A2.3.1, LoadWritePC).
+# PC에 로드한 값은 명령 집합 전환이 가능한 분기 또는 예외 복귀다(A2.3.1, LoadWritePC).
 JUMP = ('if x & 1 and x < 0xF0000000:', ' R[15] = x - 1', 'else:', ' cpu._bx_write_pc(x)')
 NEXT = 'R[15] = npc'
 
@@ -334,6 +361,7 @@ def expand_imm(imm12):
     """ThumbExpandImm_C (A5.3.2): (value, carry out or None if the carry stays)."""
     byte = imm12 & 0xFF
     if imm12 >> 10:                                       # 1bcdefgh rotated right by 8..31
+                                                          # 1bcdefgh를 오른쪽으로 8..31비트 회전한다.
         value, count = byte | 0x80, imm12 >> 7
         value = (value >> count | value << 32 - count) & M
         return value, value >> 31
@@ -350,6 +378,7 @@ class Fields:
     it (inside an IT block), last (the last instruction of it, or none), cond (its condition, 14: always)."""
 
     S = None                                              # a 16-bit instruction sets the flags outside of an IT block
+                                                          # 16비트 명령은 IT 블록 밖에서 플래그를 설정한다.
     n = m = t = u = a = d = i = 0
 
 
@@ -378,10 +407,13 @@ class Decoder:
             code, f.size = code << 16 | self.fetch(pc + 2 & M), 4
         f.code = code
         state = place >> 32                               # ITSTATE: condition in 7:4, position in 4:0
+                                                          # ITSTATE의 7:4는 조건, 4:0은 위치다.
         f.it, f.last, f.cond = bool(state), not state & 7, state >> 4 if state else 14
         f.next = pc + f.size & M                          # the address of the next instruction, its place is npc
+                                                          # 다음 명령의 주소로 npc에 둔다.
         f.npc = f.next | ((state & 0xE0 | state << 1 & 0x1F) << 32 if state & 7 else 0)
         f.pc4 = pc + 4 & M                                # the PC as an instruction reads it
+                                                          # 명령이 읽는 PC 값
         top, lists = ROWS[f.size]
         for mask, value, should, should_value, fields, handler, arguments in lists[code >> top]:
             if code & mask == value:
@@ -396,11 +428,13 @@ class Decoder:
         return self.undefined(f)
 
     # ---- helpers ------------------------------------------------------------------------------------------------
+    # 보조 함수
 
     def _build(self, f, name, operands, *lines, cycles=1, always=False, **names):
         """The closure with these lines.  In an IT block the condition goes in front of them."""
         if f.cond != 14 and not always:
             lines = (f'if not ({TEST[f.cond]}):', ' R[15] = npc', f' return {1 - cycles}', *lines)   # skipped: 1 cycle
+                # 건너뛰면 1사이클이다.
             name += COND[f.cond]
         op = _factory(lines)(self.cpu._regs, self.cpu.flags, self.cpu, *(names.get(name_, getattr(f, name_, None))
                                                                         for name_ in NAMES[3:]))
@@ -438,8 +472,10 @@ class Decoder:
 
         def check(addr, count):
             if addr & 3:                                  # these never support unaligned addresses, CCR or not (A3.2.1)
+                                                          # CCR과 관계없이 정렬되지 않은 주소는 지원하지 않는다(A3.2.1).
                 cpu._usage_fault(f"unaligned multi-word access at {addr:#010x}", UNALIGNED)
             if (addr ^ addr + 4 * count - 4 & M) >> 29:   # B3.1; a word that faults comes first
+                                                          # B3.1에 따라 fault가 나는 워드가 우선한다.
                 return True
 
         def load_words(addr, count):
@@ -469,6 +505,7 @@ class Decoder:
     def _continuable(self, f, call, regs):
         """call for an LDM or STM of regs on a machine with the option ici: the Cause of a fault names the register."""
         if f.it or not self.cpu.machine.ici:              # in an IT block these bits of xPSR hold the ITSTATE
+                                                          # IT 블록에서 xPSR의 이 비트들은 ITSTATE를 담는다.
             return call
 
         def access(addr, what):
@@ -482,6 +519,7 @@ class Decoder:
         return access
 
     # ---- data processing ----------------------------------------------------------------------------------------
+    # 데이터 처리
 
     def _alu(self, f, name, operand, shift='', k=0, c=None):
         """name Rd, Rn, <second operand>.  shift: a key of SHIFTED; c: the carry of an expanded constant."""
@@ -491,6 +529,7 @@ class Decoder:
         if c is not None:
             carry = 'c'
         mask = 'M' if f.d != 13 or compare else '0xFFFFFFFC'                      # SP has no low bits
+            # SP에는 하위 비트가 없다.
         if not (S or compare):
             template = LOGICAL[plain] if plain in LOGICAL else ARITHMETIC[plain][0]
             result = template.format(x='R[n]', y=y)
@@ -510,15 +549,18 @@ class Decoder:
 
     def alu_imm(self, f, name):
         if f.code >> 13 == 1 and name in ('add', 'sub'):                          # ADDS Rdn, #imm8
+            # ADDS Rdn, #imm8 명령
             f.n = f.d
         return self._alu(f, name, f"#{f.i}", 'const', f.i)
 
     def alu_reg(self, f, name):
         if f.code >> 10 == 0x10 and name not in COMPARE:                          # ANDS Rdn, Rm
+            # ANDS Rdn, Rm 명령
             f.n = f.d
         return self._alu(f, name, REG[f.m])
 
     def move_low(self, f):                                # MOVS Rd, Rm: LSLS with a count of 0
+                                                          # MOVS Rd, Rm은 횟수가 0인 LSLS다.
         self.not_in_block(f)
         return self._alu(f, 'mov', REG[f.m])
 
@@ -574,6 +616,7 @@ class Decoder:
         return self._alu(f, name, f"#{value}", 'const', value, carry if COMPARE.get(name, name) in LOGICAL else None)
 
     def wide_imm12(self, f, name):                        # ADDW, SUBW
+                                                          # ADDW, SUBW 명령
         f.S = 0
         if f.d == 15 or f.d == 13 and f.n != 13:
             self.refuse(f, "SP or PC as an operand")
@@ -588,6 +631,7 @@ class Decoder:
             kind, k = (('', 0), ('lsr', 32), ('asr', 32), ('rrx', 1))[f.k]
         name, refused = self._check_wide(f, name)
         if name == 'mov' and not kind:                    # MOV (register) takes SP, too, without setting flags
+                                                          # MOV(레지스터)는 플래그를 설정하지 않고 SP도 받는다.
             refused = bad(f.d, f.m) if f.S else 15 in (f.d, f.m) or f.d == f.m == 13
         elif name == 'mov':
             if bad(f.d, f.m):
@@ -614,18 +658,21 @@ class Decoder:
                            *(('F[0] = r >> 31; F[1] = r == 0', f'if s: F[2] = {carry}') if S else ()), NEXT)
 
     def address(self, f, scale):                          # ADR
+                                                          # ADR 명령
         if f.size == 4:
             self.no_registers(f, f.d)
         value = (f.pc4 & ~3) + f.i * scale & M
         return self._build(f, 'adr', f"{REG[f.d]}, {value:#010x}", 'R[d] = k', NEXT, k=value)
 
     def add_sp(self, f, name):                            # ADD Rd, SP, #imm8 * 4; ADD or SUB SP, #imm7 * 4
+                                                          # ADD Rd, SP, #imm8 * 4와 ADD 또는 SUB SP, #imm7 * 4
         f.S, f.n = 0, 13
         if f.code >> 12 == 11:
             f.d = 13
         return self._alu(f, name, f"#{f.i * 4}", 'const', f.i * 4)
 
     def move_half(self, f, name):                         # j is i:imm3:imm8, below imm4
+                                                          # j는 imm4 아래의 i:imm3:imm8이다.
         self.no_registers(f, f.d)
         value = f.i << 12 | f.j
         if name == 'movw':
@@ -633,6 +680,7 @@ class Decoder:
         return self._build(f, name, f"{REG[f.d]}, #{value}", 'R[d] = R[d] & 0xFFFF | k', NEXT, k=value << 16)
 
     def extend(self, f, name):                            # SXTB, SXTH, UXTB, UXTH, the 32-bit ones after a rotation
+                                                          # SXTB, SXTH, UXTB, UXTH 중 32비트 명령은 회전 뒤에 적용한다.
         k = getattr(f, 'k', 0) * 8
         if f.size == 4:
             self.no_registers(f, f.d, f.m)
@@ -642,6 +690,7 @@ class Decoder:
         return self._build(f, name, f"{REG[f.d]}, {REG[f.m]}" + (f", ror #{k}" if k else ''), 'R[d] = ' + value, NEXT, k=k)
 
     def rev(self, f, name):                               # REV, REV16, REVSH, RBIT, CLZ
+                                                          # REV, REV16, REVSH, RBIT, CLZ 명령
         if f.size == 4:
             if f.n != f.m:
                 self.refuse(f, "the two fields for Rm differ")
@@ -653,6 +702,7 @@ class Decoder:
         return self._build(f, name, f"{REG[f.d]}, {REG[f.m]}", 'x = R[m]', 'R[d] = ' + value, NEXT)
 
     def extract(self, f, name):                           # SBFX, UBFX: k is the width - 1, i the lowest bit
+                                                          # SBFX, UBFX에서 k는 폭 - 1, i는 최하위 비트다.
         self.no_registers(f, f.d, f.n)
         if f.i + f.k > 31:
             self.refuse(f, "a bit field beyond bit 31")
@@ -662,6 +712,7 @@ class Decoder:
                            k=f.i, c=sign, mask=2 * sign - 1)
 
     def insert(self, f):                                  # BFI, BFC: k is the highest bit, i the lowest one
+                                                          # BFI, BFC에서 k는 최상위 비트, i는 최하위 비트다.
         if bad(f.d) or f.n == 13:
             self.refuse(f, "SP or PC as an operand")
         if f.k < f.i:
@@ -674,6 +725,7 @@ class Decoder:
                            k=f.i, mask=mask)
 
     def saturate(self, f, name):                          # SSAT, USAT: k holds the number of bits, s the kind of shift
+                                                          # SSAT, USAT에서 k는 비트 수, s는 시프트 종류다.
         self.no_registers(f, f.d, f.n)
         count = f.i
         bits = f.k + 1 if name == 'ssat' else f.k
@@ -689,8 +741,10 @@ class Decoder:
                            k=count, lo=lowest, hi=highest)
 
     # ---- multiply and divide ------------------------------------------------------------------------------------
+    # 곱셈과 나눗셈
 
     def multiply(self, f):                                # MULS Rdm, Rn, Rdm sets N and Z only
+                                                          # MULS Rdm, Rn, Rdm은 N과 Z만 설정한다.
         if f.size == 2:
             f.m = f.d
         self.no_registers(f, f.d, f.n, f.m)
@@ -699,10 +753,12 @@ class Decoder:
                            *(('F[0] = r >> 31; F[1] = r == 0',) if S else ()), NEXT)
 
     def accumulate(self, f, name, line):                  # MLA, MLS
+                                                          # MLA, MLS 명령
         self.no_registers(f, f.d, f.n, f.m, f.a)
         return self._build(f, name, ', '.join(REG[r] for r in (f.d, f.n, f.m, f.a)), line, NEXT, cycles=2)
 
     def multiply_long(self, f, name, cycles):             # t is RdLo, d is RdHi
+                                                          # t는 RdLo, d는 RdHi다.
         self.no_registers(f, f.t, f.d, f.n, f.m)
         if f.t == f.d:
             self.refuse(f, "the same register for both halves of the result")
@@ -712,6 +768,7 @@ class Decoder:
                            'R[t] = x & M; R[d] = x >> 32 & M', NEXT, cycles=cycles)
 
     def divide(self, f, name):                            # rounds towards zero; -2**31 / -1 is -2**31
+                                                          # 0 쪽으로 버린다. -2**31 / -1은 -2**31이다.
         self.no_registers(f, f.d, f.n, f.m)
         first, second = (SIGNED.format('n'), SIGNED.format('m')) if name == 'sdiv' else ('R[n]', 'R[m]')
         quotient = 'x // y' if name == 'udiv' else '(x // y if (x < 0) == (y < 0) else -(-x // y)) & M'
@@ -719,6 +776,7 @@ class Decoder:
                            f'R[d] = {quotient} if y else cpu._divide_by_zero()', NEXT, cycles=12)
 
     # ---- load and store -----------------------------------------------------------------------------------------
+    # 로드와 저장
 
     def _load(self, f, name, address, text, before='', after='', user=False, k=0):
         """LDR and its relatives into Rt.  before / after: lines around the access, which use a as the address."""
@@ -775,6 +833,7 @@ class Decoder:
     def _reg(self, access, f, name):
         k = getattr(f, 'k', 0)
         if f.size == 4 and (name[0] == 's' or f.t != 15 or name == 'ldr'):        # the hints look for themselves
+            # 힌트는 직접 확인한다.
             self.no_registers(f, f.m)
         return access(f, name, 'R[n] + (R[m] << k) & M' if k else 'R[n] + R[m] & M',
                       f"[{REG[f.n]}, {REG[f.m]}{f', lsl #{k}' if k else ''}]", k=k)
@@ -797,6 +856,7 @@ class Decoder:
             return self.undefined(f)
         k, base = f.i if f.U else -f.i, REG[f.n]
         if f.P and f.U and not f.W:                       # LDRT, STRT: the rights of unprivileged code
+                                                          # LDRT, STRT에는 비특권 코드의 권한을 적용한다.
             self.no_registers(f, f.t)
             return access(f, name, 'R[n] + k & M', f"[{base}{f', #{k}' if k else ''}]", user=True, k=k)
         amount = f"#{'-' if not f.U else ''}{f.i}"
@@ -816,6 +876,7 @@ class Decoder:
         return self._indexed(self._store, f, name)
 
     def dual(self, f, name, P, W=None):                   # LDRD, STRD
+                                                          # LDRD, STRD 명령
         W = f.W if W is None else W
         k, amount = (4 * f.i, '#') if f.U else (-4 * f.i, '#-')
         self.no_registers(f, f.t, f.u)
@@ -849,6 +910,7 @@ class Decoder:
         n, regs, load = f.n, tuple(i for i in range(16) if f.r >> i & 1), name[0] == 'l'
         size = 4 * len(regs)
         if f.size == 2:                                   # the 16-bit LDM updates a base that it does not load
+                                                          # 16비트 LDM은 직접 로드하지 않는 기준 레지스터를 갱신한다.
             W = not (load and n in regs)
             wrong = not regs
         else:
@@ -893,6 +955,7 @@ class Decoder:
         return self._build(f, 'clrex', '', 'cpu._exclusive = False', NEXT)
 
     # ---- branches -----------------------------------------------------------------------------------------------
+    # 분기
 
     def _target(self, f, bits):
         """The target of a branch with an offset of this many bits, sign included.  In the encodings of 25 bits J1 and J2 are
@@ -912,12 +975,14 @@ class Decoder:
                            k=target)
 
     def branch(self, f, name, bits):                      # B, BL
+                                                          # B, BL 명령
         self.ends_block(f)
         target = self._target(f, bits)
         return self._build(f, name, f"{target:#010x}", *(('R[14] = c',) if name == 'bl' else ()), 'R[15] = k',
                            cycles=1 + REFILL, k=target, c=f.next | 1)
 
     def branch_reg(self, f, name):                        # BX, BLX
+                                                          # BX, BLX 명령
         self.ends_block(f)
         if name == 'blx':
             if f.m == 15:
@@ -927,12 +992,14 @@ class Decoder:
         return self._build(f, name, REG[f.m], 'x = k' if f.m == 15 else 'x = R[m]', *JUMP, cycles=1 + REFILL, k=f.pc4)
 
     def compare_branch(self, f, name):                    # CBZ, CBNZ
+                                                          # CBZ, CBNZ 명령
         self.not_in_block(f)
         target = f.pc4 + 2 * f.i & M
         return self._build(f, name, f"{REG[f.n]}, {target:#010x}", 'if R[n]:' if name == 'cbnz' else 'if not R[n]:',
                            ' R[15] = k', f' return {REFILL}', NEXT, k=target)
 
     def table_branch(self, f, size):                      # TBB, TBH
+                                                          # TBB, TBH 명령
         self.no_registers(f, f.m)
         if f.n == 13:
             self.refuse(f, "SP as the base register")
@@ -943,6 +1010,7 @@ class Decoder:
                            cycles=3 + LOAD_REFILL, call=self.read[size], k=f.pc4)
 
     # ---- system -------------------------------------------------------------------------------------------------
+    # 시스템
 
     def it(self, f):
         """If-Then: the next one to four instructions run under a condition."""
@@ -967,6 +1035,7 @@ class Decoder:
         return self._build(f, name, '' if f.i == 15 else f"#{f.i}", NEXT, cycles=1 + REFILL if name == 'isb' else 1)
 
     def cps(self, f):                                     # i: disable; k: the masks, 2 = PRIMASK, 1 = FAULTMASK
+                                                          # i는 비활성화, k는 마스크다. 2는 PRIMASK, 1은 FAULTMASK다.
         self.not_in_block(f)
         if not f.k:
             self.refuse(f, "CPS without a mask")
@@ -978,6 +1047,7 @@ class Decoder:
         return self._build(f, 'mrs', f"{REG[f.d]}, {SPECIAL[f.i]}", 'R[d] = cpu._mrs(k)', NEXT, cycles=2, k=f.i)
 
     def msr(self, f):                                     # k is the mask: 2 writes the flags, the others are of the DSP extension
+                                                          # k는 마스크다. 2는 플래그를 쓰고 나머지는 DSP 확장에 속한다.
         if bad(f.n) or f.i not in SPECIAL or f.k != 2:
             self.refuse(f, "MSR to an unallocated register, from SP or PC, or to the GE flags")
         return self._build(f, 'msr', f"{SPECIAL[f.i]}, {REG[f.n]}", 'cpu._msr(k, R[n])', NEXT, cycles=2, k=f.i)
@@ -986,6 +1056,7 @@ class Decoder:
         return self._build(f, 'svc', f"#{f.i}", NEXT, 'cpu._svc()')
 
     def bkpt(self, f):                                    # ignores the condition of an IT block
+                                                          # IT 블록의 조건을 무시한다.
         return self._build(f, 'bkpt', f"#{f.i}", 'cpu._bkpt(k)', NEXT, always=True, k=f.i)
 
     def udf(self, f):

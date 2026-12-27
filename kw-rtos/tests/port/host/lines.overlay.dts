@@ -1,4 +1,5 @@
-/* The test device of the conformance images in the host simulation, which takes pending lines by their number. */
+/* The test device of the conformance images in the host simulation, which takes pending lines by their number.
+ * 호스트 시뮬레이션에서 적합성 이미지가 쓰는 테스트 장치다. 대기 중인 라인을 번호로 받는다. */
 &bus {
 	port_irq_a: port-irq-a {
 		compatible = "kw,port-irq";

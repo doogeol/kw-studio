@@ -1,5 +1,7 @@
 /* Behavioural model of register-described clocks: see clk_reg_model.h. It depends only on kw_sim_model.h, so the simulated
- * register bus and, through ctypes, the instruction simulator host the same object. */
+ * register bus and, through ctypes, the instruction simulator host the same object.
+ * 레지스터로 기술한 클록의 동작 모델이다. clk_reg_model.h를 참고한다. kw_sim_model.h에만 의존하므로 모의 레지스터 버스와
+ * ctypes를 이용하는 명령어 시뮬레이터가 같은 객체를 쓴다. */
 #include <string.h>
 #include "clk_reg_model.h"
 
@@ -7,7 +9,8 @@
 #define DEAD    1u
 #define FROZEN  2u
 
-/* The register takes accesses of its own width only. */
+/* The register takes accesses of its own width only.
+ * 레지스터는 자체 폭과 같은 크기의 접근만 허용한다. */
 static int bad(struct clk_reg_model *m, const char *what, uint32_t off, uint32_t width)
 {
     if (width == 4u && (off & 3u) == 0u && off / 4u < CLK_REG_MODEL_REGS)

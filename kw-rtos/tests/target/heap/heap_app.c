@@ -1,6 +1,8 @@
 /* An application that uses kw_malloc(), and nothing of the firmware beside it: built into the image, or a program in a file.
  * With a number it allocates and frees so many times, leaves blocks in use and returns the number; without one it goes on
- * until somebody ends it. */
+ * until somebody ends it.
+ * 펌웨어 기능 중 kw_malloc()만 쓰는 애플리케이션이다. 이미지에 포함하거나 파일 형태의 프로그램으로 만든다. 숫자를 주면 그만큼
+ * 할당과 해제를 반복한 뒤 사용 중인 블록을 남기고 숫자를 반환한다. 숫자가 없으면 누군가 종료할 때까지 반복한다. */
 #include <string.h>
 #include <kw/kw.h>
 #ifdef KW_MODULE_BUILD

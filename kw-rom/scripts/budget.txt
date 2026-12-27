@@ -1,10 +1,15 @@
 # kw-rom: how many bytes of ROM each part may use. scripts/check_size.py fails the build over any line.
+# kw-rom에서 각 부분이 사용할 수 있는 ROM 바이트 수다. 어느 행이라도 한도를 넘으면 scripts/check_size.py가 빌드를 실패시킨다.
 #
 # The numbers are for a Cortex-M0, the CPU with the largest code of the Cortex-M family. The lines of the SPI controller,
 # the UART and the hooks are reserves: those files are placeholders until the real hardware is known.
 # There is no line for a class without a driver, the watchdog: the first one brings its own (doc/drivers.md).
 # One part per line: bytes, name, then the patterns of what belongs to it: "[.section]" = an output section of rom.ld,
 # anything else = the end of the path of a source file. A code or data byte that no line claims is an error.
+# 수치는 Cortex-M 계열에서 코드가 가장 큰 Cortex-M0 기준이다. SPI 컨트롤러, UART와 훅의 행은 실제 하드웨어가 정해질 때까지 임시
+# 파일을 쓰므로 여유분이다. 드라이버가 없는 watchdog 클래스에는 행이 없으며 첫 드라이버가 자체 행을 추가한다(doc/drivers.md). 한
+# 행에 한 부분씩 바이트 수, 이름, 해당 항목의 패턴 순으로 쓴다. "[.section]"은 rom.ld의 출력 섹션이고 나머지는 소스 파일 경로의
+# 끝부분이다. 어느 행에도 속하지 않는 코드나 데이터 바이트가 있으면 오류다.
 192   vectors          [.vectors]
 256   start            arch/arm/kw_arm_start.S arch/riscv/kw_rv_start.S
 512   main             subsys/boot/rom_main.c

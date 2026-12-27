@@ -1,4 +1,5 @@
 # For every board with KW_CFG_EMMC=1, derived ones included: the last file of the chain that names the option counts.
+# 파생 보드를 포함해 KW_CFG_EMMC=1인 모든 보드에 적용한다. 체인에서 이 옵션을 지정한 마지막 파일이 결정한다.
 set(emmc 0)
 foreach(board ${KW_BOARD_CHAIN})
   foreach(option ${KW_BOARD_CONFIG_${board}})

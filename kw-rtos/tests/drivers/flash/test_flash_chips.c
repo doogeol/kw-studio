@@ -1,5 +1,7 @@
 /* Host test of driver spi_nor on every chip that the model knows: the four makers with 4, 8 and 16 MiB and the parts that
- * share an ID, on controllers with four lines, with one line and with transfers only. The kernel stand-in, one thread. */
+ * share an ID, on controllers with four lines, with one line and with transfers only. The kernel stand-in, one thread.
+ * 모델이 아는 모든 칩에서 spi_nor 드라이버를 호스트로 테스트한다. 네 제조사의 4, 8, 16 MiB 칩과 ID를 공유하는 부품을 라인 네
+ * 개짜리, 한 개짜리, 전송만 지원하는 컨트롤러에 연결한다. 커널 대역과 스레드 하나를 쓴다. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,7 +11,8 @@
 #include "kw_stub_kernel.h"
 #include "nor_world.h"
 #if SPI_WORLD_IS_Q(3)
-#define spi_hw spi_q                            /* the checks look at spi3, which is an xqspi: what both models have has one name */
+#define spi_hw spi_q                            /* the checks look at spi3, which is an xqspi: what both models have has one name
+                                                 * 검사 대상인 spi3은 xqspi다. 두 모델의 공통 항목은 이름이 같다. */
 #endif
 
 static int checks, failures;
@@ -28,7 +31,7 @@ static uint32_t rnd(void)
 }
 static uint32_t rnd32(void) { return rnd() << 16 ^ rnd(); }
 
-static const struct nor_chip_part *P;           /* the chip of the running test */
+static const struct nor_chip_part *P;           /* the chip of the running test / 실행 중인 테스트의 칩 */
 static int mx(void) { return P->maker == 'M'; }
 static uint8_t a[1024], b[1024];
 
@@ -67,7 +70,8 @@ static int protect(uint32_t off, uint32_t len, uint32_t how)
     return kw_flash_protect(&nor, &r, how);
 }
 static int open_sec(uint32_t reg) { return kw_flash_sec_unlock(&nor, reg, KW_FLASH_SEC_KEY(reg)); }
-/* One call for each register that the bytes are in. The first one that fails ends it. */
+/* One call for each register that the bytes are in. The first one that fails ends it.
+ * 바이트가 들어 있는 레지스터마다 한 번씩 호출한다. 처음 실패하는 즉시 끝낸다. */
 static int sec_write(uint32_t off, const uint8_t *src, uint32_t len)
 {
     struct kw_flash_info fi;
@@ -83,7 +87,8 @@ static int sec_write(uint32_t off, const uint8_t *src, uint32_t len)
     }
     return r;
 }
-static int sec_erase(uint32_t off, uint32_t len)        /* the register of the first byte is opened */
+static int sec_erase(uint32_t off, uint32_t len)        /* the register of the first byte is opened
+                                                         * 첫 바이트가 속한 레지스터를 연다. */
 {
     int r = open_sec(off / info().sec_size);
 
@@ -97,16 +102,19 @@ static void power_and_start(void)
     nor_chip_power_cycle(&nor_hw);
     CHECK(nor_start_() == KW_OK);
 }
-/* What every test leaves behind. once: the one-time bits that it has asked for. */
+/* What every test leaves behind. once: the one-time bits that it has asked for.
+ * 각 테스트가 끝난 뒤 남는 상태다. once는 테스트가 설정을 요청한 일회용 비트다. */
 static void end(uint32_t once)
 {
     CHECK(nor_hw.one_time_sets == once && nor_hw.violations == 0u && nor_hw.bad_mode_bytes == 0u && kw_sim_violations == 0u && nor_buses_free());
 }
 
-/* ---- probe, info, array ------------------------------------------------------------------------------- */
+/* ---- probe, info, array -------------------------------------------------------------------------------
+ * probe, 정보, 메모리 배열 */
 static uint32_t lines(uint32_t width, int wr)
 {
-    if (width == 1u || (P->cr2 && 8u * width <= 33u))      /* MX25R: 8 MHz on more lines against 33 on one */
+    if (width == 1u || (P->cr2 && 8u * width <= 33u))      /* MX25R: 8 MHz on more lines against 33 on one
+                                                            * MX25R은 여러 라인에서 8 MHz, 한 라인에서 33 MHz다. */
         return 1u;
     return wr && width == 2u ? 1u : width;
 }
@@ -140,7 +148,8 @@ static void test_array(const struct kw_device *bus, uint32_t i, uint32_t width)
 
     for (k = 0; k < sizeof a; k++)
         a[k] = (uint8_t)rnd();
-    for (k = 0; k < 3u; k++) {                              /* at 0, across a 64 KiB border, at the end */
+    for (k = 0; k < 3u; k++) {                              /* at 0, across a 64 KiB border, at the end
+                                                             * 주소 0과 64 KiB 경계를 가로지르는 위치, 마지막 위치 */
         base = k == 0u ? 0u : k == 1u ? 0x20000u - 99u : size - 600u;
         CHECK(kw_flash_write(&nor, base, a, 600u) == KW_OK && kw_flash_read(&nor, base, b + 1, 600u) == KW_OK);
         CHECK(memcmp(a, b + 1, 600u) == 0 && memcmp(a, nor_array + base, 600u) == 0);
@@ -161,7 +170,8 @@ static void test_array(const struct kw_device *bus, uint32_t i, uint32_t width)
     } else {
         CHECK(kw_flash_erase(&nor, 256u, 256u) == KW_EINVAL);
     }
-    /* A write without an erase leaves old AND new. */
+    /* A write without an erase leaves old AND new.
+     * 지우지 않고 쓰면 기존 값과 새 값의 AND 결과가 남는다. */
     a[0] = 0x3C;
     a[1] = 0x0C;
     CHECK(kw_flash_erase(&nor, 0u, 4096u) == KW_OK && kw_flash_write(&nor, 5u, a, 1u) == KW_OK && kw_flash_write(&nor, 5u, a + 1, 1u) == KW_OK);
@@ -169,35 +179,41 @@ static void test_array(const struct kw_device *bus, uint32_t i, uint32_t width)
     end(0);
 }
 
-/* ---- quad enable --------------------------------------------------------------------------------------- */
+/* ---- quad enable ---------------------------------------------------------------------------------------
+ * 4개 라인 사용 설정 */
 static void test_quad(uint32_t i)
 {
     uint32_t n;
     uint8_t qe = mx() ? 0x40 : 0x02, r = mx() ? 0 : 1;
 
     fresh(i);
-    CHECK(nor_start_() == KW_OK && nor_sr_commands() == 1u && (nor_hw.nv[r] & qe) != 0u);       /* once in the life of the chip */
+    CHECK(nor_start_() == KW_OK && nor_sr_commands() == 1u && (nor_hw.nv[r] & qe) != 0u);       /* once in the life of the chip
+         * 칩의 수명 동안 한 번 */
     CHECK(nor_start_() == KW_OK && nor_sr_commands() == 1u);
     power_and_start();
     CHECK(nor_sr_commands() == 1u && nor_hw.count[0x35] * (uint32_t)mx() == 0u);
     end(0);
-    fresh(i);                                               /* delivered with the bit set */
+    fresh(i);                                               /* delivered with the bit set / 출하 시 비트가 이미 설정돼 있다. */
     nor_hw.nv[r] = qe;
     nor_chip_power_cycle(&nor_hw);
     CHECK(nor_start_() == KW_OK && nor_sr_commands() == 0u);
     n = lines(4, 0);
     CHECK(info().lines_rd == n);
     end(0);
-    fresh(i);                                               /* two lines on the board: the bit stays as it is */
+    fresh(i);                                               /* two lines on the board: the bit stays as it is
+                                                             * 보드에 라인이 두 개면 비트를 그대로 둔다. */
     nor_conf.rx_width = nor_conf.tx_width = 2u;
     CHECK(nor_start_() == KW_OK && nor_sr_commands() == 0u && nor_hw.nv[r] == 0u && info().lines_rd == lines(2, 0) && info().lines_wr == 1u);
     end(0);
-    fresh(i);                                               /* four lines to receive, one to send */
+    fresh(i);                                               /* four lines to receive, one to send
+                                                             * 수신에 네 라인, 송신에 한 라인을 사용한다. */
     nor_conf.tx_width = 1u;
     CHECK(nor_start_() == KW_OK && info().lines_rd == lines(4, 0) && info().lines_wr == 1u);
     CHECK(kw_flash_read(&nor, 0u, b, 8u) == KW_OK && nor_hw.count[0xEB] == 0u && nor_hw.count[0x6B] == (P->cr2 ? 0u : 1u));
     end(0);
-    if (!mx()) {                                            /* the status registers are locked: fewer lines, the same data */
+    if (!mx()) {                                            /* the status registers are locked: fewer lines, the same data
+                                                             * 상태 레지스터가 잠겨 있어 더 적은 라인으로 같은 데이터를
+                                                             * 전송한다. */
         fresh(i);
         nor_hw.nv[0] = 0x80;
         nor_chip_power_cycle(&nor_hw);
@@ -208,7 +224,8 @@ static void test_quad(uint32_t i)
         CHECK(protect(0u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_EPROT);
         end(0);
     }
-    if (P->dc) {                                            /* the non-volatile bit for more dummy clocks: 6Bh does not care */
+    if (P->dc) {                                            /* the non-volatile bit for more dummy clocks: 6Bh does not care
+                                                             * 더미 클록을 늘리는 비휘발성 비트는 6Bh에 영향을 주지 않는다. */
         fresh(i);
         nor_hw.nv[P->dc - 1u] = P->dc == 2u ? 0x10 : 0x01;
         nor_chip_power_cycle(&nor_hw);
@@ -217,26 +234,30 @@ static void test_quad(uint32_t i)
         CHECK(nor_hw.count[0xEB] == 0u && nor_hw.count[0x6B] == 1u && (nor_hw.nv[P->dc - 1u] & (P->dc == 2u ? 0x10 : 0x01)) != 0u);
         end(0);
     }
-    if (P->cr31) {                                          /* 81h would erase 512 bytes */
+    if (P->cr31) {                                          /* 81h would erase 512 bytes / 81h는 512바이트를 지우게 된다. */
         fresh(i);
         nor_hw.nv[2] = 0x80;
         nor_chip_power_cycle(&nor_hw);
         CHECK(nor_start_() == KW_OK && info().erase_min == 4096u && nor_hw.nv[2] == 0x80u && kw_flash_erase(&nor, 256u, 256u) == KW_EINVAL);
         end(0);
     }
-    if (P->shared) {                                        /* nobody names the part: what all of them have, no permanent lock */
+    if (P->shared) {                                        /* nobody names the part: what all of them have, no permanent lock
+                                                             * 부품 이름이 없으면 모든 부품의 공통 기능만 사용하고 영구 잠금은
+                                                             * 지원하지 않는다. */
         fresh(i);
         nor_conf.part = 0u;
         CHECK(nor_start_() == KW_OK && (info().caps & (KW_FLASH_CAP_AMBIGUOUS | KW_FLASH_CAP_SEAL_PERM)) == KW_FLASH_CAP_AMBIGUOUS);
         CHECK(info().part == (P->maker == 'G' ? KW_NOR_GD25Q64E : mx() ? KW_NOR_MX25L12835F : KW_NOR_P25Q32H));
         CHECK(seal(KW_FLASH_SEAL_SEC(0)) == KW_EPERM);
-        if (P->kw_part != KW_NOR_P25Q32H_D)                 /* that one must be named: its registers are others */
+        if (P->kw_part != KW_NOR_P25Q32H_D)                 /* that one must be named: its registers are others
+                                                             * 이 부품은 레지스터가 달라 반드시 이름을 지정해야 한다. */
             end(0);
         CHECK(nor_hw.one_time_sets == 0u);
     }
 }
 
-/* ---- protection ---------------------------------------------------------------------------------------- */
+/* ---- protection ----------------------------------------------------------------------------------------
+ * 보호 */
 static void test_protect(uint32_t i)
 {
     uint32_t k, how, w[2], n;
@@ -245,7 +266,8 @@ static void test_protect(uint32_t i)
 
     started(i);
     memset(a, 0, 8);
-    for (k = 0; k < 128u; k++) {                            /* every setting of the bits: stored and volatile */
+    for (k = 0; k < 128u; k++) {                            /* every setting of the bits: stored and volatile
+                                                             * 저장된 값과 휘발성 값에 대해 모든 비트 설정을 검사한다. */
         if (mx() ? (k & 0x60u) != 0u : (k & 8u) != 0u)
             continue;
         spi_nor_bp_range(nor_hw.size, (uint32_t)mx(), k, w);
@@ -270,26 +292,30 @@ static void test_protect(uint32_t i)
             }
             if (w[0] >= 4096u) {
                 CHECK(kw_flash_write(&nor, w[0] - 4u, a, 4u) == KW_OK && nor_hw.count[0x06] == n + 1u);
-                CHECK(kw_flash_write(&nor, w[0] - 4u, a, 8u) == KW_EPROT);      /* across the border: its piece is refused */
+                CHECK(kw_flash_write(&nor, w[0] - 4u, a, 8u) == KW_EPROT);      /* across the border: its piece is refused
+                     * 경계를 가로지르면 해당 조각을 거부한다. */
             }
         }
     }
     CHECK(protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK);
     n = nor_sr_commands();
-    CHECK(protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK && nor_sr_commands() == n);            /* there already: no wear */
+    CHECK(protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK && nor_sr_commands() == n);            /* there already: no wear
+         * 이미 설정돼 있어 마모가 없다. */
 
-    /* What the chip cannot do exactly. */
+    /* What the chip cannot do exactly.
+     * 칩이 정확히 구현할 수 없는 설정 */
     r = (struct kw_flash_range){ 0x11000u, 0x2000u };
     CHECK(kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_ERANGE && nor_sr_commands() == n);
     CHECK(r.off <= 0x11000u && r.off + r.len >= 0x13000u && kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_OK);
     CHECK(protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK);
-    r = (struct kw_flash_range){ 0u, 0x90000u };            /* the boot slots */
+    r = (struct kw_flash_range){ 0u, 0x90000u };            /* the boot slots / 부팅 slot */
     if (mx())
         CHECK(kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_EPERM && r.len == 0x90000u);
     else if (nor_hw.size >= 0x400000u)
         CHECK(kw_flash_protect(&nor, &r, KW_FLASH_PROT_VOLATILE) == KW_ERANGE && r.off == 0u && r.len == 0x100000u);
 
-    /* Wrong questions. */
+    /* Wrong questions.
+     * 잘못된 요청 */
     n = nor_sr_commands();
     CHECK(protect(nor_hw.size, 4096u, KW_FLASH_PROT_STORED) == KW_EINVAL && protect(0u, nor_hw.size + 1u, KW_FLASH_PROT_STORED) == KW_EINVAL);
     CHECK(protect(0u, 0u, 0u) == KW_EINVAL && protect(0u, 0u, 3u) == KW_EINVAL && protect(0u, 0u, 0x0Du) == KW_EINVAL && protect(0u, 0u, 0x42u) == KW_EINVAL);
@@ -298,7 +324,8 @@ static void test_protect(uint32_t i)
     end(0);
 
     if (P->vol) {
-        /* A volatile range in force, then a stored change of something else: the range stays and is not stored. */
+        /* A volatile range in force, then a stored change of something else: the range stays and is not stored.
+         * 휘발성 보호 범위가 적용된 상태에서 다른 설정을 변경해 저장한다. 보호 범위는 유지되지만 저장되지 않는다. */
         started(i);
         CHECK(protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_OK);
         CHECK(protect(0x1000u, nor_hw.size - 0x1000u, KW_FLASH_PROT_VOLATILE) == KW_OK);
@@ -310,14 +337,16 @@ static void test_protect(uint32_t i)
         power_and_start();
         q = prot(0u, 0u);
         CHECK(q.range.off == nor_hw.size / 2u && q.range.len == nor_hw.size / 2u);
-        /* A volatile range, then the same range stored: it is written, although the chip shows it. */
+        /* A volatile range, then the same range stored: it is written, although the chip shows it.
+         * 휘발성 범위를 적용한 뒤 같은 범위를 저장한다. 칩에 이미 표시되더라도 실제로 써야 한다. */
         CHECK(protect(0u, nor_hw.size / 2u, KW_FLASH_PROT_VOLATILE) == KW_OK && protect(0u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_OK);
         power_and_start();
         q = prot(0u, 0u);
         CHECK(q.range.off == 0u && q.range.len == nor_hw.size / 2u);
         end(1);
     }
-    /* At every start. */
+    /* At every start.
+     * 시작할 때마다 적용한다. */
     fresh(i);
     {
         static const uint32_t top[2] = { 0u, 0u }, odd[3] = { 0u, 4096u, 1u };
@@ -327,7 +356,8 @@ static void test_protect(uint32_t i)
         nor_conf.n_protect = 2u;
         CHECK(nor_start_() == KW_OK && prot(0u, 0u).range.off == half[0]);
         n = nor_hw.sr_writes;
-        CHECK(nor_start_() == KW_OK && nor_hw.sr_writes == n && prot(half[0], 1u).hit == 1u);       /* nothing stored again */
+        CHECK(nor_start_() == KW_OK && nor_hw.sr_writes == n && prot(half[0], 1u).hit == 1u);       /* nothing stored again
+             * 다시 저장한 내용이 없다. */
         nor_conf.protect = off_grid;
         CHECK(nor_start_() == KW_ERANGE);
         nor_conf.protect = odd;
@@ -340,7 +370,8 @@ static void test_protect(uint32_t i)
     end(0);
 }
 
-/* ---- individual locks ---------------------------------------------------------------------------------- */
+/* ---- individual locks ----------------------------------------------------------------------------------
+ * 개별 잠금 */
 static uint32_t wrong_units(uint32_t lo, uint32_t hi, uint32_t lo2, uint32_t hi2)
 {
     uint32_t k, wrong = 0;
@@ -364,7 +395,8 @@ static void test_units(uint32_t i)
     }
     if (P->dpb) {
         CHECK(kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_UNITS) == KW_EPERM);
-        CHECK(seal(KW_FLASH_SEAL_UNITS) == KW_EPERM && nor_hw.count[0x68] == 0u);       /* this board has boot slots */
+        CHECK(seal(KW_FLASH_SEAL_UNITS) == KW_EPERM && nor_hw.count[0x68] == 0u);       /* this board has boot slots
+             * 이 보드에는 부팅 slot이 있다. */
         CHECK(seal_slots(KW_FLASH_SEAL_UNITS) == KW_OK && seal(KW_FLASH_SEAL_UNITS) == KW_OK && nor_hw.count[0x68] == 1u);
         CHECK(kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_RANGE) == KW_ENOTSUP);
     }
@@ -378,11 +410,13 @@ static void test_units(uint32_t i)
     CHECK(kw_flash_protect(&nor, &r, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_ADD) == KW_ERANGE && r.off == 0x30000u && r.len == 0x10000u);
     CHECK(protect(size - 0x2000u, 0x2000u, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_ADD) == KW_OK && wrong_units(0x4000u, 0x30000u, size - 0x2000u, size) == 0u);
     CHECK(prot(0x10000u, 0x10000u).hit == 1u && prot(0x40000u, 0x100000u).hit == 0u && prot(0x40000u, 0x100000u).range.len == 0u);
-    CHECK(protect(0x1000u, size - 0x1000u, KW_FLASH_PROT_VOLATILE) == KW_OK && wrong_units(0x1000u, size, 0u, 0u) == 0u);     /* the larger side */
+    CHECK(protect(0x1000u, size - 0x1000u, KW_FLASH_PROT_VOLATILE) == KW_OK && wrong_units(0x1000u, size, 0u, 0u) == 0u);     /* the larger side
+         * 더 큰 쪽 */
     CHECK(protect(0u, 0u, KW_FLASH_PROT_VOLATILE) == KW_OK && wrong_units(0u, 0u, 0u, 0u) == 0u);
     CHECK(protect(0u, size, KW_FLASH_PROT_STORED) == KW_ENOTSUP);
     end(P->dpb);
-    nor_hw.stuck_unit = 0x50000u;                           /* a lock that does not take what it is told: read back, and said */
+    nor_hw.stuck_unit = 0x50000u;                           /* a lock that does not take what it is told: read back, and said
+                                                             * 설정을 받아들이지 않는 잠금은 다시 읽어 확인하고 알린다. */
     CHECK(protect(0x40000u, 0x20000u, KW_FLASH_PROT_VOLATILE) == KW_EIO);
     CHECK(protect(0x40000u, 0x20000u, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_ADD) == KW_EIO);
     CHECK(protect(0x40000u, 0x10000u, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_REMOVE) == KW_OK);
@@ -390,7 +424,8 @@ static void test_units(uint32_t i)
     CHECK(protect(0u, 0u, KW_FLASH_PROT_VOLATILE) == KW_OK);
     end(P->dpb);
 
-    /* After power-up everything is locked, if the scheme is stored: kw,protect-at-start opens it. */
+    /* After power-up everything is locked, if the scheme is stored: kw,protect-at-start opens it.
+     * 잠금 방식이 저장돼 있으면 전원을 켠 뒤 모두 잠긴다. kw,protect-at-start가 잠금을 푼다. */
     if (P->wps) {
         CHECK(kw_flash_protect(&nor, NULL, KW_FLASH_PROT_STORED | KW_FLASH_PROT_SCHEME_UNITS) == KW_OK);
         power_and_start();
@@ -410,7 +445,8 @@ static void test_units(uint32_t i)
     end(P->dpb);
 }
 
-/* ---- seals --------------------------------------------------------------------------------------------- */
+/* ---- seals ---------------------------------------------------------------------------------------------
+ * 봉인 */
 static void test_seals(uint32_t i)
 {
     uint32_t n, k, cycles;
@@ -441,7 +477,8 @@ static void test_seals(uint32_t i)
     }
     CHECK(seal(KW_FLASH_SEAL_BOTTOM) == KW_ENOTSUP);
 
-    /* Until power-off, on a chip where the other bit of the pair is set already: 1, 1 would be for ever. */
+    /* Until power-off, on a chip where the other bit of the pair is set already: 1, 1 would be for ever.
+     * 전원을 끌 때까지 잠근다. 쌍을 이루는 다른 비트가 이미 설정된 칩에서 1, 1이면 영구 잠금이 된다. */
     fresh(i);
     nor_hw.nv[0] = 0x80;
     nor_chip_power_cycle(&nor_hw);
@@ -455,7 +492,8 @@ static void test_seals(uint32_t i)
     CHECK(protect(0u, nor_hw.size, KW_FLASH_PROT_STORED) == KW_OK);
     end(0);
 
-    /* The lock would freeze a protected boot slot. */
+    /* The lock would freeze a protected boot slot.
+     * 잠그면 보호된 부팅 slot이 고정될 것이다. */
     CHECK(seal(KW_FLASH_SEAL_SR_POWER) == KW_EPERM && prot(0u, 0u).sr_lock == KW_FLASH_SR_OPEN);
     CHECK(protect(nor_hw.size - 0x8000u, 0x8000u, KW_FLASH_PROT_STORED) == KW_OK && seal(KW_FLASH_SEAL_SR_POWER) == KW_OK);
     power_and_start();
@@ -470,11 +508,14 @@ static void test_seals(uint32_t i)
 }
 
 /* A seal of the status registers freezes what is in force: also a volatile range, over the lock, a reset of the CPU and a
- * power-off. This is the order of use: kw,protect-at-start is volatile, the seal comes later. */
+ * power-off. This is the order of use: kw,protect-at-start is volatile, the seal comes later.
+ * 상태 레지스터를 봉인하면 현재 적용 중인 값이 고정된다. 휘발성 범위도 잠금과 CPU 리셋, 전원 차단을 거쳐 유지된다. 실제 사용
+ * 순서는 휘발성 kw,protect-at-start를 먼저 적용하고 나중에 봉인하는 것이다. */
 static void test_seal_volatile(uint32_t i)
 {
     uint32_t what, half[2], n, slot;
-    static const uint32_t slots[4] = { 0u, 0x10000u, 0x20000u, 0x90000u };      /* the boot slots of the description */
+    static const uint32_t slots[4] = { 0u, 0x10000u, 0x20000u, 0x90000u };      /* the boot slots of the description
+         * 장치 설명에 있는 부팅 slot */
     struct kw_flash_prot q;
     uint8_t now;
 
@@ -488,10 +529,12 @@ static void test_seal_volatile(uint32_t i)
         nor_conf.protect = half;
         nor_conf.n_protect = 2u;
         CHECK(nor_start_() == KW_OK);
-        if (P->w11)                                         /* a volatile setting that has nothing to do with it */
+        if (P->w11)                                         /* a volatile setting that has nothing to do with it
+                                                             * 이와 관계없는 휘발성 설정 */
             CHECK(kw_flash_sreg(&nor, 3u | KW_FLASH_SREG_VOLATILE, 0x2020u, &now) == KW_OK);
 
-        /* Another range than the one of every start: that start would find no way to set it. */
+        /* Another range than the one of every start: that start would find no way to set it.
+         * 시작할 때마다 적용하는 범위와 다른 범위다. 잠그면 다음 시작 때 원하는 범위를 설정할 방법이 없다. */
         CHECK(protect(0u, 0u, KW_FLASH_PROT_VOLATILE) == KW_OK);
         n = nor_hw.sr_writes;
         CHECK(seal(what) == KW_EPERM && seal_slots(what) == KW_EPERM && nor_hw.sr_writes == n && prot(0u, 0u).sr_lock == KW_FLASH_SR_OPEN);
@@ -506,10 +549,12 @@ static void test_seal_volatile(uint32_t i)
         CHECK(protect(half[0], half[1], KW_FLASH_PROT_VOLATILE) == KW_OK && protect(half[0], half[1], KW_FLASH_PROT_STORED) == KW_OK);
         CHECK(seal(what) == KW_OK && nor_hw.sr_writes == n);
 
-        CHECK(nor_start_() == KW_OK);                       /* the CPU alone was reset, or the system slept */
+        CHECK(nor_start_() == KW_OK);                       /* the CPU alone was reset, or the system slept
+                                                             * CPU만 리셋됐거나 시스템이 절전 상태에 들어갔다. */
         q = prot(0u, 0u);
         CHECK(q.range.off == half[0] && q.range.len == half[1] && nor_hw.sr_writes == n);
-        CHECK(q.sr_lock == (P->maker == 'G' && !P->perm ? KW_FLASH_SR_OPEN : state));       /* GD25Q64H: the reset pair ends it */
+        CHECK(q.sr_lock == (P->maker == 'G' && !P->perm ? KW_FLASH_SR_OPEN : state));       /* GD25Q64H: the reset pair ends it
+             * GD25Q64H에서는 리셋 명령 쌍으로 끝난다. */
         power_and_start();
         q = prot(0u, 0u);
         CHECK(q.range.off == half[0] && q.range.len == half[1]);
@@ -519,7 +564,8 @@ static void test_seal_volatile(uint32_t i)
     }
     if (!P->wps)
         return;
-    /* The same for individual locks that are in force only until the next reset. One boot slot is enough for a refusal. */
+    /* The same for individual locks that are in force only until the next reset. One boot slot is enough for a refusal.
+     * 다음 리셋까지만 적용되는 개별 잠금으로 같은 테스트를 한다. 부팅 slot 하나만 있어도 거부한다. */
     started(i);
     CHECK(kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_UNITS) == KW_OK);
     for (slot = 0; slot < 4u; slot++) {
@@ -533,7 +579,8 @@ static void test_seal_volatile(uint32_t i)
     end(0);
 }
 
-/* ---- security registers, unique ID --------------------------------------------------------------------- */
+/* ---- security registers, unique ID ---------------------------------------------------------------------
+ * 보안 레지스터와 고유 ID */
 static void test_security(uint32_t i)
 {
     struct kw_flash_info fi;
@@ -548,7 +595,8 @@ static void test_security(uint32_t i)
         a[k] = (uint8_t)rnd();
     memset(nor_hw.count, 0, sizeof nor_hw.count);
     CHECK(sec_write(200u, a, len) == KW_OK && nor_hw.otp_mode == 0u);
-    if (len == 300u)                                        /* 56 bytes to the end of the page, then 244 */
+    if (len == 300u)                                        /* 56 bytes to the end of the page, then 244
+                                                             * 페이지 끝까지 56바이트, 그다음 244바이트 */
         CHECK(nor_hw.count[mx() ? 0x02 : 0x42] == 2u);
     memset(b, 0, sizeof b);
     CHECK(kw_flash_sec_read(&nor, 200u, b, len) == KW_OK && memcmp(a, b, len) == 0 && nor_hw.otp_mode == 0u);
@@ -572,14 +620,16 @@ static void test_security(uint32_t i)
     if (!mx())
         CHECK(sec_erase(0u, n) == KW_EPROT && sec_erase(0u, 2u * n) == KW_EPERM && sec_erase(n, n) == KW_OK);
     if (P->dc == 2u)
-        CHECK((nor_hw.nv[1] & 0x10u) == 0u);                /* the bit above the lock bits of GD25Q16E is another one */
+        CHECK((nor_hw.nv[1] & 0x10u) == 0u);                /* the bit above the lock bits of GD25Q16E is another one
+                                                             * GD25Q16E의 잠금 비트 바로 위 비트는 다른 용도다. */
     CHECK(kw_flash_uid(&nor, b, 16u) == (P->uid ? KW_OK : KW_ENOTSUP));
     if (P->uid)
         CHECK(b[0] == 0xA0u && b[P->uid - 1u] == 0xA0u + P->uid - 1u && kw_flash_uid(&nor, b, P->uid - 1u) == KW_EINVAL && kw_flash_uid(&nor, NULL, 16u) == KW_EINVAL);
     end(1);
 }
 
-/* ---- third register, single commands ------------------------------------------------------------------- */
+/* ---- third register, single commands -------------------------------------------------------------------
+ * 세 번째 레지스터와 단일 명령 */
 static void test_sreg(uint32_t i)
 {
     uint8_t now = 0xEE;
@@ -609,7 +659,8 @@ static void test_sreg(uint32_t i)
     CHECK(kw_flash_sreg(&nor, 0x201u, 0u, &now) == KW_EINVAL && kw_flash_sreg(&nor, 1u, 0x10000u, &now) == KW_EINVAL && kw_flash_sreg(&nor, 1u, 0u, NULL) == KW_EINVAL);
     end(0);
 
-    /* One status read is wrong at the wrong moment: nothing may be written from it. */
+    /* One status read is wrong at the wrong moment: nothing may be written from it.
+     * 중요한 시점에 상태를 한 번 잘못 읽는다. 이 값을 근거로 아무것도 써서는 안 된다. */
     started(i);
     for (r = 0; r < 60; r++) {
         uint32_t how = (r & 1) != 0 && P->vol ? KW_FLASH_PROT_VOLATILE : KW_FLASH_PROT_STORED;
@@ -621,7 +672,8 @@ static void test_sreg(uint32_t i)
         CHECK(nor_hw.one_time_sets == 0u && nor_hw.perm_locked == 0u && nor_hw.violations == 0u);
         CHECK(protect(0u, 0u, how) == KW_OK);
     }
-    /* ... or wrong for a while, the same way each time: a lock bit that nobody has set. */
+    /* ... or wrong for a while, the same way each time: a lock bit that nobody has set.
+     * 또는 한동안 매번 똑같이 잘못 읽는다. 아무도 설정하지 않은 잠금 비트가 보인다. */
     nor_hw.noise[1] = (uint8_t)(mx() ? 0x08u : 1u << P->lb0);
     r = (int)nor_sr_commands();
     CHECK(protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) != KW_OK && (int)nor_sr_commands() == r);
@@ -634,9 +686,11 @@ static void test_sreg(uint32_t i)
 static void test_cmd(uint32_t i)
 {
     struct kw_flash_cmd c = { .opcode = 0x9F, .data = b, .len = 3u };
-    static const uint8_t never[] = {                        /* a mode, a volatile protection, a lock, a status register ... */
+    static const uint8_t never[] = {                        /* a mode, a volatile protection, a lock, a status register ...
+                                                             * 모드, 휘발성 보호, 잠금, 상태 레지스터 */
         0x01, 0x11, 0x2C, 0x2F, 0x31, 0x35, 0x38, 0x42, 0x50, 0x66, 0x68, 0x77, 0x99, 0xB1, 0xB7, 0xB9, 0xC0,
-        0x06, 0x44, 0x60, 0xC7,                             /* the write enable, a security register, the whole chip */
+        0x06, 0x44, 0x60, 0xC7,                             /* the write enable, a security register, the whole chip
+                                                             * 쓰기 활성화, 보안 레지스터, 칩 전체 */
     };
     uint32_t k, n;
 
@@ -645,7 +699,8 @@ static void test_cmd(uint32_t i)
     CHECK(kw_flash_cmd(&nor, &c) == KW_EPERM && kw_flash_cmd(&nor, NULL) == KW_EINVAL && nor_hw.cycles == n);
     nor_conf.user_ops = 0x209F0500u;
     CHECK(kw_flash_cmd(&nor, &c) == KW_OK && memcmp(b, P->id, 3) == 0);
-    kw_guard_code[0] = (uintptr_t)b + 2u;                   /* the answer would reach into the running firmware */
+    kw_guard_code[0] = (uintptr_t)b + 2u;                   /* the answer would reach into the running firmware
+                                                             * 응답이 실행 중인 펌웨어 영역을 침범하게 된다. */
     kw_guard_code[1] = (uintptr_t)b + 9u;
     n = nor_hw.count[0x9F];
     CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL && nor_hw.count[0x9F] == n);
@@ -661,19 +716,22 @@ static void test_cmd(uint32_t i)
     nor_array[0x7123] = 0;
     memset(nor_hw.count, 0, sizeof nor_hw.count);
     CHECK(kw_flash_cmd(&nor, &c) == KW_OK && nor_array[0x7123] == 0xFF && nor_hw.count[0x06] == 1u && !nor_chip_busy(&nor_hw));
-    /* Behind the end of the chip. The chip does not look at the high address bits: it would erase another sector. */
+    /* Behind the end of the chip. The chip does not look at the high address bits: it would erase another sector.
+     * 칩 끝을 지난 주소다. 칩은 주소의 상위 비트를 보지 않으므로 다른 섹터를 지우게 된다. */
     memset(nor_array, 0, 0x8000u);
     n = nor_hw.cycles;
     c.addr = nor_hw.size;
     CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL);
     c.addr = nor_hw.size + 0x7000u;
     CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL);
-    c.addr = 0x1007000u;                                    /* the fourth byte would not even be sent */
+    c.addr = 0x1007000u;                                    /* the fourth byte would not even be sent
+                                                             * 네 번째 바이트는 전송조차 되지 않을 것이다. */
     CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL);
     c = (struct kw_flash_cmd){ .opcode = 0x05, .addr_len = 3u, .addr = nor_hw.size - 2u, .data = b, .len = 3u };
     CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL && nor_hw.cycles == n && nor_array[0] == 0 && nor_array[0x7123] == 0);
     c = (struct kw_flash_cmd){ .opcode = 0x20, .addr_len = 3u, .addr = 0x7000u, .flags = KW_FLASH_CMD_WREN };
-    c.dummy = SPI_WORLD_IS_Q(3) ? 32u : 3u;                 /* the controller cannot: no write enable is left behind */
+    c.dummy = SPI_WORLD_IS_Q(3) ? 32u : 3u;                 /* the controller cannot: no write enable is left behind
+                                                             * 컨트롤러가 지원하지 않는 경우 쓰기 활성화 상태를 남기지 않는다. */
     CHECK(kw_flash_cmd(&nor, &c) == KW_ENOTSUP && nor_hw.count[0x06] == 1u && nor_hw.wel == 0u);
     c.dummy = 0u;
     c.flags = KW_FLASH_CMD_WREN | KW_SPI_MEM_CHECK;
@@ -691,7 +749,8 @@ static void test_cmd(uint32_t i)
     CHECK(nor_hw.cycles == n);
     end(0);
 
-    /* A command that sets the chip to work without saying so: the write enable is left over from the one before. */
+    /* A command that sets the chip to work without saying so: the write enable is left over from the one before.
+     * 칩이 작업을 시작한다는 표시가 없는 명령이다. 이전 명령의 쓰기 활성화가 남아 있다. */
     started(i);
     nor_conf.user_ops = 0x209Fu;
     nor_array[0] = 0x5A;
@@ -700,18 +759,22 @@ static void test_cmd(uint32_t i)
     c = (struct kw_flash_cmd){ .opcode = 0x20, .addr_len = 3u, .addr = 0x7000u };
     CHECK(kw_flash_cmd(&nor, &c) == KW_OK && nor_chip_busy(&nor_hw));
     b[0] = 0;
-    CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_ETIMEOUT && b[0] == 0u);      /* not FFh and KW_OK */
+    CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_ETIMEOUT && b[0] == 0u);      /* not FFh and KW_OK
+         * FFh와 KW_OK를 반환하면 안 된다. */
     kw_sim_time_advance(1000000);
     CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_OK && b[0] == 0x5A);
     n = nor_hw.count[0x05];
-    CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_OK && nor_hw.count[0x05] == n);      /* looked at once */
+    CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_OK && nor_hw.count[0x05] == n);      /* looked at once / 한 번만 확인했다. */
     end(0);
 }
 
 /* One status read is wrong while a register is stored: the call fails, and the chip may hold the new value. Whatever is asked
- * for next, the same again or the opposite, is what the chip holds after a power-off when that call has said KW_OK. */
+ * for next, the same again or the opposite, is what the chip holds after a power-off when that call has said KW_OK.
+ * 레지스터를 저장하는 중에 상태를 한 번 잘못 읽는다. 호출은 실패하지만 칩에 새 값이 들어 있을 수 있다. 다음 요청이 같은 값이든
+ * 반대 값이든 KW_OK를 반환했다면 전원을 끈 뒤에도 칩에 그 요청값이 남아 있어야 한다. */
 #define READS 40u
-#if KW_DT_CLASS_DMA > 0 || SPI_WORLD_IS_Q(3)            /* another controller moves the same bytes: a sample is enough */
+#if KW_DT_CLASS_DMA > 0 || SPI_WORLD_IS_Q(3)            /* another controller moves the same bytes: a sample is enough
+                                                         * 다른 컨트롤러도 같은 바이트를 옮기므로 표본만 확인하면 된다. */
 #define STEP  4u
 #else
 #define STEP  1u
@@ -732,7 +795,8 @@ static void test_after_failure(uint32_t i)
             r = protect(h, h, KW_FLASH_PROT_STORED);
             failed[0] += r != KW_OK;
             nor_hw.misread = 0u;
-            /* Some chips clear the quad enable bit on the way: that must not reach the data. */
+            /* Some chips clear the quad enable bit on the way: that must not reach the data.
+             * 일부 칩은 도중에 4개 라인 활성화 비트를 지운다. 데이터에는 영향이 없어야 한다. */
             CHECK(kw_flash_read(&nor, 7u, b, 1u) == KW_OK && b[0] == 0x3C && (r != KW_OK || info().lines_rd == lines(4, 0)));
             r = opposite != 0u ? protect(0u, 0u, KW_FLASH_PROT_STORED) : protect(h, h, KW_FLASH_PROT_STORED);
             CHECK(r == KW_OK && info().lines_rd == lines(4, 0) && info().lines_wr == lines(4, 1));
@@ -743,7 +807,8 @@ static void test_after_failure(uint32_t i)
             end(0);
             if (!P->vol)
                 continue;
-            started(i);                                     /* the same with a volatile one: nothing is stored for good */
+            started(i);                                     /* the same with a volatile one: nothing is stored for good
+                                                             * 휘발성 설정으로 같은 경우를 검사한다. 영구 저장되는 값은 없다. */
             nor_hw.seed = n;
             nor_hw.misread = n;
             r = protect(h, h, KW_FLASH_PROT_VOLATILE);
@@ -755,7 +820,8 @@ static void test_after_failure(uint32_t i)
             CHECK(prot(0u, 0u).range.len == 0u && info().lines_rd == lines(4, 0));
             end(0);
         }
-        /* A lock: the retry finds it or sets it, and the registers can be changed afterwards. */
+        /* A lock: the retry finds it or sets it, and the registers can be changed afterwards.
+         * 잠금은 재시도에서 기존 설정을 확인하거나 새로 설정한다. 그 뒤에는 레지스터를 바꿀 수 있다. */
         started(i);
         nor_hw.seed = n;
         nor_hw.misread = n;
@@ -789,16 +855,20 @@ static void test_after_failure(uint32_t i)
     CHECK(failed[0] >= 8u / STEP && (mx() || (failed[1] >= 4u / STEP && failed[2] >= 4u / STEP)));
 }
 
-/* ---- the numbers of the table --------------------------------------------------------------------------- */
+/* ---- the numbers of the table ---------------------------------------------------------------------------
+ * 표에 있는 수치 */
 /* As slow as the data sheet allows, seen by a caller that cannot sleep and therefore waits exactly as long as it means to: no
- * command is given up. And no clock is asked for that the chip does not take. */
+ * command is given up. And no clock is asked for that the chip does not take.
+ * 데이터시트가 허용하는 가장 느린 속도에서 검사한다. 잠들 수 없는 호출자는 의도한 시간만큼 정확히 기다린다. 어떤 명령도
+ * 포기하지 않으며 칩이 지원하지 않는 클록을 요청하지 않는다. */
 static void test_numbers(uint32_t i)
 {
     const struct spi_nor_family *f;
     uint32_t n;
 
     fresh(i);
-    nor_conf.max_hz = 200000000u;                           /* the board and the controller take everything */
+    nor_conf.max_hz = 200000000u;                           /* the board and the controller take everything
+                                                             * 보드와 컨트롤러는 모든 설정을 허용한다. */
     CHECK(nor_start_() == KW_OK);
     f = nor_priv.fam;
     n = lines(4, 0) != 1u ? P->mhz4 : P->mhz;
@@ -811,7 +881,8 @@ static void test_numbers(uint32_t i)
         CHECK(f->t_w >= P->max_w && f->t_pp * 1000u >= P->max_pp_us && f->t_4k * 10u >= P->max_4k && f->t_64k * 100u >= P->max_64k);
         CHECK(info().ms_erase_4k >= P->max_4k && info().ms_erase_64k >= P->max_64k);
     }
-    kw_stub_reset();                                        /* as before the scheduler: a pause is no longer than asked for */
+    kw_stub_reset();                                        /* as before the scheduler: a pause is no longer than asked for
+                                                             * 스케줄러 시작 전처럼 요청한 시간보다 오래 멈추지 않는다. */
     for (n = 0; n < 2u; n++) {
         nor_hw.t_w = n == 0u ? f->t_w * 1000u - 200u : P->max_w * 1000u;
         nor_hw.t_pp = n == 0u ? f->t_pp * 1000u - 200u : P->max_pp_us;
@@ -826,7 +897,8 @@ static void test_numbers(uint32_t i)
     end(0);
 }
 
-/* ---- a chip that fails, a chip that hangs -------------------------------------------------------------- */
+/* ---- a chip that fails, a chip that hangs --------------------------------------------------------------
+ * 실패하는 칩과 멈추는 칩 */
 static void test_failure(uint32_t i)
 {
     uint32_t k, lost = 0;
@@ -845,7 +917,9 @@ static void test_failure(uint32_t i)
     if (!mx())
         return;
     /* The controller loses one command of an operation on the OTP area, the way back included: a later read gives the
-     * array, never the bytes of the OTP area. */
+     * array, never the bytes of the OTP area.
+     * OTP 영역 작업 중 컨트롤러가 명령 하나를 놓친다. 복귀 경로의 명령도 대상이다. 이후 읽기는 배열 데이터를 반환해야 하며 OTP
+     * 영역의 바이트를 반환하면 안 된다. */
     for (k = 0; k < 24u; k++) {
         started(i);
         nor_array[0] = 0x5A;
@@ -855,7 +929,8 @@ static void test_failure(uint32_t i)
         CHECK(r == (spi_hw[3].lose == 0u ? KW_ETIMEOUT : KW_OK));
         lost += spi_hw[3].lose == 0u;
         spi_hw[3].lose = 0;
-        r = kw_flash_read(&nor, 0u, b, 1u);                 /* the chip may still be programming: then no data */
+        r = kw_flash_read(&nor, 0u, b, 1u);                 /* the chip may still be programming: then no data
+                                                             * 칩이 아직 프로그램 중일 수 있다. 그때는 데이터가 없다. */
         CHECK(r == KW_ETIMEOUT || (r == KW_OK && b[0] == 0x5A));
         kw_sim_time_advance(1000);
         CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_OK && b[0] == 0x5A && nor_hw.otp_mode == 0u);
@@ -864,7 +939,8 @@ static void test_failure(uint32_t i)
     CHECK(lost >= 10u);
 }
 
-/* ---- random calls -------------------------------------------------------------------------------------- */
+/* ---- random calls --------------------------------------------------------------------------------------
+ * 무작위 호출 */
 static void test_random(uint32_t i)
 {
     struct kw_flash_info fi;
@@ -896,7 +972,8 @@ static void test_random(uint32_t i)
             v = nor_hw.violations;
             c = (struct kw_flash_cmd){ (uint8_t)rnd(), (uint8_t)(rnd() & 3u), 0, (uint8_t)(rnd() & 0x90u), 0u, b, 1u };
             (void)kw_flash_cmd(&nor, &c);
-            kw_sim_violations -= nor_hw.violations - v;     /* the user may send nonsense */
+            kw_sim_violations -= nor_hw.violations - v;     /* the user may send nonsense
+                                                             * 사용자가 말이 되지 않는 값을 보낼 수 있다. */
             nor_hw.violations = v;
             break;
         case 7: (void)sec_erase(rnd() % 4u * fi.sec_size, fi.sec_size); break;
@@ -906,8 +983,11 @@ static void test_random(uint32_t i)
     CHECK(nor_hw.one_time_sets == 0u && nor_hw.perm_locked == 0u && nor_buses_free() && ((mx() ? nor_hw.nv[0] >> 5 : nor_hw.nv[1]) & 2u) != 0u);
 }
 
-/* ---- the CPU is reset in the middle ---------------------------------------------------------------------- */
-#define IMAGE 0x300000u                                     /* what the ROM code reads: not touched by the operations */
+/* ---- the CPU is reset in the middle ----------------------------------------------------------------------
+ * 도중에 CPU가 리셋되는 경우 */
+#define IMAGE 0x300000u                                     /* what the ROM code reads: not touched by the operations
+                                                             * ROM 코드가 읽는 내용이다. 검사할 작업들은 이곳을 건드리지
+                                                             * 않는다. */
 enum { CUT_READ, CUT_PROGRAM, CUT_ERASE, CUT_QUAD_ENABLE, CUT_PROTECT, CUT_SEAL, CUT_SEC, CUTS };
 
 static void cut_operation(uint32_t what)
@@ -925,13 +1005,16 @@ static void cut_operation(uint32_t what)
 
 static void rom_command(uint8_t op)
 {
-    if (!nor_hw.selected)                                   /* the chip select was held low: the cycle goes on */
+    if (!nor_hw.selected)                                   /* the chip select was held low: the cycle goes on
+                                                             * 칩 선택이 Low로 유지돼 주기가 계속된다. */
         nor_hw.pins.select(&nor_hw.pins, 1, 0u, 1000000u);
     (void)nor_chip_byte(&nor_hw, op);
 }
 static void rom_release(void) { nor_hw.pins.select(&nor_hw.pins, 0, 0u, 0u); }
 
-/* The read of the ROM code (boot contract 3.2): ABh, 1 ms, 66h, 99h, 05h until ready, 03h; one line. Written here again. */
+/* The read of the ROM code (boot contract 3.2): ABh, 1 ms, 66h, 99h, 05h until ready, 03h; one line. Written here again.
+ * ROM 코드의 읽기 순서(부팅 계약 3.2)를 여기에도 직접 적는다. 라인 하나에서 ABh, 1 ms 대기, 66h, 99h, 준비될 때까지 05h, 03h
+ * 순이다. */
 static int rom_reads(uint32_t addr, const uint8_t *want, uint32_t n)
 {
     uint32_t i, polls;
@@ -969,13 +1052,15 @@ static void test_cut(uint32_t i)
         fresh(i);
         if (what != CUT_QUAD_ENABLE)
             CHECK(nor_start_() == KW_OK);
-        nor_hw.cut = 0x40000000u;                           /* how many clocks has the operation? */
+        nor_hw.cut = 0x40000000u;                           /* how many clocks has the operation?
+                                                             * 작업에 필요한 클록 수를 센다. */
         cut_operation(what);
         total = 0x40000000u - nor_hw.cut;
         fresh(i);
         if (what != CUT_QUAD_ENABLE)
             CHECK(nor_start_() == KW_OK);
-        nor_hw.cut_work = 1000u;                            /* and how many programs, erases and status writes? */
+        nor_hw.cut_work = 1000u;                            /* and how many programs, erases and status writes?
+                                                             * 프로그램, 지우기, 상태 쓰기 횟수도 센다. */
         cut_operation(what);
         works = 1000u - nor_hw.cut_work;
         step = total > 800u ? 3u : 1u;
@@ -996,7 +1081,8 @@ static void test_cut(uint32_t i)
                 runs++;
             }
         }
-        /* Power goes while the chip works, in each of its writes, with every kind of damage. The image is somewhere else. */
+        /* Power goes while the chip works, in each of its writes, with every kind of damage. The image is somewhere else.
+         * 칩이 작업 중일 때 전원이 끊긴다. 모든 쓰기에서 각 손상 유형을 검사한다. 이미지는 다른 곳에 있다. */
         for (n = 1; n <= works; n++) {
             for (k = 0; k < 40u; k += STEP) {
                 fresh(i);
@@ -1022,7 +1108,8 @@ static void test_cut(uint32_t i)
         }
         CHECK(works != 0u || what == CUT_READ);
         CHECK(torn[what] == (what == CUT_READ || what == CUT_SEC || (what == CUT_SEAL && mx()) ? 0u : 40u / STEP * works));
-        /* And at any clock. */
+        /* And at any clock.
+         * 모든 클록 위치에서도 검사한다. */
         for (n = 1; n <= total; n += what == CUT_QUAD_ENABLE || what == CUT_PROTECT ? step : 7u * step) {
             fresh(i);
             if (what != CUT_QUAD_ENABLE)
@@ -1045,7 +1132,8 @@ static void test_cut(uint32_t i)
            torn[CUT_PROGRAM] + torn[CUT_ERASE] + torn[CUT_QUAD_ENABLE] + torn[CUT_PROTECT] + torn[CUT_SEAL]);
 }
 
-/* ---- what the driver does not know ---------------------------------------------------------------------- */
+/* ---- what the driver does not know ----------------------------------------------------------------------
+ * 드라이버가 모르는 정보 */
 static void test_unknown(void)
 {
     struct kw_flash_info fi;
@@ -1053,7 +1141,7 @@ static void test_unknown(void)
     struct kw_flash_prot q = { 0 };
     uint8_t v;
 
-    P = &nor_chip_parts[nor_chip_find("old-256K")];         /* the ID tells the size */
+    P = &nor_chip_parts[nor_chip_find("old-256K")];         /* the ID tells the size / ID로 용량을 알 수 있다. */
     nor_world(&kw_dev_spi3, nor_chip_find("old-256K"));
     CHECK(nor_start_() == KW_OK);
     fi = info();
@@ -1070,26 +1158,29 @@ static void test_unknown(void)
     end(0);
     nor_conf.flags = SPI_NOR_F_FAST_READ;
     CHECK(nor_start_() == KW_OK && kw_flash_read(&nor, 0u, b, 4u) == KW_OK && nor_hw.count[0x0B] == 1u);
-    nor_conf.size = 512u << 10;                             /* the board says more than the chip has */
+    nor_conf.size = 512u << 10;                             /* the board says more than the chip has
+                                                             * 보드에 실제 칩보다 큰 용량이 지정돼 있다. */
     CHECK(nor_start_() == KW_EINVAL);
     nor_conf.size = 128u << 10;
     CHECK(nor_start_() == KW_OK && info().size == 262144u);
     end(0);
 
-    nor_world(&kw_dev_spi3, nor_chip_find("odd-sfdp"));     /* the ID says nothing, the chip has a table */
+    nor_world(&kw_dev_spi3, nor_chip_find("odd-sfdp"));     /* the ID says nothing, the chip has a table
+                                                             * ID로는 용량을 알 수 없지만 칩에 표가 있다. */
     CHECK(nor_start_() == (KW_CFG_SPI_NOR_SFDP ? KW_OK : KW_EINVAL));
     if (KW_CFG_SPI_NOR_SFDP)
         CHECK(info().size == 4u << 20 && kw_flash_erase(&nor, 0u, 4096u) == KW_OK);
     end(0);
-    nor_world(&kw_dev_spi3, nor_chip_find("odd-mute"));     /* ... and this one has none: the node must tell */
+    nor_world(&kw_dev_spi3, nor_chip_find("odd-mute"));     /* ... and this one has none: the node must tell
+                                                             * 이 칩에는 표도 없으므로 노드에 용량을 지정해야 한다. */
     CHECK(nor_start_() == KW_EINVAL);
     nor_conf.size = 4u << 20;
     CHECK(nor_start_() == KW_OK && info().size == 4u << 20 && kw_flash_write(&nor, 0u, a, 4u) == KW_OK);
     end(0);
-    nor_world(&kw_dev_spi3, nor_chip_find("big-32M"));      /* refused, not cut */
+    nor_world(&kw_dev_spi3, nor_chip_find("big-32M"));      /* refused, not cut / 잘라 내지 않고 거부한다. */
     CHECK(nor_start_() == KW_ENOTSUP);
     end(0);
-    nor_world(&kw_dev_spi3, nor_chip_find("W25Q64JV-IM"));  /* another part than the board says */
+    nor_world(&kw_dev_spi3, nor_chip_find("W25Q64JV-IM"));  /* another part than the board says / 보드에 지정한 것과 다른 부품 */
     nor_conf.part = KW_NOR_GD25Q64E;
     CHECK(nor_start_() == KW_ENODEV);
     nor_conf.part = 200u;
@@ -1097,7 +1188,8 @@ static void test_unknown(void)
     end(0);
 }
 
-/* A continuous read that other software left behind: the first cycle of the probe ends it. */
+/* A continuous read that other software left behind: the first cycle of the probe ends it.
+ * 다른 소프트웨어가 남긴 연속 읽기를 probe의 첫 주기에서 끝낸다. */
 static void test_left_behind(uint32_t i)
 {
     uint32_t v;
@@ -1107,11 +1199,13 @@ static void test_left_behind(uint32_t i)
     nor_hw.vv[mx() ? 0 : 1] = mx() ? 0x40 : 0x02;
     nor_hw.continuous = 1;
     CHECK(nor_start_() == KW_OK && info().part == P->kw_part);
-    kw_sim_violations = 0;                                  /* that cycle is no EBh of the driver: the pins collide in it */
+    kw_sim_violations = 0;                                  /* that cycle is no EBh of the driver: the pins collide in it
+                                                             * 이 주기는 드라이버의 EBh가 아니다. 여기서는 핀 충돌이 일어난다. */
     nor_hw.violations = 0;
     CHECK(kw_flash_read(&nor, 0u, b, 4u) == KW_OK);
     end(0);
-    if (P->vol) {                                           /* a volatile protection of the run before a CPU-only reset */
+    if (P->vol) {                                           /* a volatile protection of the run before a CPU-only reset
+                                                             * CPU만 리셋하기 전 실행에서 설정한 휘발성 보호 */
         started(i);
         CHECK(protect(0u, nor_hw.size, KW_FLASH_PROT_VOLATILE) == KW_OK);
         v = nor_hw.sr_writes;
@@ -1131,7 +1225,8 @@ int main(void)
         if (i % 4u == 0u) {
             test_array(&kw_dev_spi0, i, 4);
             test_array(&kw_dev_spi0, i, 2);
-            test_array(&kw_dev_spi1, i, 4);                 /* the controller decides, the devicetree is the same */
+            test_array(&kw_dev_spi1, i, 4);                 /* the controller decides, the devicetree is the same
+                                                             * devicetree는 같고 컨트롤러가 결정한다. */
             test_array(&kw_dev_spi2, i, 4);
         }
         test_quad(i);

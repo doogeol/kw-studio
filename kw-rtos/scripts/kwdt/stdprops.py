@@ -73,6 +73,7 @@ def reg_entries(node):
                       "leading zeros" % (node.unit, node.path()), node.loc)
     # The unit address is the first address of reg. On a bus with two address
     # cells whose first cell alone names the device (SPMI), only that cell.
+    # 단위 주소는 reg의 첫 주소다. 주소 셀이 두 개이고 첫 셀만으로 장치를 구분하는 버스(SPMI)에서는 첫 셀만 쓴다.
     if int(node.unit, 16) not in (out[0][0], cells[0]):
         raise DtError("unit address of %s is 0x%s but the first address in 'reg' is 0x%x"
                       % (node.path(), node.unit, out[0][0]), node.loc)

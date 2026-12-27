@@ -1,4 +1,5 @@
-/* Recursion: plain, mutual, deep, with arrays and with an expression parser (no setjmp anywhere). */
+/* Recursion: plain, mutual, deep, with arrays and with an expression parser (no setjmp anywhere).
+ * 일반 재귀, 상호 재귀, 깊은 재귀, 배열과 식 파서를 쓰는 재귀다. 어디서도 setjmp를 쓰지 않는다. */
 #include "out.h"
 
 static NOINLINE uint32_t fib(uint32_t n)
@@ -37,7 +38,8 @@ static NOINLINE int is_odd(uint32_t n)
     return n == 0 ? 0 : is_even(n - 1);
 }
 
-static NOINLINE uint32_t depth_sum(uint32_t n, uint32_t salt)       /* not a tail call: uses the stack */
+static NOINLINE uint32_t depth_sum(uint32_t n, uint32_t salt)       /* not a tail call: uses the stack
+     * 꼬리 호출이 아니므로 스택을 쓴다. */
 {
     volatile uint32_t local = n ^ salt;
     if (n == 0)
@@ -45,7 +47,8 @@ static NOINLINE uint32_t depth_sum(uint32_t n, uint32_t salt)       /* not a tai
     return depth_sum(n - 1, salt * 31 + 1) + local;
 }
 
-/* recursive descent: expr = term {(+|-) term}, term = factor {(*|/|%) factor}, factor = number | (expr) | -factor */
+/* recursive descent: expr = term {(+|-) term}, term = factor {(*|/|%) factor}, factor = number | (expr) | -factor
+ * 재귀 하강 방식이다. expr = term {(+|-) term}, term = factor {(*|/|%) factor}, factor = number | (expr) | -factor */
 static const char *cursor;
 static int32_t expression(void);
 

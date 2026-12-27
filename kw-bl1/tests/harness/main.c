@@ -1,5 +1,7 @@
 /* kw-bl1 host tests: runs the tests named on the command line (T1 .. T16), or all that this build has, and prints
- * one line each with the number of cases. "--cases FILE" before the names also writes the name of every case into FILE. */
+ * one line each with the number of cases. "--cases FILE" before the names also writes the name of every case into FILE.
+ * kw-bl1 호스트 테스트는 명령줄에서 지정한 테스트(T1 .. T16) 또는 이 빌드에 포함된 전체 테스트를 실행한다. 테스트마다 케이스
+ * 수를 한 줄씩 출력한다. 이름 앞에 "--cases FILE"을 주면 각 케이스 이름도 FILE에 기록한다. */
 #include <stdarg.h>
 #include <stdio.h>
 #ifndef __arm__
@@ -10,11 +12,13 @@
 struct t_opt t_opt;
 uint32_t t_sig_required;
 static uint32_t cases, failures;
-static const char *test;                /* name of the test that runs */
-static FILE *record;                    /* --cases: a line for each case, for tests/tools/test_inventory.py */
+static const char *test;                /* name of the test that runs / 실행 중인 테스트 이름 */
+static FILE *record;                    /* --cases: a line for each case, for tests/tools/test_inventory.py
+                                         * --cases는 tests/tools/test_inventory.py를 위해 케이스당 한 줄씩 기록한다. */
 static char label[200];
 
-/* The shipped configurations have constants where these tests need variables, and no test hooks. */
+/* The shipped configurations have constants where these tests need variables, and no test hooks.
+ * 배포 설정에는 이 테스트에 필요한 변수가 상수로 고정되어 있고 테스트 훅도 없다. */
 #ifdef T_SHIPPED
 #define SWEEP(fn) 0
 #else
@@ -72,7 +76,7 @@ void opt_default(void)
     t_opt = (struct t_opt){ KW_DT_BOOT_EMMC, KW_DT_BOOT_NOR, KW_DT_BOOT_STREAM, KW_CFG_BL1_TRIALS, KW_CFG_BL1_TRIAL_WDT_S, KW_CFG_BL1_ROUNDS,
                             KW_CFG_BL1_EMMC_RELIABLE, KW_CFG_BL1_VERSION, KW_DT_BOARD_ID, board_medium(), KW_DT_CODE_RAM_BASE,
                             0, 0, 0, 0, 0, 0 };
-#else                                   /* the options of the reference board */
+#else                                   /* the options of the reference board / 참조 보드의 옵션 */
     t_opt = (struct t_opt){ .emmc = 1, .nor = 1, .trials = 1, .rounds = 3, .reliable = 1, .version = 1, .board_id = 1,
                             .board_medium = 1, .code_base = 0x10000000 };
     t_sig_required = 0;
@@ -109,8 +113,10 @@ int main(int argc, char **argv)
     uint32_t i, bad = 0;
     int a, wanted;
 
-#ifndef __arm__                         /* tests/qemu: ctest ends a program that hangs */
-    setrlimit(RLIMIT_CPU, &(struct rlimit){ 60, 60 });    /* a BL1 that hangs without touching a register ends here */
+#ifndef __arm__                         /* tests/qemu: ctest ends a program that hangs
+                                         * tests/qemu에서 프로그램이 멈추면 ctest가 종료한다 */
+    setrlimit(RLIMIT_CPU, &(struct rlimit){ 60, 60 });    /* a BL1 that hangs without touching a register ends here
+                                                           * 레지스터에 접근하지 않고 멈춘 BL1은 여기서 끝낸다. */
 #endif
     if (argc > 2 && !strcmp(argv[1], "--cases")) {
         record = fopen(argv[2], "w");

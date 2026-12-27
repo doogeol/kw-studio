@@ -26,6 +26,7 @@ import send_image       # noqa: E402
 class SenderRules(unittest.TestCase):
     """The protocol of contract 3.3 without a port."""
     image = bytes(range(256)) * 5                   # 1280 bytes: two blocks and a half
+                                                    # 1280바이트는 두 블록 반이다
 
     def sender(self):
         return send_image.Sender(self.image)
@@ -97,6 +98,7 @@ class SerialPort(unittest.TestCase):
 
     def test_accepted(self):
         image = bytes(range(256)) * 8               # every value, so also the ones a terminal would translate
+                                                    # 터미널이 변환하는 값까지 포함해 모든 값을 쓴다
         self.assertEqual(self.talk(b'K', image), (0, image))
 
     def test_refused(self):
@@ -106,6 +108,8 @@ class SerialPort(unittest.TestCase):
         """The command line, from arguments to exit code."""
         rom, port = pty.openpty()
         tty.setraw(port)                            # else the terminal echoes until the program has set it up
+                                                    # 그렇지 않으면 프로그램이 터미널을 설정할 때까지 터미널이 입력을 그대로
+                                                    # 되돌려 보낸다
         with tempfile.NamedTemporaryFile() as file:
             file.write(bytes(700))
             file.flush()
@@ -114,6 +118,7 @@ class SerialPort(unittest.TestCase):
             try:
                 blocks = 0
                 while blocks < 2:                   # a question every 0.2 s until the program has opened the port
+                                                    # 프로그램이 포트를 열 때까지 0.2 s마다 물음표를 보낸다
                     os.write(rom, b'?')
                     if select.select([rom], [], [], 0.2)[0]:
                         got = 0
@@ -141,6 +146,7 @@ class Alone(unittest.TestCase):
     def test_planted(self):
         """Every kind of violation is found, and what looks similar is not."""
         other = 'kw-' + 'rtos'                      # in two parts: this file is checked as well
+                                                    # 이 파일도 검사 대상이므로 두 부분으로 나눈다
         bad = [('lib/x.c', '#include "../' + '../other/x.h"', 'leaves'),
                ('scripts/x.py', "os.path.join(here, '..', '" + "..', 'x')", 'leaves'),
                ('CMakeLists.txt', 'include(..' + '/common.cmake)', 'leaves'),
@@ -206,6 +212,7 @@ class Runner(unittest.TestCase):
             with open(note, encoding='ascii') as f:
                 child = int(f.read())
             for _ in range(100):                    # the system may take a moment to remove it
+                                                    # 시스템이 이를 제거하는 데 잠시 걸릴 수 있다
                 try:
                     os.kill(child, 0)
                 except ProcessLookupError:

@@ -32,6 +32,7 @@ def main():
         m.run(a.steps)
         counts = [m.var('acquired', i) for i in range(n)]
         lost += abs(m.var('shared') - sum(counts)) > 1          # a core may stand between its two counts
+                                                                # 코어가 두 번의 카운트 사이에 멈춰 있을 수 있다.
         starved += min(counts) <= 1
         worst = min(worst, (100.0 * min(counts) * n / sum(counts), pause, counts), key=lambda x: x[0])
         total += sum(counts)

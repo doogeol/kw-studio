@@ -9,6 +9,7 @@ from .spec import (DATA, DATA_SIZE, M32, condition, count_leading_zeros, divide,
 
 LOW = tuple(range(8))
 ANY = tuple(range(13)) + (14,)                      # what a 32-bit instruction takes everywhere: no SP, no PC
+                                                    # 32비트 명령이 어디서나 받는 피연산자다. SP와 PC는 제외한다.
 SHIFTS = ('lsl', 'lsr', 'asr', 'ror')
 SHIFT_AMOUNTS = (0, 1, 2, 7, 8, 15, 16, 24, 30, 31, 32, 33, 40, 63, 64, 65, 96, 128, 224, 255)
 CORNERS = (0, 1, 2, 3, 0x7F, 0x80, 0xFF, 0x100, 0x7FFF, 0x8000, 0xFFFF, 0x10000, 0x7FFFFFFE, 0x7FFFFFFF, 0x80000000, 0x80000001,
@@ -57,6 +58,7 @@ def random_word(rng):
 
 
 # ---- data processing -----------------------------------------------------------------------------------------------------
+# ---- 데이터 처리
 
 THREE = ('and', 'bic', 'orr', 'orn', 'eor', 'add', 'adc', 'sbc', 'sub', 'rsb')
 TESTS = ('tst', 'teq', 'cmp', 'cmn')
@@ -96,6 +98,7 @@ def shifted_registers(rng, quick):
         elif amount:
             operands.append(f"{kind} #{amount}")
         if op == 'mov' and (kind == 'rrx' or amount):   # MOV with a shift has the name of the shift
+                                                        # 시프트가 있는 MOV는 해당 시프트의 이름을 쓴다.
             return Case(kind, ', '.join([reg(d), reg(m)] + [f"#{amount}"] * (kind != 'rrx')), effect, sets=sets)
         return Case(op, ', '.join(operands), effect, sets=sets)
 
@@ -158,12 +161,14 @@ def narrow_alu(rng, quick):
             d, m = rng.choice(LOW), rng.choice(LOW)
             yield Case(op, f"{reg(d)}, {reg(m)}", lambda s, f, op=op, d=d, m=m: s.alu(op, 0, s.r[d], s.r[m], s.c, True), width='.n')
         # High registers: never the flags, except for CMP; the PC as the source is this instruction plus 4.
+        # 상위 레지스터를 쓰면 CMP만 플래그를 바꾼다. 원본 피연산자가 PC이면 현재 명령 주소에 4를 더한 값이다.
         d, m = rng.choice(tuple(range(8, 15))), rng.choice(range(16))
         yield Case('mov', f"{reg(d)}, {reg(m)}", lambda s, f, d=d, m=m: s.put(d, s.reg(m)), width='.n')
         yield Case('add', f"{reg(d)}, {reg(m)}", lambda s, f, d=d, m=m: s.put(d, s.r[d] + s.reg(m)), width='.n')
         n, m = rng.choice((8, 9, 10, 11, 12, 14)), rng.choice(ANY)
         yield Case('cmp', f"{reg(n)}, {reg(m)}", lambda s, f, n=n, m=m: s.alu('cmp', 0, s.r[n], s.r[m], 0, True), width='.n')
         # Addresses from SP and PC.
+        # SP와 PC 기준 주소다.
         d, words = rng.choice(LOW), 4 * rng.randrange(256)
         yield Case('add', f"{reg(d)}, sp, #{words}", lambda s, f, d=d, i=words: s.put(d, s.r[13] + i), width='.n')
         yield Case('add', f"{reg(d)}, pc, #{words}", lambda s, f, d=d, i=words: s.put(d, (s.addr + 4 & ~3) + i), width='.n')
@@ -187,6 +192,7 @@ def plain_immediates(rng, quick):
 
 
 # ---- bit fields, saturation, extension, multiplication, division ------------------------------------------------------------
+# ---- 비트 필드, 포화, 확장, 곱셈, 나눗셈
 
 def bit_fields(rng, quick):
     shapes = [(0, 1), (0, 32), (31, 1), (0, 8), (8, 8), (16, 16), (1, 31), (7, 13)]
@@ -252,6 +258,7 @@ def multiplication(rng, quick):
         s.put(d, result)
         if flags:
             s.nz(result)                            # C and V keep their values (A7.7.84)
+                                                    # C와 V는 기존 값을 유지한다(A7.7.84).
 
     for _ in range(6 if quick else 24):
         d, n, m, a = (rng.choice(ANY) for _ in range(4))
@@ -276,9 +283,11 @@ def multiplication(rng, quick):
 
 
 # ---- loads and stores --------------------------------------------------------------------------------------------------------
+# ---- 메모리 읽기와 저장
 
 KINDS = {'ldr': (4, False), 'ldrb': (1, False), 'ldrh': (2, False), 'ldrsb': (1, True), 'ldrsh': (2, True),
          'str': (4, None), 'strb': (1, None), 'strh': (2, None)}        # size, sign of a load; None: a store
+             # 크기와 읽을 값의 부호다. None이면 저장한다.
 
 
 def window_address(rng, align=1, room=64):
@@ -288,6 +297,7 @@ def window_address(rng, align=1, room=64):
 
 def transfer(s, name, t, address):
     size, sign = KINDS[name.removesuffix('t')]      # LDRT and the like: unprivileged, otherwise the same
+                                                    # LDRT 계열은 비특권 접근이라는 점 외에는 같다.
     if sign is None:
         s.store(address, size, s.r[t])
     else:
@@ -327,6 +337,7 @@ def single_transfers(rng, quick):
         def prepare(s, rng):
             s.r[m] = rng.choice((rng.randrange(64), random_word(rng)))
             s.r[n] = window_address(rng) - (s.r[m] << amount) & M32         # the sum wraps around
+                # 합이 범위를 넘어 한 바퀴 돈다.
         return Case(name, f"{reg(t)}, [{reg(n)}, {reg(m)}{scale}]", lambda s, f: transfer(s, name, t, s.r[n] + (s.r[m] << amount)),
                     width='.n' if narrow else '.w', prepare=prepare, memory=True)
 
@@ -425,6 +436,7 @@ def multiple_transfers(rng, quick):
         yield make('ldmia', n, rng.sample(others, rng.randrange(1, 7)) + [n], False, '.n', False)
         yield make('stmia', n, rng.sample(others, rng.randrange(1, 8)), True, '.n', False)
         yield make('stmia', n, [n] + [r for r in LOW if r > n], True, '.n', False)      # the old base is stored
+            # 이전 기준 주소가 저장된다.
         yield make('push', 13, rng.sample(LOW, rng.randrange(1, 8)) + rng.choice(([], [14])), True, '.n', True)
         yield make('pop', 13, rng.sample(LOW, rng.randrange(1, 9)), True, '.n', False)
         yield make('push', 13, rng.sample(ANY, rng.randrange(2, 14)), True, '.w', True)
@@ -435,6 +447,7 @@ def multiple_transfers(rng, quick):
 
 
 # ---- branches ------------------------------------------------------------------------------------------------------------------
+# ---- 분기
 
 def wide_branch(offset, link):
     """Encodings T4 of B and T1 of BL: 25 bits, two of them mixed with the sign (A7.7.12)."""
@@ -463,6 +476,7 @@ def branches(rng, quick):
             yield case
         for offset in (0xFFFFE, -0x100000, 0x7FFFE, 0x3FFFE, rng.randrange(-1 << 19, 1 << 19) * 2):
             bits = offset >> 1 & 0xFFFFF                                    # S:J2:J1:imm6:imm11, no mixing here
+                # S:J2:J1:imm6:imm11 순이며 여기서는 섞지 않는다.
             yield raw(0xF000 | bits >> 19 << 10 | code << 6 | bits >> 11 & 0x3F,
                       0x8000 | (bits >> 17 & 1) << 13 | (bits >> 18 & 1) << 11 | bits & 0x7FF, branch(offset, code=code))
     for offset in (2046, -2048, 0, rng.randrange(-1024, 1024) * 2):
@@ -536,6 +550,7 @@ def branches(rng, quick):
 
 
 # ---- IT, status registers, hints ------------------------------------------------------------------------------------------------
+# ---- IT, 상태 레지스터, 힌트
 
 def it_blocks(rng, quick):
     """The state after IT itself; the 16 mask values with each condition.  AL takes no E, as that would be 'never'."""
@@ -558,6 +573,7 @@ def status_registers(rng, quick):
             s.n, s.z, s.c, s.v, s.q = (value >> bit & 1 for bit in (31, 30, 29, 28, 27))
         yield Case('msr', f"apsr_nzcvq, {reg(r)}", write, width='')
         for name in 'apsr', 'xpsr', 'eapsr':        # T and IT read as zero, the exception number is 0 in Thread mode
+                                                    # T와 IT는 읽으면 0이며 스레드 모드에서는 예외 번호가 0이다.
             yield Case('mrs', f"{reg(r)}, {name}", lambda s, f, r=r: s.put(r, s.flags << 27), width='')
         for name in 'ipsr', 'epsr', 'iepsr', 'primask', 'basepri', 'faultmask', 'control':
             yield Case('mrs', f"{reg(r)}, {name}", lambda s, f, r=r: s.put(r, 0), width='')

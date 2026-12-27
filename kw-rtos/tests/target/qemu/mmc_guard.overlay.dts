@@ -1,4 +1,5 @@
-/* An eMMC host that is a program (rammmc.h), with one partition that nobody may write. */
+/* An eMMC host that is a program (rammmc.h), with one partition that nobody may write.
+ * 프로그램으로 구현한 eMMC 호스트(rammmc.h)에 누구도 쓸 수 없는 파티션 하나를 둔다. */
 / {
 	emmc0: mmc {
 		compatible = "test,ram-mmc";

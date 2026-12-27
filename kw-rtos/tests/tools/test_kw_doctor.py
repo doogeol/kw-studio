@@ -8,6 +8,7 @@ import unittest
 
 from kwtree import SmallTree, environment, kw
 from tooltest import ROOT                                       # puts scripts/ in the path
+                                                                # scripts/를 경로에 추가한다.
 from kwcli import doctor                                        # noqa: E402
 
 VERSIONS = {'python3': 'Python 3.12.4', 'cmake': 'cmake version 3.21.0\n\nmore 1.0', 'make': 'GNU Make 3.81', 'cc': 'cc 21.0.0',
@@ -40,6 +41,7 @@ class Doctor(SmallTree):
         self.assertEqual(found['tools']['cmake']['version'], 'cmake version 3.21.0')
         self.assertEqual(found['tools']['cmake']['path'], self.path('bin/cmake'))
         self.assertFalse(found['tools']['ninja']['ok'])                 # no loss: make is there
+            # make가 있으므로 빠지는 기능이 없다.
 
     def test_no_arm_compiler(self):
         os.unlink(self.path('bin/arm-none-eabi-gcc'))
@@ -50,6 +52,7 @@ class Doctor(SmallTree):
     def test_no_riscv_compiler(self):
         self.assertEqual(self.states(self.doctor())['riscy'], 'NOT BUILT')
         self.program('clang', 'import sys\nprint("clang version 21.0.0")')          # it accepts every option
+            # 모든 옵션을 받아들인다.
         self.assertEqual(self.states(self.doctor())['riscy'], 'FRONT END ONLY')
         self.doctor('--require', 'riscy', status=1)
         self.program('clang', 'import sys\nprint("clang version 21.0.0")\nsys.exit("--version" not in sys.argv)')

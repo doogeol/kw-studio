@@ -3,7 +3,11 @@
  * a loop that ends too early must not look like success.
  *
  * Every program contains all tests; which of them mean something for its chip, board and hooks is decided in
- * CMakeLists.txt, where the programs are listed. */
+ * CMakeLists.txt, where the programs are listed.
+ * 호스트 테스트의 주 프로그램이다. <program> T1 [n] T6 [n] ... 형식으로 실행하면 이 프로세스에서 지정한 테스트를 수행하고
+ * 테스트별로 사례 수를 한 줄씩 출력한다. 모든 사례가 통과하고 비어 있거나 사례 수가 n보다 적은 테스트가 없을 때만 종료 코드가
+ * 0이다. 루프가 너무 일찍 끝나도 성공처럼 보이면 안 된다. 모든 프로그램에 전체 테스트가 들어 있다. 칩, 보드, 훅별로 의미 있는
+ * 테스트는 프로그램이 나열된 CMakeLists.txt에서 정한다. */
 #include "harness.h"
 #include "tests.h"
 #include <stdarg.h>
@@ -13,9 +17,11 @@
 #include <sys/resource.h>
 #endif
 
-#define CPU_SECONDS 60                  /* against an endless loop without any register access; CPU time, not the clock */
-#define MAX_SHOWN 20                    /* cases that say why they failed */
-#define MAX_LINES 200                   /* of messages in all: a check inside a poll loop could print for a minute */
+#define CPU_SECONDS 60                  /* against an endless loop without any register access; CPU time, not the clock
+                                         * 레지스터에 접근하지 않는 무한 루프에 대비해 실제 경과 시간 대신 CPU 시간을 쓴다 */
+#define MAX_SHOWN 20                    /* cases that say why they failed / 실패 이유를 알리는 사례 */
+#define MAX_LINES 200                   /* of messages in all: a check inside a poll loop could print for a minute
+                                         * 전체 메시지 수다. 폴링 루프 안의 검사는 1분 동안 출력할 수도 있다. */
 
 static const struct test { const char *name, *title; void (*run)(void); } tests[] = {
     { "T1", "vectors of the contract", test_vectors },
@@ -36,7 +42,9 @@ static const struct test { const char *name, *title; void (*run)(void); } tests[
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 /* A finding ends the program at once with its addresses. Looking up the names starts another program, which has hung on
- * some machines; ASAN_OPTIONS=symbolize=1 switches it on by hand. */
+ * some machines; ASAN_OPTIONS=symbolize=1 switches it on by hand.
+ * 문제가 발견되면 주소를 표시하고 프로그램을 즉시 끝낸다. 이름 조회 시 다른 프로그램이 시작되는데 일부 컴퓨터에서 멈춘 적이
+ * 있다. ASAN_OPTIONS=symbolize=1로 직접 켤 수 있다. */
 const char *__asan_default_options(void);
 const char *__asan_default_options(void)
 {
@@ -81,7 +89,8 @@ int main(int argc, char **argv)
     size_t t;
     int a;
 
-#ifndef __arm__                          /* tests/qemu: ctest ends a program that hangs */
+#ifndef __arm__                          /* tests/qemu: ctest ends a program that hangs
+                                          * tests/qemu에서 프로그램이 멈추면 ctest가 종료한다 */
     setrlimit(RLIMIT_CPU, &(struct rlimit){ CPU_SECONDS, CPU_SECONDS });
 #endif
     setvbuf(stdout, 0, _IOLBF, 0);

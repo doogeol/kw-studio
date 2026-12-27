@@ -2,7 +2,10 @@
  * stand-in, with flash chips and plain devices side by side on four kinds of controllers.
  *
  * The judge is in the models of the controllers: whoever selects a flash while the test has not announced a call of its driver
- * breaks a rule, whatever he is told. A refused call has to leave no trace at all. */
+ * breaks a rule, whatever he is told. A refused call has to leave no trace at all.
+ * 플래시 드라이버만 해당 칩 선택 라인을 쓸 수 있는지 호스트에서 테스트한다(kw/drivers/spi.h, spi/spi_owner.h). 커널 대역에서
+ * 네 종류의 컨트롤러에 플래시 칩과 일반 장치를 나란히 연결한다. 판정은 컨트롤러 모델이 맡는다. 테스트가 플래시 드라이버 호출을
+ * 알리지 않은 상태에서 플래시를 선택하면 어떤 응답을 받았든 규칙 위반이다. 거부된 호출은 아무 흔적도 남겨서는 안 된다. */
 #include <stdio.h>
 #include <string.h>
 #include <kw/drivers/flash.h>
@@ -22,9 +25,11 @@ KW_SWEEP_MAIN
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-/* ---- the world ---------------------------------------------------------------------------------------- */
+/* ---- the world ----------------------------------------------------------------------------------------
+ * 테스트 환경 */
 static const struct kw_device *const bus_of[4] = { &kw_dev_spi0, &kw_dev_spi1, &kw_dev_spi2, &kw_dev_spi3 };
-/* The closed lines of spi_guard.overlay.dts, and a line of each controller that is free. */
+/* The closed lines of spi_guard.overlay.dts, and a line of each controller that is free.
+ * spi_guard.overlay.dts의 차단된 라인과 컨트롤러별로 한 개씩 있는 빈 라인 */
 static const struct { uint32_t bus, cs; const struct kw_device *owner; } closed[] = {
     { 0, 0, &kw_dev_nor0 }, { 0, 2, &kw_dev_nor1 }, { 1, 1, NULL }, { 2, 0, &kw_dev_nor2 }, { 3, 0, &kw_dev_nor3 },
 };
@@ -47,7 +52,8 @@ static uint32_t line_mask(uint32_t bus)
         m |= closed[i].bus == bus ? 1u << closed[i].cs : 0u;
     return m;
 }
-/* Nobody but the drivers from now on; `all`: no line at all may be selected. */
+/* Nobody but the drivers from now on; `all`: no line at all may be selected.
+ * 지금부터 드라이버만 선택할 수 있다. all이면 어느 라인도 선택하면 안 된다. */
 static void watch_lines(int all)
 {
     uint32_t i;
@@ -75,7 +81,8 @@ static struct kw_guard_trip trip(void)
     kw_guard_get(&t);
     return t;
 }
-/* What got through is counted for the controls (kw_sweep.h), and the test goes on. */
+/* What got through is counted for the controls (kw_sweep.h), and the test goes on.
+ * 대조군(kw_sweep.h)을 위해 통과한 건수를 세고 테스트를 계속한다. */
 static int clean(void)
 {
     int ok = kw_sim_violations == 0u;
@@ -93,7 +100,8 @@ static void world(void)
     static const struct kw_device nobody;
     uint32_t i;
 
-    kw_spi_test_flash.owner = &nobody;                      /* the row for devices of a test: not used here */
+    kw_spi_test_flash.owner = &nobody;                      /* the row for devices of a test: not used here
+                                                             * 테스트 장치용 행은 여기서 쓰지 않는다. */
     kw_sim_bus_reset();
     kw_stub_reset();
     spi_world_map(&kw_sim_host_env);
@@ -123,10 +131,12 @@ static void world(void)
     watch_lines(0);
 }
 
-/* ---- the calls ---------------------------------------------------------------------------------------- */
+/* ---- the calls ----------------------------------------------------------------------------------------
+ * 호출 */
 static struct kw_spi_config config(uint32_t cs) { return (struct kw_spi_config){ 25000000u, KW_SPI_MODE_0, 8u, (uint8_t)cs, 0u }; }
 
-/* A command that would erase, sent in every way that the class has. */
+/* A command that would erase, sent in every way that the class has.
+ * 지우기 명령을 클래스에서 지원하는 모든 방법으로 보낸다. */
 enum { TRANSFER, HELD, MEM, MEM_HELD, WRITE_READ, MEM_CHECK, WAYS };
 static int call(uint32_t way, uint32_t bus, uint32_t cs)
 {
@@ -146,7 +156,8 @@ static int call(uint32_t way, uint32_t bus, uint32_t cs)
     default:         op.flags = KW_SPI_MEM_CHECK; return kw_spi_mem(dev, &cfg, &op);
     }
 }
-/* Past the class core: the table of the controller, which anybody can read. */
+/* Past the class core: the table of the controller, which anybody can read.
+ * 클래스 코어를 건너뛰면 누구나 읽을 수 있는 컨트롤러 테이블이 있다. */
 static int jump(uint32_t bus, uint32_t cs, int mem)
 {
     static const uint8_t cmd[4] = { 0x20, 0, 0, 0 };
@@ -157,11 +168,13 @@ static int jump(uint32_t bus, uint32_t cs, int mem)
 
     return mem ? ops->mem(bus_of[bus], &cfg, &op) : ops->transfer(bus_of[bus], &cfg, &buf, 1u);
 }
-static int can_jump(uint32_t bus, int mem)                  /* the operation exists and does something */
+static int can_jump(uint32_t bus, int mem)                  /* the operation exists and does something
+                                                             * 연산이 존재하고 실제로 동작한다. */
 {
     return mem ? KW_API(bus_of[bus], struct kw_spi_ops)->mem != NULL : !SPI_WORLD_IS_Q(bus) && bus != 3u;
 }
-/* A trip for this line, no line selected since `before`, the lock as it was. */
+/* A trip for this line, no line selected since `before`, the lock as it was.
+ * 이 라인에 대한 보호 위반이 기록되고 before 이후 어떤 라인도 선택되지 않았으며 잠금 상태는 그대로다. */
 static int tripped(uint32_t bus, uint32_t cs, uint32_t before)
 {
     const struct kw_guard_trip t = trip();
@@ -170,7 +183,8 @@ static int tripped(uint32_t bus, uint32_t cs, uint32_t before)
            t.count == cs && selects(bus) == before;
 }
 
-/* A read of the plain device of a controller. 1: exact on both sides. */
+/* A read of the plain device of a controller. 1: exact on both sides.
+ * 컨트롤러에 연결한 일반 장치에서 읽는다. 양쪽 값이 정확하면 1이다. */
 static int plain_works(uint32_t bus)
 {
     const struct kw_spi_config cfg = config(free_line[bus]);
@@ -192,7 +206,8 @@ static int flash_works(uint32_t i)
     return r == KW_OK && memcmp(b, "0123456789abcdef", 16) == 0;
 }
 
-/* ---- the entry ---------------------------------------------------------------------------------------- */
+/* ---- the entry ----------------------------------------------------------------------------------------
+ * 진입 지점 */
 static void test_entry(void)
 {
     uint32_t i, way, high;
@@ -201,7 +216,8 @@ static void test_entry(void)
     for (i = 0; i < CLOSED; i++)
         for (high = 0; high < 2u; high++)
             for (way = 0; way < WAYS; way++) {
-                const uint32_t bus = closed[i].bus, cs = closed[i].cs + 8u * high;          /* 8 more: no controller has it */
+                const uint32_t bus = closed[i].bus, cs = closed[i].cs + 8u * high;          /* 8 more: no controller has it
+                     * 8을 더하면 어느 컨트롤러에도 없는 번호다. */
                 const uint64_t accesses = kw_sim_access_count();
                 const int held = way == HELD || way == MEM_HELD;
                 int r;
@@ -225,7 +241,8 @@ static void test_entry(void)
     CHECK(clean() && trip().trips == 0u && kw_guard_seen[KW_GUARD_SPI_ISSUE] == 0u);
 }
 
-/* Arguments first, then the line, then the state of the controller. */
+/* Arguments first, then the line, then the state of the controller.
+ * 인자, 라인, 컨트롤러 상태 순으로 확인한다. */
 static void test_order(void)
 {
     struct kw_spi_config cfg = config(0u);
@@ -236,7 +253,7 @@ static void test_order(void)
     CHECK(kw_spi_transfer(&kw_dev_spi0, &cfg, &empty, 1u) == KW_EINVAL && kw_spi_mem(&kw_dev_spi0, &cfg, &far) == KW_EINVAL);
     cfg.hz = 0u;
     CHECK(kw_spi_mem(&kw_dev_spi0, &cfg, &(struct kw_spi_mem_op){ .opcode = 6u }) == KW_EINVAL);
-    driver_works();                                         /* a chip may be put to sleep */
+    driver_works();                                         /* a chip may be put to sleep / 칩을 절전 상태로 전환할 수 있다. */
     CHECK(kw_pm_suspend() == KW_OK);
     watch_lines(0);
     CHECK(call(TRANSFER, 0u, 0u) == KW_EPERM && call(MEM, 0u, 2u) == KW_EPERM);
@@ -244,7 +261,8 @@ static void test_order(void)
     CHECK(clean() && trip().trips == 0u);
 }
 
-/* ---- the controller ----------------------------------------------------------------------------------- */
+/* ---- the controller -----------------------------------------------------------------------------------
+ * 컨트롤러 */
 static void test_jump(void)
 {
     static const uint8_t data[4] = { 1, 2, 3, 4 };
@@ -261,12 +279,13 @@ static void test_jump(void)
                 if (!can_jump(bus, (int)mem))
                     continue;
                 after_reset();
-                CHECK(plain_works(bus));                    /* another configuration is in force */
+                CHECK(plain_works(bus));                    /* another configuration is in force / 다른 설정이 적용 중이다. */
                 if (held)
                     CHECK(kw_spi_lock(bus_of[bus]) == KW_OK);
                 accesses = kw_sim_access_count();
                 r = jump(bus, closed[i].cs, (int)mem);
-                CHECK(kw_sim_access_count() == accesses);   /* the set-up has not written the number either */
+                CHECK(kw_sim_access_count() == accesses);   /* the set-up has not written the number either
+                                                             * 설정 단계에서도 번호를 쓰지 않았다. */
                 if (held)
                     kw_spi_unlock(bus_of[bus]);
                 CHECK(r == KW_EGUARD);
@@ -274,7 +293,8 @@ static void test_jump(void)
                 CHECK(kw_guard_seen[KW_GUARD_SPI_ISSUE] == held && kw_guard_seen[KW_GUARD_SPI_HELD] == 1u - held);
                 CHECK(clean());
                 CHECK(class_part(bus)->lock.nest == 0u && plain_works(bus));
-                if (closed[i].owner != NULL) {              /* reads go on, writes wait for the reset */
+                if (closed[i].owner != NULL) {              /* reads go on, writes wait for the reset
+                                                             * 읽기는 계속하고 쓰기는 리셋을 기다린다. */
                     CHECK(flash_works(i));
                     CHECK(kw_flash_write(closed[i].owner, 0x2000u, data, 4u) == KW_EGUARD);
                 }
@@ -284,7 +304,9 @@ static void test_jump(void)
     CHECK(done >= 10u);
 }
 
-/* A free line without the lock: nothing happens, and nothing has tripped. With the lock it is what the class core does. */
+/* A free line without the lock: nothing happens, and nothing has tripped. With the lock it is what the class core does.
+ * 빈 라인을 잠금 없이 사용하면 아무 일도 일어나지 않고 보호 위반도 기록되지 않는다. 잠금을 획득하면 클래스 코어에서와 똑같이
+ * 동작한다. */
 static void test_jump_to_a_free_line(void)
 {
     uint32_t bus, mem, isr;
@@ -301,7 +323,8 @@ static void test_jump_to_a_free_line(void)
                 const uint64_t accesses = kw_sim_access_count();
                 int r;
 
-                CHECK(isr == 0u || kw_spi_lock(bus_of[bus]) == KW_OK);          /* the thread below the handler holds the bus */
+                CHECK(isr == 0u || kw_spi_lock(bus_of[bus]) == KW_OK);          /* the thread below the handler holds the bus
+                     * 핸들러에 선점된 스레드가 버스를 점유하고 있다. */
                 kw_stub_pretend(NULL, isr);
                 r = jump(bus, free_line[bus], (int)mem);
                 kw_stub_pretend(NULL, 0u);
@@ -317,7 +340,8 @@ static void test_jump_to_a_free_line(void)
         }
 }
 
-static void put_line(uint32_t bus, uint32_t cs)             /* the word that the driver writes, as a wild write leaves it */
+static void put_line(uint32_t bus, uint32_t cs)             /* the word that the driver writes, as a wild write leaves it
+                                                             * 잘못된 쓰기로 변경된 드라이버 설정 워드 */
 {
     uint32_t *ctrl = SPI_WORLD_IS_Q(bus) ? &((struct xqspi_data *)bus_of[bus]->data)->ctrl : &((struct xspi_data *)bus_of[bus]->data)->ctrl;
 
@@ -339,14 +363,15 @@ static void test_wrong_word(void)
             if (!can_jump(bus, (int)way) && !(way == 1u && bus == 2u))
                 continue;
             after_reset();
-            CHECK(plain_works(bus));                        /* its configuration is in force */
+            CHECK(plain_works(bus));                        /* its configuration is in force / 해당 설정이 적용 중이다. */
             before = selects(bus);
             put_line(bus, closed[i].cs);
             CHECK((way == 0u ? kw_spi_transfer(bus_of[bus], &cfg, &buf, 1u) : kw_spi_mem(bus_of[bus], &cfg, &op)) == KW_EGUARD);
             CHECK(tripped(bus, closed[i].cs, before));
             CHECK(clean() && plain_works(bus) && class_part(bus)->lock.nest == 0u);
         }
-        /* The same, but it is the note of what is in force that is wrong. */
+        /* The same, but it is the note of what is in force that is wrong.
+         * 같은 경우이지만 이번에는 적용 중인 설정의 기록이 잘못됐다. */
         after_reset();
         if (closed[i].owner != NULL)
             CHECK(flash_works(i));
@@ -360,11 +385,14 @@ static void test_wrong_word(void)
 }
 
 /* The word changes while the transfer runs: at each access of it, and by a receive buffer that lies on it. What goes out for the
- * rest of the transfer is the word that was checked. */
+ * rest of the transfer is the word that was checked.
+ * 전송 도중 워드가 바뀌는 경우다. 워드에 접근할 때마다 바꾸거나 해당 위치를 수신 버퍼로 써서 바꾼다. 남은 전송 동안 내보내는
+ * 값은 검사를 마친 워드다. */
 static void line_to_flash(void *arg) { put_line(*(const uint32_t *)arg, closed[0].cs); }
 static void test_word_in_flight(void)
 {
-    static uint32_t bus = 0u;                               /* an xspi: an xqspi writes the number only while it sets itself up */
+    static uint32_t bus = 0u;                               /* an xspi: an xqspi writes the number only while it sets itself up
+                                                             * xspi의 경우다. xqspi는 설정할 때만 번호를 쓴다. */
     const struct kw_spi_config cfg = config(free_line[bus]);
     uint32_t n, *word, before;
     uint8_t in[4];
@@ -385,7 +413,8 @@ static void test_word_in_flight(void)
     CHECK(plain_works(bus));
     word = &((struct xspi_data *)bus_of[bus]->data)->ctrl;
     n = (*word & ~0x700u) | closed[0].cs << 8;
-    memcpy(plain[bus].answer, &n, sizeof n);                /* the device answers with a word that names the flash */
+    memcpy(plain[bus].answer, &n, sizeof n);                /* the device answers with a word that names the flash
+                                                             * 장치는 플래시를 지정하는 워드로 응답한다. */
     bufs[0].rx = word;
     CHECK(kw_spi_transfer(bus_of[bus], &cfg, bufs, 2u) == KW_OK && *word == n);
     CHECK(clean() && plain[bus].bytes == 8u);
@@ -393,7 +422,8 @@ static void test_word_in_flight(void)
     CHECK(kw_spi_transfer(bus_of[bus], &cfg, bufs + 1, 1u) == KW_EGUARD && trip().site == KW_GUARD_SITE_SPI_CS && clean());
 }
 
-/* ---- the door ----------------------------------------------------------------------------------------- */
+/* ---- the door -----------------------------------------------------------------------------------------
+ * 플래시 접근 경로 */
 static int door(const struct kw_device *owner, uint32_t cs, uint8_t *id)
 {
     const struct kw_spi_config cfg = config(cs);
@@ -411,8 +441,10 @@ static void test_door(void)
     world();
     for (i = 0; i < buses; i++)
         CHECK(kw_spi_lock(bus_of[i]) == KW_OK);
-    CHECK(door(&kw_dev_spi0, 0u, id) == KW_EPERM);          /* no flash */
-    CHECK(door(NULL, 1u, id) == KW_EPERM);                  /* the row of the disabled node has no owner; nobody is not its owner */
+    CHECK(door(&kw_dev_spi0, 0u, id) == KW_EPERM);          /* no flash / 플래시가 없다. */
+    CHECK(door(NULL, 1u, id) == KW_EPERM);                  /* the row of the disabled node has no owner; nobody is not its owner
+                                                             * 비활성 노드의 행에는 소유자가 없다. 소유자 없음도 유효한
+                                                             * 소유자로 인정하지 않는다. */
     CHECK(kw_spi_mem_owner(&kw_dev_nor0, NULL, NULL) == KW_EINVAL);
     CHECK(kw_spi_mem_owner(&kw_dev_nor0, &cfg, &(struct kw_spi_mem_op){ .addr_len = 5u }) == KW_EINVAL);
     CHECK(clean() && trip().trips == 0u);
@@ -421,13 +453,14 @@ static void test_door(void)
     watch_lines(0);
     for (i = 0; i < buses; i++)
         kw_spi_unlock(bus_of[i]);
-    CHECK(kw_spi_lock(&kw_dev_spi3) == KW_OK);              /* another bus than that of the chip */
+    CHECK(kw_spi_lock(&kw_dev_spi3) == KW_OK);              /* another bus than that of the chip / 칩과 다른 버스 */
     CHECK(door(&kw_dev_nor0, 0u, id) == KW_EPERM);
     kw_spi_unlock(&kw_dev_spi3);
     CHECK(clean() && trip().trips == 0u);
 }
 
-/* The driver has the line in RAM. */
+/* The driver has the line in RAM.
+ * 드라이버는 라인 정보를 RAM에 저장한다. */
 static void test_wrong_line(void)
 {
     static const uint8_t data[4] = { 1, 2, 3, 4 };
@@ -439,7 +472,8 @@ static void test_wrong_line(void)
 
     world();
     for (n = 0; n < 3u; n++) {
-        const uint32_t wrong = n == 0u ? 2u : n == 1u ? 1u : 3u;       /* the other flash, a device, nothing */
+        const uint32_t wrong = n == 0u ? 2u : n == 1u ? 1u : 3u;       /* the other flash, a device, nothing
+             * 다른 플래시, 일반 장치, 장치 없음 */
 
         for (what = 0; what < 5u; what++) {
             int r;
@@ -462,7 +496,8 @@ static void test_wrong_line(void)
     CHECK(flash_works(0) && flash_works(1) && clean());
 }
 
-/* ---- the pass ----------------------------------------------------------------------------------------- */
+/* ---- the pass -----------------------------------------------------------------------------------------
+ * 접근 허가 */
 static void test_pass_ends(void)
 {
     uint8_t id[3];
@@ -479,7 +514,8 @@ static void test_pass_ends(void)
             after_reset();
             CHECK(kw_spi_lock(bus_of[bus]) == KW_OK);
             driver_works();
-            if (how == 1u)                                  /* the controller does not come to an end */
+            if (how == 1u)                                  /* the controller does not come to an end
+                                                             * 컨트롤러의 동작이 끝나지 않는다. */
                 *(SPI_WORLD_IS_Q(bus) ? &spi_q[bus].lose : &spi_hw[bus].lose) = 1u;
             if (how == 2u)
                 r = kw_spi_mem_owner(closed[i].owner, NULL, NULL);
@@ -495,7 +531,8 @@ static void test_pass_ends(void)
     }
 }
 
-/* Somebody else, in the middle of a command: another thread that jumps past the lock, a handler, or the same thread to another line. */
+/* Somebody else, in the middle of a command: another thread that jumps past the lock, a handler, or the same thread to another line.
+ * 명령 실행 중 다른 호출이 끼어든다. 잠금을 건너뛴 다른 스레드, 핸들러 또는 다른 라인을 쓰는 같은 스레드다. */
 static struct { uint32_t bus, cs, isr, calls, ask; kw_thread_t *who; int result, mem; } guest;
 static kw_thread_t other;
 static void guest_comes(void *arg)
@@ -503,7 +540,8 @@ static void guest_comes(void *arg)
     (void)arg;
     guest.calls++;
     kw_stub_pretend(guest.who, guest.isr);
-    /* ask: only for the pass. The controller lets nobody come so far who does not hold the bus. */
+    /* ask: only for the pass. The controller lets nobody come so far who does not hold the bus.
+     * ask는 접근 허가만 확인한다. 버스를 점유하지 않은 호출은 컨트롤러가 여기까지 오기 전에 막는다. */
     guest.result = guest.ask ? kw_spi_pass(bus_of[guest.bus], guest.cs) : jump(guest.bus, guest.cs, guest.mem);
     kw_stub_pretend(NULL, 0u);
 }
@@ -512,7 +550,8 @@ static void test_pass_is_personal(void)
     uint32_t i, k, n;
 
     for (i = 0; i < CLOSED; i++)
-        for (k = 0; closed[i].owner != NULL && k < (i == 0u ? 6u : 4u); k++)            /* k & 1: a handler; 4, 5: the other flash */
+        for (k = 0; closed[i].owner != NULL && k < (i == 0u ? 6u : 4u); k++)            /* k & 1: a handler; 4, 5: the other flash
+             * k & 1이면 핸들러다. 4, 5는 다른 플래시다. */
             for (n = 6u; n < 40u; n += 5u) {
                 const uint32_t bus = closed[i].bus;
                 uint8_t b[64];
@@ -538,7 +577,8 @@ static void test_pass_is_personal(void)
             }
 }
 
-/* The guest without a pass comes in the middle of the transfer of a plain device: the rest of that one must not go to the flash. */
+/* The guest without a pass comes in the middle of the transfer of a plain device: the rest of that one must not go to the flash.
+ * 일반 장치 전송 도중 허가 없는 호출이 끼어든다. 남은 전송이 플래시로 가면 안 된다. */
 static void test_guest_in_a_transfer(void)
 {
     uint32_t i, n, came = 0;
@@ -566,7 +606,9 @@ static void test_guest_in_a_transfer(void)
     CHECK(came > 50u);
 }
 
-/* A guest without the lock who wants only a free line: inside a command of the driver of the flash, and overtaken by it. */
+/* A guest without the lock who wants only a free line: inside a command of the driver of the flash, and overtaken by it.
+ * 잠금 없이 빈 라인만 쓰려는 호출을 검사한다. 플래시 드라이버의 명령 실행 중 끼어들 때와 반대로 그 명령이 먼저 진행될 때를
+ * 본다. */
 static uint8_t page[32];
 static void driver_comes(void *arg)
 {
@@ -606,7 +648,8 @@ static void test_guest_on_a_free_line(void)
                 CHECK(clean() && trip().trips == 0u);
                 came += guest.calls;
             }
-        for (n = 1u; closed[i].owner != NULL && n < 20u; n++) {     /* a thread of a high priority uses the flash */
+        for (n = 1u; closed[i].owner != NULL && n < 20u; n++) {     /* a thread of a high priority uses the flash
+             * 우선순위가 높은 스레드가 플래시를 쓴다. */
             uint32_t before;
 
             world();
@@ -622,10 +665,13 @@ static void test_guest_on_a_free_line(void)
             CHECK(kw_flash_read(closed[i].owner, 0x3000u, page, sizeof page) == KW_OK && clean());
         }
     }
-    CHECK(came > 500u && overtaken == 0u);                  /* not one access: there is no moment at which it could be overtaken */
+    CHECK(came > 500u && overtaken == 0u);                  /* not one access: there is no moment at which it could be overtaken
+                                                             * 접근이 한 번도 없어 다른 호출이 앞지를 시점이 없다. */
 }
 
-/* The life cycle of a controller, which anybody can read in dev->drv. Out of the hands of the driver core: refused, nothing touched. */
+/* The life cycle of a controller, which anybody can read in dev->drv. Out of the hands of the driver core: refused, nothing touched.
+ * 누구나 dev->drv에서 읽을 수 있는 컨트롤러 수명 주기 연산이다. 드라이버 코어 밖에서 호출하면 거부하고 아무것도 건드리지
+ * 않는다. */
 static int live(const struct kw_device *dev, uint32_t what)
 {
     const struct kw_driver *drv = dev->drv;
@@ -636,7 +682,8 @@ static int live(const struct kw_device *dev, uint32_t what)
         drv->remove(dev);
     else
         kw_spi_bus_init(dev);
-    return KW_EGUARD;                                       /* these two return nothing: the trip has to say it */
+    return KW_EGUARD;                                       /* these two return nothing: the trip has to say it
+                                                             * 두 함수는 반환값이 없으므로 보호 위반 기록으로 확인해야 한다. */
 }
 static int life_tripped(const struct kw_device *dev, uint32_t what)
 {
@@ -659,9 +706,11 @@ static void test_life(void)
                 struct kw_spi_bus was;
                 uint64_t accesses;
 
-                if (twin != 0u) {                           /* a copy of the device whose state says what the caller likes */
+                if (twin != 0u) {                           /* a copy of the device whose state says what the caller likes
+                                                             * 호출자가 원하는 상태를 넣은 장치 복사본 */
                     if (what == 4u)
-                        continue;                           /* looks at the device alone, and a copy has no flash */
+                        continue;                           /* looks at the device alone, and a copy has no flash
+                                                             * 장치만 확인하며 복사본에는 플래시가 없다. */
                     memcpy(&copy, dev, sizeof copy);
                     copy.state = &state;
                     dev = &copy;
@@ -677,14 +726,17 @@ static void test_life(void)
             }
     after_reset();
     driver_works();
-    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && trip().trips == 0u);        /* the driver core may */
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && trip().trips == 0u);        /* the driver core may
+         * 드라이버 코어는 허용된다. */
     watch_lines(0);
     for (bus = 0; bus < CLOSED; bus++)
         CHECK(plain_works(closed[bus].bus) && (closed[bus].owner == NULL || flash_works(bus)));
     CHECK(clean() && trip().trips == 0u);
 }
 /* The same in the middle of a page program whose data are commands of the chip: a chip select that falls there and comes back for the
- * rest of the data would send them. */
+ * rest of the data would send them.
+ * 칩의 명령들을 데이터로 쓰는 페이지 프로그램 도중에도 똑같이 검사한다. 중간에 칩 선택이 해제됐다가 나머지 데이터에 다시
+ * 적용되면 그 명령들이 전송된다. */
 static void life_comes(void *arg)
 {
     (void)arg;
@@ -720,7 +772,8 @@ static void test_life_in_a_program(void)
     CHECK(came > 100u);
 }
 
-/* Beside the flash everything is as without it. */
+/* Beside the flash everything is as without it.
+ * 플래시 옆의 장치는 플래시가 없을 때와 똑같이 동작한다. */
 static void test_neighbours(void)
 {
     uint8_t in[8];

@@ -1,5 +1,7 @@
 /* The log and the module loader: a thread of a module logs without end, with a text in the memory of the module, and the module
- * is unloaded in the middle of it. With KW_CFG_LOG_SYNC that thread is often the one that outputs when it is ended. */
+ * is unloaded in the middle of it. With KW_CFG_LOG_SYNC that thread is often the one that outputs when it is ended.
+ * 로그와 모듈 로더를 시험한다. 모듈 스레드가 모듈 메모리의 텍스트로 계속 로그를 남기는 도중에 모듈을 언로드한다.
+ * KW_CFG_LOG_SYNC를 쓰면 그 스레드가 직접 출력하다 종료되는 경우가 많다. */
 #include <kw/crc.h>
 #include <kw/diag.h>
 #include <kw/kw_arch.h>
@@ -13,7 +15,8 @@
 
 #define ROUNDS 200
 #define GET(x) __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
-/* Looks once per tick. */
+/* Looks once per tick.
+ * 틱마다 한 번 확인한다. */
 #define AWAIT(cond) do { \
         uint32_t left_ = 20000u; \
         while (!(cond) && left_-- != 0u) \
@@ -22,9 +25,10 @@
     } while (0)
 #define ADD(x) (void)__atomic_add_fetch(&(x), 1, __ATOMIC_SEQ_CST)
 
-/* ---- the console: slower than those who write ----------------------------------------------------------- */
+/* ---- the console: slower than those who write -----------------------------------------------------------
+ * 로그를 쓰는 쪽보다 느린 콘솔 */
 static uint32_t nmod, ngone, nfirm, bad;
-static const kw_thread_t *volatile outputs;                 /* who is in kw_log_output() */
+static const kw_thread_t *volatile outputs;                 /* who is in kw_log_output() / kw_log_output() 안에 있는 스레드 */
 int kw_log_can_output(void) { return 1; }
 
 static void look(const struct log_seen *s)
@@ -52,14 +56,16 @@ void kw_log_output(const char *line, uint32_t len)
     outputs = NULL;
 }
 
-/* ---- the module: see tests/subsys/module/test_module.c for the file --------------------------------------- */
+/* ---- the module: see tests/subsys/module/test_module.c for the file ---------------------------------------
+ * 모듈 파일은 tests/subsys/module/test_module.c 참조 */
 #define IMAGE_WORDS 4u
-struct own {                                                /* its .bss */
+struct own {                                                /* its .bss / 모듈의 .bss 영역 */
     kw_thread_t thread;
     uint32_t stack[1024] __attribute__((aligned(16)));
     char text[8];
 };
-struct in_heap {                                            /* a block of the heap that the module does not give back */
+struct in_heap {                                            /* a block of the heap that the module does not give back
+                                                             * 모듈이 반환하지 않는 힙 블록 */
     kw_thread_t thread;
     char text[8];
     uint32_t pad[8];
@@ -68,7 +74,7 @@ static uint8_t heap_ram[4096] __attribute__((aligned(16)));
 const struct kw_heap_piece kw_heap_pieces[] = { { heap_ram, heap_ram + sizeof(heap_ram), 0, 0, 0 } };
 const uint32_t kw_heap_npieces = 1;
 static struct own *own;
-static char *mod_text;                                      /* in the one or in the other */
+static char *mod_text;                                      /* in the one or in the other / 두 곳 중 한 곳에 있다 */
 static int use_heap;
 static uint32_t module_logs;
 
@@ -130,7 +136,8 @@ static uint32_t module_file(uint8_t *f)
     return n + 4u;
 }
 
-/* ---- the firmware goes on logging, faster than the console takes it --------------------------------------- */
+/* ---- the firmware goes on logging, faster than the console takes it ---------------------------------------
+ * 펌웨어는 콘솔이 처리하는 속도보다 빠르게 계속 로그를 남긴다 */
 static volatile int stop;
 static void firmware_logs(void *arg)
 {
@@ -157,7 +164,9 @@ static uint8_t arena[100000] __attribute__((aligned(32))), file[128];
 static uint32_t size;
 
 /* A thread of the firmware is ended while it outputs, as the shell command kill does it. Others output from then on, also when
- * the object of the thread serves another one. */
+ * the object of the thread serves another one.
+ * 셸의 kill 명령처럼 출력 중인 펌웨어 스레드를 종료한다. 그 뒤부터 다른 스레드가 출력한다. 종료된 스레드 객체를 다른 스레드가
+ * 재사용해도 마찬가지다. */
 static void outputs_itself(void *arg)
 {
     (void)arg;
@@ -196,10 +205,12 @@ static void test_end_in_output(void)
     AWAIT(GET(nfirm) - before >= 20u);
 }
 
-/* ---- the history is read while a module goes ------------------------------------------------------------- */
-static const kw_thread_t *volatile dumper;                  /* before_text() stops this thread, once */
+/* ---- the history is read while a module goes -------------------------------------------------------------
+ * 모듈을 제거하는 동안 이력을 읽는다 */
+static const kw_thread_t *volatile dumper;                  /* before_text() stops this thread, once
+                                                             * before_text()가 이 스레드를 한 번 멈춘다 */
 static kw_sem_t at_text, go_on;
-static uint32_t hold;                                       /* for so long */
+static uint32_t hold;                                       /* for so long / 이 시간 동안 */
 void before_text(const char *text)
 {
     if (dumper == NULL || kw_thread_self() != dumper || text != mod_text)
@@ -226,7 +237,8 @@ static void test_dump_and_unload(void)
     for (use_heap = 0; use_heap < 2; use_heap++) {
         CHECK(kw_mod_load(file, size, 0, NULL) >= 0);
         (void)kw_thread_sleep(10);
-        hold = 50;                                          /* the unload has the time to go wrong */
+        hold = 50;                                          /* the unload has the time to go wrong
+                                                             * 언로드 문제가 드러날 만큼 시간을 준다 */
         t = spawn("dumps", dumps, NULL, 12, KW_AFFINITY_ANY);
         CHECK(kw_sem_take(&at_text, 5000) == KW_OK);
         CHECK(kw_mod_unload("talker") == KW_OK);
@@ -234,7 +246,8 @@ static void test_dump_and_unload(void)
         CHECK(kw_thread_join(t, 5000) == KW_OK && GET(bad) == 0);
         wait_done(1);
     }
-    /* It is ended there: neither another dump nor the unload waits for it. */
+    /* It is ended there: neither another dump nor the unload waits for it.
+     * 그 자리에서 종료한다. 다른 덤프도 언로드도 이를 기다리지 않는다. */
     CHECK(kw_mod_load(file, size, 0, NULL) >= 0);
     (void)kw_thread_sleep(10);
     hold = KW_FOREVER;
@@ -266,13 +279,14 @@ static void test_log_unload(void)
         if (r != KW_OK)
             break;
         seen_mod = GET(nmod);
-        strcpy(mod_text, "freed");                          /* nobody reads it any more */
+        strcpy(mod_text, "freed");                          /* nobody reads it any more / 더 이상 아무도 읽지 않는다 */
         (void)kw_log_dump(history, NULL);
-        CHECK(GET(nmod) == seen_mod);                       /* no record holds an address of the block */
+        CHECK(GET(nmod) == seen_mod);                       /* no record holds an address of the block
+                                                             * 해당 블록의 주소를 담은 기록이 없다 */
     }
     CHECK(GET(bad) == 0 && GET(ngone) > 0 && GET(nmod) > 0);
     before = GET(nfirm);
-    AWAIT(GET(nfirm) - before > 5u);                        /* the log goes on */
+    AWAIT(GET(nfirm) - before > 5u);                        /* the log goes on / 로그가 계속된다 */
     stop = 1;
     wait_done(1);
 }

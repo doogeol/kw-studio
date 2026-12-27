@@ -1,5 +1,7 @@
 /* What the suites of the eMMC subsystem need beside the host under test: a second host with nothing behind it, a RAM disk and a
- * block device that counts its calls. An overlay of boards/sim/board.dts. */
+ * block device that counts its calls. An overlay of boards/sim/board.dts.
+ * eMMC 서브시스템 테스트 모음에는 테스트 대상 호스트 외에 연결된 장치가 없는 두 번째 호스트, RAM 디스크, 호출 횟수를 세는 블록
+ * 장치가 필요하다. boards/sim/board.dts의 오버레이다. */
 / {
 	aliases {
 		mmc1 = &emmc1;

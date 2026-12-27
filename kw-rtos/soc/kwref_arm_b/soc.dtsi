@@ -1,19 +1,22 @@
 /*
  * TEMPORARY example of a derived chip (placeholder): kwref_arm with a DMA-330 in the place of the PL080. Only the differences.
  * No driver and no board of the family knows: the controllers get other request numbers, that is all.
- */
+ * PL080 대신 DMA-330을 쓰는 kwref_arm 파생 칩의 임시 예제다. 차이만 적었다. 컨트롤러의 요청 번호만 달라져 이 계열 드라이버와
+ * 보드는 변경을 몰라도 된다. */
 #include <kwref_arm/soc.dtsi>
 
-/* Another IP is a new node under the same label: whatever refers to &dma0 means this one. */
+/* Another IP is a new node under the same label: whatever refers to &dma0 means this one.
+ * 같은 레이블에 새 노드를 둬 다른 IP로 바꾼다. &dma0을 참조하는 곳은 모두 이 노드를 가리킨다. */
 /delete-node/ &dma0;
 
 &{/soc} {
 	dma0: dma-controller@40007000 {
 		compatible = "arm,pl330";
 		reg = <0x40007000 0x1000>;
-		interrupts = <12 2>, <13 2>, <14 2>, <15 2>, <16 2>, <17 2>;	/* events 0 to 4, abort */
+		interrupts = <12 2>, <13 2>, <14 2>, <15 2>, <16 2>, <17 2>;	/* events 0 to 4, abort
+		     * 이벤트 0~4와 중단(abort) */
 		clocks = <&clkc KWREF_CLK_DMA>;
-		#dma-cells = <2>;		/* channel, peripheral request interface */
+		#dma-cells = <2>;		/* channel, peripheral request interface / 채널과 주변장치 요청 인터페이스 */
 		status = "disabled";
 	};
 };

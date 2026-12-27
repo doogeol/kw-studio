@@ -29,6 +29,7 @@ def expected(state, i, n):
     if what[0] in ('raise', 'drop'):
         return 'W', 'flag', i, 1 if what[0] == 'raise' else 0
     return 'R', 'flag', what[1], None                   # looks at the others, waits for one
+                                                        # 다른 것들은 살펴보고 하나를 기다린다.
 
 
 class Watched(Board):
@@ -83,6 +84,7 @@ def main():
         m = Watched(a.stub, image, schedule=schedule, seed=seed)
         text = f'{image.name}: {image.cores} cores, {schedule}, seed {seed}'
         if m.run(3_000_000, until=m.fw.symbol('main')) != 'until':              # the start code has cleared the words
+            # 시작 코드가 워드를 지웠다.
             return verdict(False, f'{text}: main() was not reached')
         m.watch()
         m.set_var('go', 1)

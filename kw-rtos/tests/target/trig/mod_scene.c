@@ -1,5 +1,7 @@
 /* A module that corrects the picture after a change of the scene: one value in the next frame, and a calculation in that frame and
- * the two after it. All of it starts in the same frame or not at all. */
+ * the two after it. All of it starts in the same frame or not at all.
+ * 장면이 바뀐 뒤 화면을 보정하는 모듈이다. 다음 프레임에서 값 하나를 적용하고 그 프레임과 이후 두 프레임에서 계산한다. 모두
+ * 같은 프레임에 시작하거나 하나도 시작하지 않는다. */
 #include <kw/kw_module.h>
 #include <kw/kw_trig.h>
 #include "trigmod.h"
@@ -28,8 +30,8 @@ static int on_scene_change(kw_trig_t *vs)
     uint32_t got;
     int r;
 
-    kw_trig_job_init(&j_lut, &e_lut, 0, 0);         /* once */
-    kw_trig_job_init(&j_gain, &e_gain, 1, 3);       /* in every frame, three times */
+    kw_trig_job_init(&j_lut, &e_lut, 0, 0);         /* once / 한 번 */
+    kw_trig_job_init(&j_gain, &e_gain, 1, 3);       /* in every frame, three times / 매 프레임 한 번씩 세 번 */
     kw_trig_txn_begin(&x, vs);
     (void)kw_trig_txn_add(&x, &j_lut);
     (void)kw_trig_txn_add(&x, &j_gain);

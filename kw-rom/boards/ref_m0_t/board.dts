@@ -2,7 +2,8 @@
  * the example of a board that decides something at run time: kw_board.h, board.c. */
 #include <ref_m0/board.dts>
 
-/* Invented register, used by board.c only: bit 0 = SPI NOR before eMMC, bit 1 = recovery button pressed. */
+/* Invented register, used by board.c only: bit 0 = SPI NOR before eMMC, bit 1 = recovery button pressed.
+ * board.c에서만 쓰는 가상 레지스터다. 비트 0은 eMMC보다 SPI NOR를 먼저 시도하고 비트 1은 복구 버튼이 눌렸다는 뜻이다. */
 &soc {
     strap: strap@40070000 { compatible = "kw,placeholder-sys"; reg = <0x40070000 0x1000>; };
 };

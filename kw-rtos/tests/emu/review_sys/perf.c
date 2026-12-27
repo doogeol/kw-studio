@@ -1,4 +1,5 @@
-/* Workloads for the speed measurements; each is called on every core with its number in r0 (see perf_sys.py). */
+/* Workloads for the speed measurements; each is called on every core with its number in r0 (see perf_sys.py).
+ * 속도 측정용 작업이다. 각 코어에서 r0에 코어 번호를 넣고 각 작업을 호출한다(perf_sys.py 참조). */
 #include <stdint.h>
 
 volatile uint32_t sink[4];
@@ -10,7 +11,7 @@ static void *copy_bytes(void *dst, const void *src, uint32_t n)
     const uint8_t *s = src;
     while (n--) {
         *d++ = *s++;
-        __asm__ volatile ("" ::: "memory");             /* keep the loop a loop */
+        __asm__ volatile ("" ::: "memory");             /* keep the loop a loop / 루프 형태를 그대로 유지한다. */
     }
     return dst;
 }
@@ -47,7 +48,8 @@ void bench_crc32(uint32_t core)
     }
 }
 
-void bench_straight(uint32_t core)                      /* no branch, no call for 256 instructions at a time */
+void bench_straight(uint32_t core)                      /* no branch, no call for 256 instructions at a time
+                                                         * 명령 256개씩 분기와 호출 없이 실행한다. */
 {
     uint32_t a = core, b = 0x1234567, c = 0x89ABCDEF, d = 7;
     for (;;) {
@@ -58,7 +60,7 @@ void bench_straight(uint32_t core)                      /* no branch, no call fo
     }
 }
 
-void bench_poll(uint32_t core)                          /* a driver that waits for a device */
+void bench_poll(uint32_t core)                          /* a driver that waits for a device / 장치를 기다리는 드라이버 */
 {
     (void)core;
     for (;;)

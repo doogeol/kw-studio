@@ -18,7 +18,9 @@ import time
 
 BLOCK = 512
 LARGEST = 0x70000                       # a firmware slot: contract 3
+                                        # 펌웨어 slot은 규약 3을 따른다
 REASONS = {                             # contract 2.3
+                                        # 규약 2.3 참고
     0x10: 'a byte did not arrive in time', 0x11: 'no image: wrong magic', 0x12: 'unknown header version',
     0x13: 'header CRC', 0x14: 'neither a BL1 nor a firmware', 0x15: 'needs a feature that this ROM does not have',
     0x16: 'compiled for another CPU', 0x17: 'made for another chip or board',
@@ -43,8 +45,10 @@ class Sender:
         if self.result is not None:
             return b''
         if self.error:                              # the byte behind 'E'
+                                                    # 'E' 다음 바이트
             self.error = False
             if self.asked:                          # else: nobody had answered an earlier '?', the ROM asks again
+                                                    # 앞의 '?'에 응답이 없었다면 ROM이 다시 요청한다
                 self.result = byte
         elif byte == ord('E'):
             self.error = True
@@ -53,6 +57,7 @@ class Sender:
         elif byte == ord('?'):
             block = self.image[self.asked * BLOCK:(self.asked + 1) * BLOCK]
             self.asked += bool(block)               # past the end: silence, the ROM answers with 'E' 0x20
+                                                    # 끝을 지나면 아무것도 보내지 않는다. ROM은 'E' 0x20으로 응답한다.
             return block
         return b''
 
@@ -66,10 +71,13 @@ def open_port(path, baud):
     try:
         attributes = termios.tcgetattr(fd)
         attributes[0] = attributes[1] = attributes[3] = 0               # raw: no translation, no echo, no flow control
+            # 원시 모드에서는 변환, 에코와 흐름 제어를 사용하지 않는다
         attributes[2] = termios.CS8 | termios.CREAD | termios.CLOCAL    # 8 data bits, no parity, 1 stop bit
+            # 데이터 8비트, 패리티 없음, 정지 비트 1개
         attributes[4] = attributes[5] = speed
         termios.tcsetattr(fd, termios.TCSANOW, attributes)
         termios.tcflush(fd, termios.TCIOFLUSH)                          # an old '?' is not a question any more
+            # 이전의 '?'는 더 이상 요청이 아니다
     except BaseException:
         os.close(fd)
         raise
@@ -120,6 +128,7 @@ def main():
             os.close(fd)
             print(file=sys.stderr)
     except (OSError, ValueError, ImportError) as error:         # TimeoutError is an OSError
+                                                                # TimeoutError는 OSError의 일종이다
         sys.exit('send_image.py: %s' % error)
     if result:
         print('E 0x%02X: %s' % (result, REASONS.get(result, 'unknown reject code')))

@@ -1,5 +1,7 @@
 /* Shifts and bit manipulation with run-time amounts: 32-bit shifts by 0..31, 64-bit shifts by 0..63
- * (libgcc helpers on Cortex-M0), rotates, sign extension, bit counting, reversal and byte swaps. */
+ * (libgcc helpers on Cortex-M0), rotates, sign extension, bit counting, reversal and byte swaps.
+ * 이동량을 실행 중에 정하는 시프트와 비트 조작이다. 32비트는 0~31, 64비트는 0~63만큼 이동한다(Cortex-M0에서는 libgcc 도우미
+ * 사용). 회전, 부호 확장, 비트 수 계산, 순서 뒤집기, 바이트 교환도 검사한다. */
 #include "out.h"
 
 static const uint32_t pattern[] = {
@@ -22,7 +24,7 @@ static NOINLINE int16_t asr16(int16_t x, unsigned n) { return (int16_t)(x >> n);
 static NOINLINE uint8_t lsr8(uint8_t x, unsigned n) { return (uint8_t)(x >> n); }
 static NOINLINE int8_t asr8(int8_t x, unsigned n) { return (int8_t)(x >> n); }
 
-static NOINLINE int32_t sign_extend(uint32_t x, unsigned width)     /* width = 1..32 */
+static NOINLINE int32_t sign_extend(uint32_t x, unsigned width)     /* width = 1..32 / 폭은 1~32다. */
 {
     return (int32_t)(x << (32 - width)) >> (32 - width);
 }

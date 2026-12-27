@@ -1,4 +1,5 @@
-/* Behavioural model of SysTick: see systick_model.h. */
+/* Behavioural model of SysTick: see systick_model.h.
+ * SysTick의 동작 모델이다. systick_model.h를 참고한다. */
 #include <string.h>
 #include "systick_model.h"
 
@@ -16,7 +17,8 @@ static const struct kw_regdef defs[SYSTICK_MODEL_REGS] = {
     { .off = CALIB, .width = 4 },
 };
 
-/* Clocks of the selected source since time 0. */
+/* Clocks of the selected source since time 0.
+ * 시각 0부터 선택한 소스의 클록 수 */
 static uint64_t clocks(const struct systick_model *m)
 {
     uint32_t hz = (kw_regfile_get(&m->f, CSR) & CLKSOURCE) != 0u ? m->cpu_hz : m->ref_hz;
@@ -32,7 +34,8 @@ static void update(struct systick_model *m)
     m->t = t;
     if ((csr & ENABLE) == 0u || n == 0u)
         return;
-    if (v == 0u) {                      /* the clock behind a 0 loads RVR; a 0 there keeps the counter at 0 */
+    if (v == 0u) {                      /* the clock behind a 0 loads RVR; a 0 there keeps the counter at 0
+                                         * 0이 된 다음 클록에 RVR 값을 로드한다. RVR이 0이면 카운터는 계속 0이다. */
         if (rvr == 0u)
             return;
         v = rvr;
@@ -42,7 +45,9 @@ static void update(struct systick_model *m)
         kw_regfile_set(&m->f, CVR, v - (uint32_t)n);
         return;
     }
-    n = (n - v) % ((uint64_t)rvr + 1u);                         /* 1 -> 0 at least once; n clocks since the last time */
+    n = (n - v) % ((uint64_t)rvr + 1u);                         /* 1 -> 0 at least once; n clocks since the last time
+                                                                 * 1에서 0으로 적어도 한 번 바뀌었다. 마지막 전환 이후 n클록이
+                                                                 * 지났다. */
     kw_regfile_set(&m->f, CVR, n == 0u ? 0u : rvr + 1u - (uint32_t)n);
     kw_regfile_set(&m->f, CSR, csr | COUNTFLAG);
     if ((csr & TICKINT) != 0u) {
@@ -56,14 +61,15 @@ static void on_write(struct kw_regfile *f, uint32_t off, uint32_t old, uint32_t 
     struct systick_model *m = f->owner;
 
     (void)old; (void)val;
-    if (off == CVR) {                   /* any value clears the counter and the flag, without an exception */
+    if (off == CVR) {                   /* any value clears the counter and the flag, without an exception
+                                         * 어떤 값을 써도 예외를 발생시키지 않고 카운터와 플래그를 지운다. */
         kw_regfile_set(f, CVR, 0u);
         kw_regfile_set(f, CSR, kw_regfile_get(f, CSR) & ~COUNTFLAG);
     }
     if (off == CSR) {
         if (m->ref_hz == 0u)
             kw_regfile_set(f, CSR, kw_regfile_get(f, CSR) | CLKSOURCE);
-        m->t = clocks(m);               /* perhaps another source */
+        m->t = clocks(m);               /* perhaps another source / 소스가 바뀌었을 수도 있다. */
     }
 }
 

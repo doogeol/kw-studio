@@ -181,6 +181,7 @@ class Release(ToolTest):
         self.assertEqual((manifest['toolchain']['cc'], manifest['toolchain']['cmake']), ('cc (test) 13.3.1', '3.30.1'))
         self.assertEqual(manifest['toolchain']['cc_sha256'], hashlib.sha256(CC.encode()).hexdigest())
         self.assertEqual(set(manifest['toolchain']), {'cc', 'cc_sha256', 'ld', 'cmake', 'python'})     # what the format says
+            # 형식에 명시된 내용
         self.assertEqual(set(manifest), {'format', 'project', 'kw_version', 'command', 'source', 'toolchain', 'checks', 'boards', 'files'})
         board, = manifest['boards']
         image, = board.pop('images')
@@ -220,6 +221,7 @@ class Release(ToolTest):
         _, files = self.good(*self.ONE, '--skip-tests')
         data = files['base/app-sdk.tar.gz']
         self.assertEqual(data[4:8], bytes(4))                               # no time in the header of gzip, no file name
+            # gzip 헤더에 시각과 파일 이름을 넣지 않는다.
         self.assertEqual(data[3], 0)
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
             found = [(m.name, m.uid, m.uname, m.mtime, m.mode) for m in tar]
@@ -250,6 +252,7 @@ class Release(ToolTest):
         self.refused(r'version 7, source [0-9a-f]{8}, flags 0x0: not what is released', *self.ONE, '--allow-dirty', plant='clean')
         os.unlink(self.log)
         r = self.release(*self.ONE, '--allow-dirty')                        # its name says it, too
+            # 이름에도 표시된다.
         self.expect(r, 0, r'not part of the release, because git does not know them: kw-rtos/lib/new.c')
         name, = os.listdir(os.path.join(self.tree, 'build', 'release'))
         self.assertRegex(name, r'^base-v7-kw\d+\.\d+\.\d+.*-dirty$')
@@ -275,6 +278,7 @@ class Release(ToolTest):
         shutil.rmtree(self.path('repo/.git'))
         self.refused('is in no commit of a git repository', *self.ONE)
         git(self.top, 'init', '-q')                                         # inside another repository that does not hold them
+            # 해당 파일을 관리하지 않는 다른 저장소 안에 있다.
         self.write('x', '')
         git(self.top, 'add', 'x')
         git(self.top, 'commit', '-q', '-m', 'x')
@@ -307,6 +311,7 @@ class Release(ToolTest):
         for text in ('90% tests passed, 1 tests failed out of 10', 'nothing that ctest writes'):
             self.refused('the host tests failed', *self.ONE, tests=text)
         self.refused('the host tests failed', *self.ONE, RELEASE_TESTS_STATUS='2')      # a test that was not built, for example
+            # 예를 들어 빌드하지 않은 테스트다.
 
     def test_existing_directory(self):
         self.write('out/x', 'mine')
@@ -401,6 +406,7 @@ class Real(ToolTest):
         shutil.copytree(os.path.join(DATA, 'app_outside'), app)
         with open(os.path.join(app, 'CMakeLists.txt'), 'a', encoding='utf-8') as f:
             # `bare` lists its components: without diag it has no identity block
+            # bare는 구성 요소를 직접 나열한다. diag가 없으면 식별 블록도 없다.
             f.write('kw_add_image(bare COMPONENTS kernel work fw arch arch_kernel arch_common soc board boot libc crc ${more} SOURCES main.c '
                     'CONFIG KW_CFG_FW=1)\n'
                     'kw_add_image(host COMPONENTS ${KW_FIRMWARE_COMPONENTS} SOURCES main.c CONFIG KW_CFG_MODULES=1 EXPORTS ALL)\n'
@@ -435,6 +441,7 @@ class Real(ToolTest):
         for name, data in files.items():
             self.assertNotIn(top.encode(), data, name)
         # The flag of a changed source gets into the image, though the copies that are built have no repository.
+        # 빌드하는 사본에는 저장소가 없어도 소스가 바뀌었다는 플래그가 이미지에 들어간다.
         with open(os.path.join(app, 'main.c'), 'a', encoding='utf-8') as f:
             f.write('/* changed */\n')
         self.expect(kw(*args, '-o', out + '2', '--allow-placeholder', cwd=tree), 1, 'changes that are in no commit')

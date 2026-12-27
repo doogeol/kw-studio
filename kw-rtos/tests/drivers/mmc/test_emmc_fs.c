@@ -1,4 +1,5 @@
-/* A file system on an eMMC partition, through the partition layer. */
+/* A file system on an eMMC partition, through the partition layer.
+ * 파티션 계층을 통해 eMMC 파티션에 만든 파일 시스템 */
 #include <kw/kw_fs.h>
 #include <kw/storage.h>
 #include "mmc_fixture.h"
@@ -36,7 +37,9 @@ static void test_files(void)
 }
 
 /* A file is replaced and the power goes at the n-th block that the device programs, for every n: the file has the old or the new
- * contents, and the new ones if the write had returned KW_OK. */
+ * contents, and the new ones if the write had returned KW_OK.
+ * 파일을 교체할 때 장치가 프로그램하는 n번째 블록에서 전원을 끊는다. 모든 n에 대해 파일에는 이전 또는 새 내용이 있어야 하며
+ * 쓰기가 KW_OK를 반환했다면 새 내용이어야 한다. */
 static void test_power_cut(void)
 {
     const int32_t far = 100000;
@@ -68,7 +71,8 @@ static void test_power_cut(void)
         mmc_card.fault.power_cut_block = -1;
         mmc_power_cycle();
         bad += kw_emmc_restart(HOST) != KW_OK || kw_fs_mount(&fs, &pb.bd, 0) != KW_OK;
-        (void)kw_emmc_sync(HOST);                               /* tells of what went with the power */
+        (void)kw_emmc_sync(HOST);                               /* tells of what went with the power
+                                                                 * 전원 차단으로 사라진 내용을 알린다. */
         if (holds("/cfg", 5, seed))
             new++;
         else if (r != KW_OK && holds("/cfg", 5, 1))
@@ -81,7 +85,8 @@ static void test_power_cut(void)
     CHECK(kw_fs_unmount(&fs) == KW_OK);
 }
 #else
-/* A cache that is no multiple of the block: refused, because a smaller write would have to read the block again. */
+/* A cache that is no multiple of the block: refused, because a smaller write would have to read the block again.
+ * 캐시 크기가 블록 크기의 배수가 아니면 작은 쓰기 때 블록을 다시 읽어야 하므로 거부한다. */
 static void test_small_cache(void)
 {
     open_partition();

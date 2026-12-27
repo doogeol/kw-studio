@@ -5,7 +5,11 @@
  *   FW_X   more exports. Only its keys are used, it is never linked: what it declares need not exist
  *   FW_B   something else lies in front, so that every address moves
  *   FW_C   another version of one structure and of one prototype
- *   FW_D   a derived chip: modules go to the code RAM behind the image; fw_wide() is not exported */
+ *   FW_D   a derived chip: modules go to the code RAM behind the image; fw_wide() is not exported
+ * test_modules_m0.py용 펌웨어다. 실제 로더와 scripts/kwmod.py가 만든 내보내기 테이블, 로더에 필요한 커널 기능의 대역, 모듈용
+ * 함수, 테스트 진입점을 제공한다. 시작 코드가 없어 테스트가 .data를 쓰고 .bss를 지운다. FW_X는 더 많이 내보낸다. 키만 쓰고
+ * 링크하지 않으므로 선언한 항목이 실제로 없어도 된다. FW_B는 앞에 다른 내용이 있어 모든 주소가 옮겨진다. FW_C는 구조체 하나와
+ * 원형 하나의 버전이 다르다. FW_D는 파생 칩으로 이미지 뒤의 코드 RAM에 모듈을 두고 fw_wide()는 내보내지 않는다. */
 #include <string.h>
 #include <kw/kw.h>
 #include <kw/kw_arch.h>
@@ -13,9 +17,10 @@
 #include <kw/kw_module.h>
 #include "fwapi.h"
 
-/* ---- stand-ins for the kernel ----------------------------------------- */
+/* ---- stand-ins for the kernel -----------------------------------------
+ * ---- 커널 대역 */
 struct blk {
-    uint32_t size;                      /* with this header, a multiple of 8 */
+    uint32_t size;                      /* with this header, a multiple of 8 / 이 헤더를 포함하면 8의 배수다. */
     uint32_t used;
 };
 static uint8_t *heap_lo, *heap_hi;
@@ -93,20 +98,21 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *), vo
 kw_thread_t *kw_thread_self(void) { return cur_thread; }
 int kw_thread_sleep(uint32_t ticks) { (void)ticks; return KW_OK; }
 int kw_thread_join(kw_thread_t *t, uint32_t timeout) { (void)timeout; return t->state == KW_THREAD_DEAD ? KW_OK : KW_EAGAIN; }
-void kw_thread_exit(void) { cur_thread->state = KW_THREAD_DEAD; }      /* returns here: emu_run_app() goes on */
+void kw_thread_exit(void) { cur_thread->state = KW_THREAD_DEAD; }      /* returns here: emu_run_app() goes on
+     * 여기로 반환하면 emu_run_app()이 계속 실행된다. */
 
 uint32_t kw_thread_scan_range(uintptr_t lo, uintptr_t hi, uint32_t flags)
 {
     if ((uintptr_t)last_thread - lo < hi - lo && (flags & 1u)) {
         last_thread->state = KW_THREAD_DEAD;
-        last_thread = NULL;             /* its memory goes to another module next */
+        last_thread = NULL;             /* its memory goes to another module next / 다음에는 다른 모듈이 이 메모리를 쓴다. */
     }
     return 0;
 }
 
 uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi) { (void)lo; (void)hi; return 0; }
 
-void fw_code_sync(const void *addr, uint32_t len);      /* code_sync.h */
+void fw_code_sync(const void *addr, uint32_t len);      /* code_sync.h / code_sync.h 참조 */
 void fw_code_sync(const void *addr, uint32_t len)
 {
     sync_addr = addr;
@@ -115,7 +121,8 @@ void fw_code_sync(const void *addr, uint32_t len)
     kw_arch_code_sync(addr, len);
 }
 
-/* ---- exported to modules ---------------------------------------------- */
+/* ---- exported to modules ----------------------------------------------
+ * ---- 모듈에 내보내는 항목 */
 KW_EXPORT_HEADER(app, "fwapi.h");
 KW_EXPORT_HEADER(kernel, "kw/kw.h");
 KW_EXPORT_HEADER(libc, "string.h");
@@ -169,7 +176,8 @@ KW_EXPORT_AS(app, fw_present_weak, fw_present);
 int fw_tail(int x) { return x * 3; }
 KW_EXPORT(app, fw_tail);
 
-/* ---- entry points for the test ---------------------------------------- */
+/* ---- entry points for the test ----------------------------------------
+ * ---- 테스트 진입점 */
 #define EMU __attribute__((used, section(".text.keep")))
 #define ARENA_SIZE (20u * 1024u)
 #ifdef FW_D
@@ -178,7 +186,7 @@ extern uint8_t __code_free[];
 #else
 static uint8_t arena[ARENA_SIZE] __attribute__((aligned(8)));
 #endif
-static uint32_t miss;                   /* the missing import of the last load */
+static uint32_t miss;                   /* the missing import of the last load / 마지막 로드 때 가져오지 못한 항목 */
 
 int emu_boot(uint32_t offset);
 EMU int emu_boot(uint32_t offset)
@@ -188,7 +196,8 @@ EMU int emu_boot(uint32_t offset)
     return kw_mod_init(arena + offset, ARENA_SIZE - offset);
 }
 
-/* A load in pieces of `chunk` bytes, with two arguments. */
+/* A load in pieces of `chunk` bytes, with two arguments.
+ * 인수 두 개를 넘겨 chunk바이트씩 나눠 로드한다. */
 int emu_load(const uint8_t *file, uint32_t size, uint32_t chunk, uint32_t flags);
 EMU int emu_load(const uint8_t *file, uint32_t size, uint32_t chunk, uint32_t flags)
 {
@@ -210,7 +219,8 @@ EMU int emu_load(const uint8_t *file, uint32_t size, uint32_t chunk, uint32_t fl
     return r;
 }
 
-/* The thread of the program that was loaded last, run in place. */
+/* The thread of the program that was loaded last, run in place.
+ * 마지막으로 로드한 프로그램의 스레드를 그 자리에서 실행한다. */
 int emu_run_app(void);
 EMU int emu_run_app(void)
 {
@@ -251,7 +261,8 @@ EMU int emu_ref(const void *addr, int delta) { return kw_mod_ref(addr, delta); }
 const void *emu_base(const void *addr);
 EMU const void *emu_base(const void *addr) { return kw_mod_base(addr); }
 
-/* Exit code of the program, or an error. */
+/* Exit code of the program, or an error.
+ * 프로그램의 종료 코드 또는 오류다. */
 int emu_wait(const char *name);
 EMU int emu_wait(const char *name)
 {
@@ -264,7 +275,9 @@ void emu_reap(void);
 EMU void emu_reap(void) { kw_mod_reap(); }
 
 /* 0: top of the stack of the last thread; 1: its priority; 2: the missing import of the last load; 3, 4, 5: address, length
- * and number of the calls that make new code visible to the instruction fetch. */
+ * and number of the calls that make new code visible to the instruction fetch.
+ * 0은 마지막 스레드의 스택 꼭대기, 1은 그 우선순위, 2는 마지막 로드에서 가져오지 못한 항목이다. 3, 4, 5는 명령 인출 시 새
+ * 코드가 보이게 하는 호출의 주소, 길이, 횟수다. */
 uint32_t emu_get(uint32_t what);
 EMU uint32_t emu_get(uint32_t what)
 {
@@ -283,7 +296,8 @@ __attribute__((section(".pad"), used)) static const uint8_t pad[1532] = { 1 };
 __attribute__((section(".datapad"), used)) static int data_pad[25] = { 1 };
 #endif
 
-/* The functions of the compiler library or of nobody. */
+/* The functions of the compiler library or of nobody.
+ * 컴파일러 라이브러리의 함수이거나 어디에도 없는 함수다. */
 KW_EXPORT(libc, memcpy);
 KW_EXPORT(libc, memset);
 #ifdef FW_X

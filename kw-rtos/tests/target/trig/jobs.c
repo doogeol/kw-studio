@@ -1,14 +1,18 @@
 /* Posted jobs on the CPU: repeated ones before and behind the standing list, one that wakes a thread, one for a single frame
  * after the other, cancels, and frame numbers that pass zero. The frame starts in the handler of a device line that software
- * pends. The properties are those of tests/kernel/test_trig_jobs.c, in machine code. */
+ * pends. The properties are those of tests/kernel/test_trig_jobs.c, in machine code.
+ * CPU에서 등록한 작업을 시험한다. 상시 목록 앞뒤의 반복 작업, 스레드를 깨우는 작업, 연속된 일회성 작업, 취소와 0을 지나는
+ * 프레임 번호를 다룬다. 소프트웨어가 요청한 장치 라인의 핸들러에서 프레임을 시작한다. tests/kernel/test_trig_jobs.c의 속성을
+ * 기계어로 검사한다. */
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 #include <kw/kw_trig.h>
 
 #define FRAMES 300u
-#define START  (0u - 100u)              /* zero comes after 100 frames */
+#define START  (0u - 100u)              /* zero comes after 100 frames / 100프레임 뒤에 0이 된다 */
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, frames, first_runs, each_runs, third_runs, once_runs, sem_runs, late, removed, reports;
 
 static kw_trig_t trig;
@@ -34,7 +38,8 @@ void kw_irq_dispatch(uint32_t line)
     kw_trig_fire(&trig);
 }
 
-/* arg: the counter of the job. */
+/* arg: the counter of the job.
+ * arg는 작업의 카운터다. */
 static void first_fn(const kw_trig_ctx_t *c, void *arg)
 {
     MUST(kw_is_in_isr() && c->job == &j_first && place == 0u);

@@ -20,6 +20,7 @@ import sys
 PLAIN = {0x00: 'DMAEND', 0x01: 'DMAKILL', 0x04: 'DMALD', 0x05: 'DMALDS', 0x07: 'DMALDB', 0x08: 'DMAST', 0x09: 'DMASTS',
          0x0B: 'DMASTB', 0x0C: 'DMASTZ', 0x12: 'DMARMB', 0x13: 'DMAWMB', 0x18: 'DMANOP'}
 # The operand is a number in bits 7:3 of the second byte. DMASTPS and DMASTPB fit the bit pattern of DMALPEND as well.
+# 피연산자는 두 번째 바이트의 7:3 비트에 담긴 숫자다. DMASTPS와 DMASTPB도 DMALPEND의 비트 패턴에 맞는다.
 NUMBERED = {0x25: 'DMALDPS %d', 0x27: 'DMALDPB %d', 0x29: 'DMASTPS %d', 0x2B: 'DMASTPB %d', 0x30: 'DMAWFP single, %d',
             0x31: 'DMAWFP periph, %d', 0x32: 'DMAWFP burst, %d', 0x34: 'DMASEV %d', 0x35: 'DMAFLUSHP %d'}
 LOOP_END = {0x2C: 'DMALPEND', 0x38: 'DMALPEND lc0,', 0x39: 'DMALPENDS lc0,', 0x3B: 'DMALPENDB lc0,', 0x3C: 'DMALPEND lc1,',
@@ -29,6 +30,7 @@ MOVE = {0: 'SAR', 1: 'CCR', 2: 'DAR'}
 SAR, CCR, DAR = b'\xbc\x00', b'\xbc\x01', b'\xbc\x02'
 MEMORY_BODY = b'\x04\x08'
 MOST_BURSTS = 65791                         # 256 nests and 255 runs
+                                            # 중첩 256회와 실행 255회
 
 
 class ProgramError(Exception):
@@ -153,6 +155,7 @@ def check(data, longest=65, chan=None):
     """What the program does, as text. ProgramError: the first rule of the layout that it breaks."""
     r = Reader(data)
     decode(data)                                                # nothing but instructions, up to a DMAEND
+                                                                # DMAEND까지 명령만 있어야 한다.
     r.must(r.move(DAR, 'DAR, 0 (erratum 619517)') == 0, 'the first DMAMOV must write 0 to DAR (erratum 619517)')
     src, dst = r.move(SAR, 'SAR'), r.move(DAR, 'DAR')
     ccr = r.move(CCR, 'CCR')
@@ -160,6 +163,7 @@ def check(data, longest=65, chan=None):
     flushed = r.data[r.at + 1] >> 3 if r.ahead(b'\x35') else None
     r.at += 2 if flushed is not None else 0
     look = Reader(data)                                         # at the first body: behind the start of a loop or the CCR of a tail
+                                                                # 첫 본문 위치다. 루프 시작 명령이나 나머지 처리용 CCR 바로 뒤다.
     nest = r.data[r.at + 2:r.at + 4] == b'\x22\xff'
     look.at = r.at + (6 if r.ahead(CCR) else 0 if not r.ahead(b'\x20') else 4 if nest else 2)
     if look.ahead(MEMORY_BODY):
@@ -170,8 +174,10 @@ def check(data, longest=65, chan=None):
         r.must(flushed in (None, port), 'DMAFLUSHP of another interface than that of the DMAWFP')
         r.must(ccr & (1 if body[4] in (0x09, 0x0B) else 1 << 14) == 0, 'the address of the peripheral advances')
     # Single requests always move one unit: behind a CCR with a longer burst they are the tail, and there is no whole burst.
+    # 단일 요청은 언제나 한 단위씩 옮긴다. 더 긴 버스트를 지정한 CCR 뒤에 오면 나머지 처리용이고 완전한 버스트는 없다.
     runs, tail = loops(r, body) if form == 'burst' or burst == 1 else 0, 0
     if r.ahead(CCR):                                            # one shorter burst
+                                                                # 짧은 버스트 한 번
         last = r.move(CCR, 'CCR')
         tail = (last >> 4 & 15) + 1
         r.must((last ^ ccr) & ~0x003C00F0 == 0 and ccr_fields(r, last)[0] < burst, 'the last CCR 0x%08X must differ from '
@@ -179,6 +185,7 @@ def check(data, longest=65, chan=None):
         r.must(form == 'burst', 'a shorter burst behind single requests')
         r.take(body if port is None else body[:-1], 'one load and one store in the form of those before')
     elif port is not None and r.ahead(b'\x20'):                 # single requests behind bursts
+                                                                # 버스트 뒤의 단일 요청
         at = r.at
         r.at += 2
         last = device_body(r)
@@ -198,6 +205,7 @@ def check(data, longest=65, chan=None):
     way = 'memory to memory' if port is None else '%s requests of interface %d' % (form, port)
     fixed = [' (fixed)' if port is None and not ccr >> bit & 1 else '' for bit in (0, 14)]
     if port is not None:                                        # the other side is the peripheral
+                                                                # 반대쪽은 주변장치다.
         fixed = [' (fixed)' if body[4] not in (0x09, 0x0B) and not ccr & 1 else '',
                  ' (fixed)' if body[4] in (0x09, 0x0B) and not ccr >> 14 & 1 else '']
     return '%d bytes, channel %d, %s, %s: 0x%08X%s -> 0x%08X%s, %d x %d units of %d bytes%s = %d bytes' % (

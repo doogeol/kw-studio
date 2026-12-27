@@ -43,6 +43,7 @@ class Boards(litetree.LiteTest):
                 if p.arch != 'arm':
                     r = self.kw('--app', self.app(), 'port', 'check', name)
                     if r.returncode == 2:                                   # no compiler
+                        # 컴파일러가 없다.
                         left_out.append(name)
                         continue
                 self.good(name, len(p.chain))

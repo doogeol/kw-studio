@@ -1,8 +1,10 @@
-/* A derived board without a console: the last serial port is gone, and the class with it. */
+/* A derived board without a console: the last serial port is gone, and the class with it.
+ * 콘솔이 없는 파생 보드다. 마지막 직렬 포트가 사라지고 클래스도 함께 빠진다. */
 / {
 	aliases { /delete-property/ uart0; };
 	chosen { /delete-property/ stdout-path; };
 };
 
 /delete-node/ &uart0;
-/delete-node/ &uclk;		/* its driver of the tests shares a file with another UART */
+/delete-node/ &uclk;		/* its driver of the tests shares a file with another UART
+                                 * 테스트용 드라이버가 다른 UART와 같은 파일에 있다. */

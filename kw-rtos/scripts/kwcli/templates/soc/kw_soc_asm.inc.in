@@ -1,6 +1,7 @@
 /* Macros of chip @NAME@ for assembly, included as <kw_soc_asm.inc>. */
 
-/* \rd = number of the calling core. Changes \rd and \rtmp only; needs no stack. STUB: core 0 (soc.core_id_asm in kw_soc.h). */
+/* \rd = number of the calling core. Changes \rd and \rtmp only; needs no stack. STUB: core 0 (soc.core_id_asm in kw_soc.h).
+ * \rd에는 호출 코어 번호를 넣는다. \rd와 \rtmp만 바꾸며 스택이 필요 없다. 스텁은 코어 0을 쓴다(kw_soc.h의 soc.core_id_asm). */
     .macro kw_soc_core_id_asm rd, rtmp
     @ZERO@
     .endm

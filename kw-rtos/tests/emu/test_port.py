@@ -20,7 +20,9 @@ import kwport                                                                   
 from kwcli import ident, port                                                   # noqa: E402
 
 STEPS = 1_500_000_000                                   # clocks; a run needs about a third
+                                                        # 클록 단위다. 한 번 실행에 약 1/3이 필요하다.
 LIMIT = 900                                             # seconds of a run on a busy machine
+                                                        # 바쁜 머신에서 한 번 실행할 시간(초)
 ARGS = None
 
 
@@ -29,12 +31,14 @@ def console(image, out, *options):
     folder = os.path.join(ARGS.tree, 'images', image)
     elf = os.path.join(folder, image + '.elf')
     # In clocks of the CPU, not of instructions: the items measure time.
+    # 시간을 재는 항목이므로 명령 수 대신 CPU 클록으로 센다.
     command = [sys.executable, '-B', os.path.join(ROOT, 'scripts', 'kwemu'), elf, '--dt', os.path.join(folder, 'gen', 'devicetree_generated.json'),
                '--schedule', 'cycles', '--steps', str(STEPS), '--chip-id', str(ident.of_file(elf).chip), *options]
     p = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
 
     def end():
         with contextlib.suppress(ProcessLookupError, PermissionError):          # it has ended by itself
+            # 스스로 종료했다.
             os.killpg(p.pid, signal.SIGKILL)
 
     timer = threading.Timer(LIMIT, end)
@@ -42,6 +46,7 @@ def console(image, out, *options):
     try:
         with open(out, 'wb') as f:
             for line in p.stdout:                       # the program idles after its last line
+                                                        # 프로그램은 마지막 줄을 출력한 뒤 유휴 상태가 된다.
                 f.write(line)
                 if line.startswith(b'$KT,end,'):
                     break
@@ -68,6 +73,7 @@ class Port(unittest.TestCase):
         with open(path, encoding='utf-8') as f:
             cls.check = json.load(f)
         cls.several = 'smp.online' in cls.check['tests']                    # it applies: the build has more than one core
+            # 여러 코어로 빌드했으므로 적용된다.
 
     def judge(self, *runs):
         for r in runs:
@@ -80,6 +86,7 @@ class Port(unittest.TestCase):
         smp = {r for name, r in conf.rows.items() if name.startswith('smp.')}
         self.assertEqual(smp, {('pass', 0)} if self.several else {('skip', 2)})
         # chain.request resets the chip once: the lines of the items before it come twice, the last line once.
+        # chain.request가 칩을 한 번 리셋하므로 그 앞의 항목은 두 번, 마지막 줄은 한 번 나온다.
         drv = console('port_drv', os.path.join(self.dir, 'port_drv.log'), '--warm-resets', '1')
         self.assertEqual(self.judge(conf, drv)[:2], (4, []), drv.rows)
         self.assertEqual(drv.rows['chain.request'], ('pass', 0))

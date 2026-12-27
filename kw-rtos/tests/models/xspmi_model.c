@@ -1,5 +1,7 @@
 /* Behavioural model of the invented SPMI controller, see xspmi_model.h. The registers are those of the table in its
- * specification, written down here a second time: a wrong number in the header of the driver is found. */
+ * specification, written down here a second time: a wrong number in the header of the driver is found.
+ * 가상 SPMI 컨트롤러의 동작 모델이다. xspmi_model.h를 참고한다. 드라이버 헤더에서 잘못 적은 번호를 찾도록 명세의 표에 있는
+ * 레지스터를 여기에도 직접 적었다. */
 #include <string.h>
 #include <kw/reg.h>
 #include "xspmi_model.h"

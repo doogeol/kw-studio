@@ -1,5 +1,7 @@
 /* A DMA controller whose driver arrives at run time, as a loadable module brings it: the class before, with and after the
- * driver. One host thread, virtual time. */
+ * driver. One host thread, virtual time.
+ * 적재 가능한 모듈이 실행 중에 드라이버를 제공하는 DMA 컨트롤러다. 드라이버를 등록하기 전과 등록한 동안, 제거한 후의 클래스를
+ * 검사한다. 호스트 스레드 하나와 가상 시간을 쓴다. */
 #include <stdio.h>
 #include <string.h>
 #include <kw/dma_map.h>
@@ -34,7 +36,8 @@ static void world(void)
     CHECK(kw_dev_init(1) == 0);
 }
 
-/* Nobody serves the controller: every call answers, and no table is missed. */
+/* Nobody serves the controller: every call answers, and no table is missed.
+ * 컨트롤러에 드라이버가 없다. 모든 호출이 응답하며 테이블을 빠뜨리지 않는다. */
 static void no_driver(void)
 {
     CHECK(DMA->drv == NULL && !kw_dev_is_ready(DMA) && kw_dma_request(DMA, 0u, 0u, done, NULL) == KW_ENODEV);
@@ -70,7 +73,7 @@ int main(void)
     world();
     no_driver();
     CHECK(kw_dma_burst(DMA, 4u, 16u) == 1u);
-    incomplete.api = &short_table;                      /* the operations are mandatory */
+    incomplete.api = &short_table;                      /* the operations are mandatory / 연산은 필수다. */
     CHECK(kw_dma_driver_register(&incomplete, KW_DT_COMPAT_SIMDMA) == KW_EINVAL);
     no_driver();
     CHECK(kw_dma_driver_register(&kw_drv_simdma, KW_DT_COMPAT_SIMDMA + 2u) == KW_ENODEV);
@@ -78,13 +81,15 @@ int main(void)
     CHECK(kw_dma_driver_register(&kw_drv_simdma, KW_DT_COMPAT_SIMDMA) == KW_OK && kw_dev_is_ready(DMA));
     CHECK(kw_dma_burst(DMA, 4u, 16u) == 16u && kw_dma_request(DMA, 2u, 0u, done, NULL) == KW_OK);
     copy(2u);
-    /* a claimed channel keeps the driver, a released one does not */
+    /* a claimed channel keeps the driver, a released one does not
+     * 채널을 확보하면 드라이버가 유지되고 반납하면 더는 유지되지 않는다. */
     CHECK(kw_driver_unregister(&kw_drv_simdma) == KW_EBUSY && kw_dev_is_ready(DMA));
     CHECK(kw_dma_request(DMA, 3u, 0u, done, &module[1]) == KW_OK && kw_dma_release(DMA, 2u) == KW_OK);
     CHECK(kw_driver_unregister(&kw_drv_simdma) == KW_EBUSY && kw_dma_purge(lo, hi) == 1u);
     CHECK(kw_driver_unregister(&kw_drv_simdma) == KW_OK);
     no_driver();
-    /* the next driver finds free channels */
+    /* the next driver finds free channels
+     * 다음 드라이버가 빈 채널을 찾는다. */
     CHECK(kw_dma_driver_register(&kw_drv_simdma, KW_DT_COMPAT_SIMDMA) == KW_OK);
     CHECK(kw_dma_request(DMA, 2u, 0u, done, NULL) == KW_OK && kw_dma_request(DMA, 3u, 0u, done, NULL) == KW_OK);
     copy(3u);

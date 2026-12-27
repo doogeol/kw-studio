@@ -1,5 +1,7 @@
 /* Behavioural model of the DW MSHC: see dw_mshc_model.h. The numbers of the registers are written out here once more, so that
- * a mistake in the header of the driver is no mistake of the model. */
+ * a mistake in the header of the driver is no mistake of the model.
+ * DW MSHC 동작 모델이다. dw_mshc_model.h를 참고한다. 드라이버 헤더의 실수가 모델에 그대로 들어오지 않도록 레지스터 번호를
+ * 여기에도 직접 적는다. */
 #include <string.h>
 #include "dw_mshc_model.h"
 
@@ -39,7 +41,8 @@
 #define CMD_CRC         0x00000100u
 #define CMD_LONG        0x00000080u
 #define CMD_RESP        0x00000040u
-/* RINTSTS */
+/* RINTSTS
+ * RINTSTS 레지스터 */
 #define RE      0x0002u
 #define CD      0x0004u
 #define DTO     0x0008u
@@ -55,12 +58,14 @@
 #define SBE     0x2000u
 #define EBE     0x8000u
 #define DATA_FAULTS (DCRC | DRTO | FRUN | SBE | EBE)
-/* IDSTS */
+/* IDSTS
+ * IDSTS 레지스터 */
 #define FBE     0x004u
 #define DU      0x010u
 
 static const struct kw_regdef defs[DW_MODEL_REGS] = {
-    /* Bits 6 to 11 of CTRL belong to functions that are not modelled. */
+    /* Bits 6 to 11 of CTRL belong to functions that are not modelled.
+     * CTRL의 비트 6~11은 모델링하지 않은 기능에 쓰인다. */
     { .off = CTRL, .width = 4, .rw = CTRL_INT | 0x20u | CTRL_IDMAC, .wo = 7u },
     { .off = PWREN, .width = 4, .rw = 1u },
     { .off = CLKDIV, .width = 4, .rw = 0xFFu },
@@ -72,7 +77,8 @@ static const struct kw_regdef defs[DW_MODEL_REGS] = {
     { .off = BYTCNT, .width = 4, .reset = 0x200u, .rw = 0xFFFFFFFFu },
     { .off = INTMASK, .width = 4, .rw = 0xFFFFFFFFu },
     { .off = CMDARG, .width = 4, .rw = 0xFFFFFFFFu },
-    { .off = CMD, .width = 4, .reset = 0x20000000u, .rw = 0xA020E7FFu },    /* without boot, CE-ATA, stream, auto-stop */
+    { .off = CMD, .width = 4, .reset = 0x20000000u, .rw = 0xA020E7FFu },    /* without boot, CE-ATA, stream, auto-stop
+         * 부팅, CE-ATA, 스트림, 자동 정지 기능 제외 */
     { .off = RESP0, .width = 4 }, { .off = RESP0 + 4u, .width = 4 },
     { .off = RESP0 + 8u, .width = 4 }, { .off = RESP0 + 12u, .width = 4 },
     { .off = MINTSTS, .width = 4 },
@@ -108,14 +114,17 @@ static uint32_t width(const struct dw_mshc_model *m)
 }
 
 /* The controller has no setting for the timing of the bus: with the hold register it drives in a way that serves both
- * timings of a device, so the device always finds what it was switched to. */
+ * timings of a device, so the device always finds what it was switched to.
+ * 컨트롤러에는 버스 타이밍 설정이 없다. 홀드 레지스터로 장치의 두 가지 타이밍에 모두 맞게 구동하므로 장치가 어느 타이밍으로
+ * 전환해도 일치한다. */
 static uint8_t device_timing(const struct dw_mshc_model *m) { return (emmc_card_ext_csd(m->card)[185] & 15u) == 1u; }
 static void drive_bus(struct dw_mshc_model *m)
 {
     emmc_card_bus(m->card, dw_mshc_model_hz(m), (uint8_t)width(m), device_timing(m));
 }
 
-/* Data time-out in microseconds: TMOUT[31:8] card clocks. */
+/* Data time-out in microseconds: TMOUT[31:8] card clocks.
+ * TMOUT[31:8] 카드 클록을 마이크로초로 환산한 데이터 타임아웃 */
 static uint64_t data_limit(const struct dw_mshc_model *m)
 {
     uint32_t hz = dw_mshc_model_hz(m);
@@ -123,8 +132,10 @@ static uint64_t data_limit(const struct dw_mshc_model *m)
     return hz == 0u ? ~0ull : (uint64_t)(reg(m, TMOUT) >> 8) * 1000000u / hz + 1u;
 }
 
-/* ---- the lines ---------------------------------------------------------------------------------------------------------- */
-/* Causes that follow the level of the FIFO, then the interrupt output. */
+/* ---- the lines ----------------------------------------------------------------------------------------------------------
+ * 신호 라인 */
+/* Causes that follow the level of the FIFO, then the interrupt output.
+ * FIFO 레벨에 따라 달라지는 원인을 반영한 뒤 인터럽트를 출력한다. */
 static void levels(struct dw_mshc_model *m)
 {
     uint32_t th = reg(m, FIFOTH);
@@ -138,8 +149,10 @@ static void levels(struct dw_mshc_model *m)
                                           (m->idsts & 0x300u) != 0u);
 }
 
-/* ---- the data path -------------------------------------------------------------------------------------------------------- */
-/* Every byte is through on the side of the card. A read is over for the data path only when its words have left the FIFO. */
+/* ---- the data path --------------------------------------------------------------------------------------------------------
+ * 데이터 경로 */
+/* Every byte is through on the side of the card. A read is over for the data path only when its words have left the FIFO.
+ * 카드 쪽에서 모든 바이트가 통과했다. 읽기는 해당 워드가 모두 FIFO에서 나가야 데이터 경로에서 끝난다. */
 static void data_over(struct dw_mshc_model *m)
 {
     m->rint |= DTO;
@@ -148,7 +161,8 @@ static void data_over(struct dw_mshc_model *m)
         m->data = 0;
 }
 
-/* An error that ends the transfer at once. */
+/* An error that ends the transfer at once.
+ * 전송을 즉시 끝내는 오류 */
 static void data_abort(struct dw_mshc_model *m, uint32_t bits)
 {
     m->rint |= bits;
@@ -170,12 +184,14 @@ static void next_block(struct dw_mshc_model *m)
     if (m->bytes_left != 0u)
         return;
     if (m->crc_bad && (m->options & DW_MODEL_DTO_ON_ERROR) == 0u)
-        m->data = 3;                    /* the data has passed, but nothing says so */
+        m->data = 3;                    /* the data has passed, but nothing says so
+                                         * 데이터가 통과했지만 이를 알리는 표시가 없다. */
     else
         data_over(m);
 }
 
-/* The DMA has stopped for good. RINTSTS does not say so: the FIFO fills up, or stays empty, and HTO comes in the end. */
+/* The DMA has stopped for good. RINTSTS does not say so: the FIFO fills up, or stays empty, and HTO comes in the end.
+ * DMA가 완전히 멈췄지만 RINTSTS에는 표시되지 않는다. FIFO가 가득 차거나 빈 채로 남다가 결국 HTO가 발생한다. */
 static void dma_dead(struct dw_mshc_model *m, uint32_t bit)
 {
     m->idsts |= bit;
@@ -188,7 +204,8 @@ static void dma_dead(struct dw_mshc_model *m, uint32_t bit)
         m->data = 0;
 }
 
-/* Descriptor under m->desc. 0: the DMA has stopped. */
+/* Descriptor under m->desc. 0: the DMA has stopped.
+ * m->desc가 가리키는 디스크립터다. 0이면 DMA가 멈췄다. */
 static int fetch(struct dw_mshc_model *m)
 {
     if (m->fault.fbe != 0u || m->env->mem_read(m->env->host, m->desc, m->des, sizeof m->des) != 0) {
@@ -200,7 +217,7 @@ static int fetch(struct dw_mshc_model *m)
         m->fault.no_own = 0;
         m->des[0] &= ~CMD_START;
     }
-    if ((m->des[0] & CMD_START) == 0u) {        /* OWN is the same bit */
+    if ((m->des[0] & CMD_START) == 0u) {        /* OWN is the same bit / OWN은 같은 비트다. */
         dma_dead(m, DU);
         return 0;
     }
@@ -218,7 +235,8 @@ static int fetch(struct dw_mshc_model *m)
     return 1;
 }
 
-/* Moves one block between m->block and the memory. 0: the DMA has stopped. */
+/* Moves one block between m->block and the memory. 0: the DMA has stopped.
+ * m->block과 메모리 사이에서 블록 하나를 옮긴다. 0이면 DMA가 멈췄다. */
 static int dma_block(struct dw_mshc_model *m, int to_memory)
 {
     uint32_t done = 0, n;
@@ -253,7 +271,8 @@ static int dma_block(struct dw_mshc_model *m, int to_memory)
 
 static uint32_t word_of(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
-/* A FIFO that is full during a read or empty during a write stops the card clock. Nothing is lost. */
+/* A FIFO that is full during a read or empty during a write stops the card clock. Nothing is lost.
+ * 읽는 중 FIFO가 가득 차거나 쓰는 중 비면 카드 클록이 멈춘다. 데이터 손실은 없다. */
 static void stall(struct dw_mshc_model *m, int is)
 {
     if (!is) {
@@ -272,7 +291,8 @@ static void stall(struct dw_mshc_model *m, int is)
     }
 }
 
-/* The fault of this block, if it is its turn. 1: the block is not moved. */
+/* The fault of this block, if it is its turn. 1: the block is not moved.
+ * 이 블록 차례이면 결함을 적용한다. 1이면 블록을 옮기지 않는다. */
 static int block_fault(struct dw_mshc_model *m)
 {
     uint32_t bits = m->fault.rint & DATA_FAULTS;
@@ -281,7 +301,7 @@ static int block_fault(struct dw_mshc_model *m)
         return 0;
     m->fault.rint = 0;
     if (bits == DCRC) {
-        m->rint |= DCRC;                /* the transfer goes on */
+        m->rint |= DCRC;                /* the transfer goes on / 전송은 계속된다. */
         m->crc_bad = 1;
         return 0;
     }
@@ -338,7 +358,8 @@ static void run_write(struct dw_mshc_model *m)
     uint32_t w, i, n;
     int r;
 
-    if (!m->sending) {                  /* a block starts when the device has let go of DAT0 */
+    if (!m->sending) {                  /* a block starts when the device has let go of DAT0
+                                         * 장치가 DAT0을 놓으면 블록을 시작한다. */
         if (now(m) < m->block_at || emmc_card_dat0_low(m->card, now(m)))
             return;
         if (block_fault(m))
@@ -392,8 +413,9 @@ static void start_data(struct dw_mshc_model *m)
     if ((reg(m, BMOD) & 0x80u) == 0u || (m->options & DW_MODEL_IDMAC64) != 0u)
         bad(m, "dw_mshc: internal DMA without BMOD.DE, or with 32-bit descriptors where they have 64 bits", reg(m, BMOD), 0);
     if (((th >> 16 & 0xFFFu) + 1u) % burst != 0u || (m->fifo_depth - (th & 0xFFFu)) % burst != 0u)
-        m->rint |= FRUN;                /* the burst does not divide the watermarks */
-    m->head = m->count = 0;             /* the first descriptor resets the FIFO */
+        m->rint |= FRUN;                /* the burst does not divide the watermarks
+                                         * 워터마크가 버스트 크기로 나누어떨어지지 않는다. */
+    m->head = m->count = 0;             /* the first descriptor resets the FIFO / 첫 디스크립터가 FIFO를 리셋한다. */
     if (m->torn)
         bad(m, "dw_mshc: internal DMA started without BMOD.SWR behind a transfer that was broken off", m->cmd, 0);
     m->desc = reg(m, DBADDR);
@@ -403,7 +425,8 @@ static void start_data(struct dw_mshc_model *m)
         m->data = 4;
 }
 
-/* ---- commands --------------------------------------------------------------------------------------------------------------- */
+/* ---- commands ---------------------------------------------------------------------------------------------------------------
+ * 명령 */
 static void send(struct dw_mshc_model *m)
 {
     uint32_t cw = reg(m, CMD), index = cw & 63u, wrong = m->fault.rint & (RE | RCRC | RTO);
@@ -428,14 +451,15 @@ static void send(struct dw_mshc_model *m)
         m->early = (cw & CMD_RESP) != 0u ? RTO : 0u;
         return;
     }
-    if ((reg(m, PWREN) & 1u) == 0u) {   /* the device has no supply */
+    if ((reg(m, PWREN) & 1u) == 0u) {   /* the device has no supply / 장치에 전원이 공급되지 않는다. */
         m->early = (cw & CMD_RESP) != 0u ? RTO : 0u;
         return;
     }
     if (device_timing(m) != m->card->hs)
         drive_bus(m);
     if (wrong == RTO)
-        m->card->fault.silent_cmd = 0;  /* damaged on the way: the device does not answer */
+        m->card->fault.silent_cmd = 0;  /* damaged on the way: the device does not answer
+                                         * 전달 중에 손상돼 장치가 응답하지 않는다. */
     kind = emmc_card_cmd(m->card, (uint8_t)index, reg(m, CMDARG), m->resp, &crc_ok, now(m));
     if ((cw & CMD_RESP) == 0u)
         return;
@@ -448,10 +472,11 @@ static void send(struct dw_mshc_model *m)
     if ((cw & CMD_CRC) != 0u && !crc_ok)
         m->early |= RCRC;
     m->early |= wrong & ~RTO;
-    m->late = CMD_START;                /* there is a response to store */
+    m->late = CMD_START;                /* there is a response to store / 저장할 응답이 있다. */
 }
 
-/* The end of a command, in two steps: the error bit of its response, then Command Done [A]. */
+/* The end of a command, in two steps: the error bit of its response, then Command Done [A].
+ * 명령은 두 단계로 끝난다. 먼저 응답의 오류 비트가 보이고 이어서 Command Done이 온다 [A]. */
 static void command_step(struct dw_mshc_model *m)
 {
     if (m->running == 1u) {
@@ -472,7 +497,8 @@ static void command_step(struct dw_mshc_model *m)
             kw_regfile_set(&m->regs, RESP0 + 12u, m->resp[3]);
         }
     }
-    /* The data phase follows an error of the response, but not a response that never came. */
+    /* The data phase follows an error of the response, but not a response that never came.
+     * 응답에 오류가 있어도 데이터 단계가 이어지지만 응답이 아예 없으면 이어지지 않는다. */
     if ((m->cmd & CMD_DATA) != 0u && (m->early & RTO) == 0u && m->late != 0u)
         start_data(m);
 }
@@ -506,7 +532,8 @@ static void take(struct dw_mshc_model *m)
         m->sticky = (m->options & DW_MODEL_HLE_STICKY) != 0u;
         return;
     }
-    /* Held back: behind the running command, and with wait_prvdata_complete behind the data. */
+    /* Held back: behind the running command, and with wait_prvdata_complete behind the data.
+     * 실행 중인 명령 뒤에서 대기한다. wait_prvdata_complete가 있으면 데이터가 끝날 때까지도 기다린다. */
     if (m->running != 0u || ((cw & CMD_WAIT) != 0u && m->data != 0u) ||
         (clock && (cw & CMD_WAIT) != 0u && emmc_card_dat0_low(m->card, now(m))))
         return;
@@ -525,8 +552,10 @@ static void take(struct dw_mshc_model *m)
     drive_bus(m);
 }
 
-/* ---- time --------------------------------------------------------------------------------------------------------------------- */
-/* Everything that is due. The data path moves one portion per microsecond, and only from tick() where it masters the bus. */
+/* ---- time ---------------------------------------------------------------------------------------------------------------------
+ * 시간 */
+/* Everything that is due. The data path moves one portion per microsecond, and only from tick() where it masters the bus.
+ * 처리할 시점이 된 작업을 모두 실행한다. 데이터 경로는 버스 마스터로 동작하는 tick() 안에서만 마이크로초당 한 부분씩 옮긴다. */
 static void run(struct dw_mshc_model *m)
 {
     uint64_t t = now(m);
@@ -556,7 +585,8 @@ static void tick(void *model)
     m->ticking = 0;
 }
 
-/* ---- registers ------------------------------------------------------------------------------------------------------------------ */
+/* ---- registers ------------------------------------------------------------------------------------------------------------------
+ * 레지스터 */
 static uint32_t status(const struct dw_mshc_model *m)
 {
     uint32_t th = reg(m, FIFOTH);
@@ -596,7 +626,9 @@ static void write_ctrl(struct dw_mshc_model *m, uint32_t val)
     }
     if ((val & 1u) != 0u) {
         /* Commands, data path and the card clock domain. The clock pauses until the next clock command. The device is not
-         * told: it keeps its state, and a pause is allowed at any time. */
+         * told: it keeps its state, and a pause is allowed at any time.
+         * 명령과 데이터 경로, 카드 클록 도메인을 처리한다. 클록은 다음 클록 명령까지 멈춘다. 언제든 멈출 수 있고 장치는 상태를
+         * 유지하므로 따로 알리지 않는다. */
         m->resets++;
         m->pending = m->sticky = m->stuck = 0;
         m->running = 0;
@@ -608,7 +640,7 @@ static void write_ctrl(struct dw_mshc_model *m, uint32_t val)
         m->fifo_resets++;
         m->head = m->count = 0;
         if (m->data == 1u && m->bytes_left == 0u)
-            m->data = 0;                /* only the drain was missing */
+            m->data = 0;                /* only the drain was missing / 비우는 작업만 남았다. */
     }
     if ((val & 4u) != 0u) {
         m->dma_resets++;
@@ -671,7 +703,8 @@ static void on_write(struct kw_regfile *f, uint32_t off, uint32_t old, uint32_t 
     }
 }
 
-/* The registers that a pending command locks. */
+/* The registers that a pending command locks.
+ * 대기 중인 명령이 잠그는 레지스터 */
 static int locked(uint32_t off)
 {
     return off == CLKDIV || off == CLKSRC || off == CLKENA || off == TMOUT || off == CTYPE || off == BLKSIZ || off == BYTCNT ||

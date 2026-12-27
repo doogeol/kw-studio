@@ -1,4 +1,5 @@
-/* Thread pool of the host tests, see kw_test_pool.h. */
+/* Thread pool of the host tests, see kw_test_pool.h.
+ * 호스트 테스트용 스레드 풀이다. kw_test_pool.h를 본다. */
 #include "kw_test_pool.h"
 
 kw_thread_t threads[MAX_THREADS];

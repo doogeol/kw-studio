@@ -7,6 +7,7 @@ import zlib
 BL1, FIRMWARE = 1, 2
 SLOT_SIZE = {BL1: 0x10000, FIRMWARE: 0x70000}
 IDLE, RELEASE_CORES, RELAY, REQUEST = 0, 1, 2, 3        # what the program of image.S does
+                                                        # image.S 프로그램이 할 일
 K_CONFIRM, K_TRIAL = 0x4B4F4B4F, 0x4C495254
 
 
@@ -50,6 +51,7 @@ def program(code, load, stack, size, action=IDLE, arg=0):
     by a pattern up to size bytes."""
     start, = struct.unpack_from('<I', code, 16)
     if start & 1 or code[start:start + 2] != b'\x06\x46':              # mov r6, r0: the first instruction
+        # 첫 명령은 mov r6, r0이다
         raise ValueError('image.bin does not name its start: is it linked or relocated?')
     out = bytearray(code)
     struct.pack_into('<4I', out, 0, stack, load + start + 1, action, arg)

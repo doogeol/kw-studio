@@ -1,15 +1,20 @@
 /* PLACEHOLDER test chip "kwref_arm_m7": the memory map of kwref_arm with a Cortex-M7 (FPv5-DP). It exists to build and check BL1
- * for this CPU and is never a real part (chip ids 0x4B70..0x4B7F, contract 9.2). */
+ * for this CPU and is never a real part (chip ids 0x4B70..0x4B7F, contract 9.2).
+ * 가상 테스트 칩 "kwref_arm_m7"은 kwref_arm의 메모리 맵에 Cortex-M7(FPv5-DP)을 적용한 구성이다. 이 CPU용 BL1을 빌드하고
+ * 검사하기 위한 것으로 실제 부품이 아니다(칩 ID 0x4B70..0x4B7F, 규약 9.2). */
 #include <kwref_arm/soc.dtsi>
 
 / {
     kw,chip-id = <0x4B77>;
-    kw,cpu-accept = <0x000001C0>;               /* kinds 6, 7, 8: without FPU, FPv5-SP, FPv5-DP */
+    kw,cpu-accept = <0x000001C0>;               /* kinds 6, 7, 8: without FPU, FPv5-SP, FPv5-DP
+                                                 * 종류 6, 7, 8은 각각 FPU 미사용, FPv5-SP, FPv5-DP다. */
 };
 &cpus {
-    /delete-property/ kw,vector-relay;          /* the CPU has a vector base register */
-    kw,cpu-kind = <0x06>;                       /* BL1 does not use the FPU and leaves it off */
-    kw,poll-cycles = <3>;                       /* estimate, low on purpose: a bound may only get longer */
+    /delete-property/ kw,vector-relay;          /* the CPU has a vector base register / CPU에 벡터 기준 주소 레지스터가 있다. */
+    kw,cpu-kind = <0x06>;                       /* BL1 does not use the FPU and leaves it off
+                                                 * BL1은 FPU를 쓰지 않으며 꺼 둔다. */
+    kw,poll-cycles = <3>;                       /* estimate, low on purpose: a bound may only get longer
+                                                 * 일부러 낮게 잡은 추정치다. 시간 한도는 길어지기만 해야 한다. */
     kw,loop-cycles = <4>;
 };
 &cpu0 { compatible = "arm,cortex-m7"; };

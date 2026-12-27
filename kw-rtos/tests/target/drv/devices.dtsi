@@ -5,9 +5,12 @@
  *
  * SCK runs so fast that a byte on the wire takes no whole microsecond, the unit of the models: what a transfer costs here is
  * the work of the CPU.
- */
+ * tests/target/drv와 tests/target/paths에서 시뮬레이션 보드가 쓸 수 있는 클래스별 장치를 둔다. 서로 다른 종류의 SPI 컨트롤러
+ * 두 개에 NOR 플래시를 하나씩 달고 한쪽에는 드라이버 없는 장치(칩 선택 1)도 단다. UART, 타이머, 워치독, DMA 컨트롤러와 모든
+ * 장치에 연결된 클록 컨트롤러도 있다. tests/emu/kernel/drv_hw.py가 C 모델을 연결한다. 주소는 임의로 정했다. SCK가 빨라 선로로
+ * 한 바이트를 보내는 시간이 모델의 단위인 1마이크로초보다 짧다. 여기서 측정되는 전송 비용은 CPU 작업량이다. */
 / {
-	kw,placeholder;				/* model IPs */
+	kw,placeholder;				/* model IPs / 모델로 구현한 IP */
 
 	aliases {
 		uart0 = &uart0;
@@ -36,19 +39,20 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 
-			clock@0 {			/* the bus: a divider, no gate, always on */
+			clock@0 {			/* the bus: a divider, no gate, always on
+                                                         * 버스에는 분주기가 있고 게이트가 없어 항상 켜져 있다 */
 				reg = <0>;
 				kw,div-reg = <0x04>;
 				kw,div-width = <4>;
 				kw,critical;
 			};
-			clock@1 {			/* uart0 */
+			clock@1 {			/* uart0 / uart0용 */
 				reg = <1>;
 				kw,parent = <0>;
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <1>;
 			};
-			clock@2 {			/* spi0 */
+			clock@2 {			/* spi0 / spi0용 */
 				reg = <2>;
 				kw,parent = <0>;
 				kw,div-reg = <0x08>;
@@ -57,30 +61,30 @@
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <2>;
 			};
-			clock@3 {			/* qspi0 */
+			clock@3 {			/* qspi0 / qspi0용 */
 				reg = <3>;
 				kw,parent = <0>;
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <3>;
 			};
-			clock@4 {			/* wdt0 */
+			clock@4 {			/* wdt0 / wdt0용 */
 				reg = <4>;
 				kw,parent = <0>;
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <4>;
 			};
-			clock@5 {			/* tim0 */
+			clock@5 {			/* tim0 / tim0용 */
 				reg = <5>;
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <5>;
 			};
-			clock@6 {			/* dma0 */
+			clock@6 {			/* dma0 / dma0용 */
 				reg = <6>;
 				kw,parent = <0>;
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <6>;
 			};
-			clock@7 {			/* nobody's: for the program */
+			clock@7 {			/* nobody's: for the program / 소유자가 없어 프로그램에서 쓴다 */
 				reg = <7>;
 				kw,parent = <0>;
 				kw,div-reg = <0x0c>;
@@ -106,7 +110,7 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 
-			nor0: flash@0 {			/* Winbond W25Q32JV */
+			nor0: flash@0 {			/* Winbond W25Q32JV / Winbond W25Q32JV 칩 */
 				compatible = "jedec,spi-nor";
 				reg = <0>;
 				spi-max-frequency = <52000000>;
@@ -133,7 +137,7 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 
-			nor1: flash@0 {			/* the same part on four lines */
+			nor1: flash@0 {			/* the same part on four lines / 같은 부품을 4개 라인으로 연결한다 */
 				compatible = "jedec,spi-nor";
 				reg = <0>;
 				spi-max-frequency = <52000000>;
@@ -149,7 +153,7 @@
 			timeout-sec = <2>;
 		};
 
-		tim0: timer@50015000 {			/* one count per microsecond */
+		tim0: timer@50015000 {			/* one count per microsecond / 마이크로초마다 한 번 센다. */
 			compatible = "kw,placeholder-timer";
 			reg = <0x50015000 0x20>;
 			interrupts = <10 1>;

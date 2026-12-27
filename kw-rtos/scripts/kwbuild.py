@@ -33,10 +33,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNSET = ('CMAKE_TOOLCHAIN_FILE', 'CMAKE_GENERATOR', 'CFLAGS', 'ASMFLAGS', 'LDFLAGS')
 ERROR = re.compile(r'\berror\b|\bError\b|Assertion|undefined reference|FAILED')
 KEEP = ('.kwbuild.lock', 'kwbuild.log')         # open while a tree is emptied
+                                                # 트리를 비우는 동안 열어 둔다.
 # Entries of CMakeCache.txt that change what is built; an empty value means "not set"
+# 빌드 결과를 바꾸는 CMakeCache.txt 항목이다. 빈 값은 미설정이다.
 CHOICE = re.compile(r'^((?:\w+_)?KW_CFG_\w+|KW_CPU|CMAKE_(?:C|ASM)_FLAGS):\w+=(.+)$', re.M)
 # Programs that run the build and leave no trace in the result: another one is no reason to start from scratch.
 # The targets of the host tree name them, a call by hand does not, and both share the trees.
+# 빌드만 실행하고 결과에 흔적을 남기지 않는 프로그램이다. 프로그램이 바뀌어도 처음부터 다시 빌드할 이유가 없다. 호스트 트리의
+# 타깃은 프로그램을 지정하지만 직접 호출할 때는 지정하지 않으며 둘은 트리를 공유한다.
 PROGRAMS = ('KW_PYTHON', 'CMAKE_MAKE_PROGRAM')
 RV32 = ['--target=riscv32-unknown-elf', '-march=rv32imc_zicsr_zifencei', '-mabi=ilp32', '-fsyntax-only']
 
@@ -72,6 +76,7 @@ def run(cmd, log):
         if reason:
             raise NotBuilt(reason[0].split('KW_NOT_BUILT:')[1].strip())
         # CMake breaks a message over lines: join from "CMake Error" to the next empty line pair
+        # CMake가 메시지를 여러 줄로 나누므로 "CMake Error"부터 다음 빈 줄 두 개까지 합친다.
         for i, line in enumerate(lines):
             if line.startswith('CMake Error'):
                 text = ' '.join(part.strip() for part in lines[i + 1:i + 12] if part.strip())
@@ -96,6 +101,7 @@ def parse_only(tree, log):
         raise Failed(f'{path}: no usable list of compile commands ({e}): remove the tree and build again') from None
     for file, words, folder in commands:
         if not file.endswith('.c') or not os.path.exists(file):             # not: a source that the build makes
+            # 빌드가 만드는 소스는 제외한다.
             continue
         words = [w for w in words if w != '-c' and not w.startswith(('-fno-tree-loop', '-flto'))]
         if '-o' in words:
@@ -149,6 +155,7 @@ def configure(board, tree, a, log, extra=()):
         if not mine:
             raise
         empty(tree)                                 # board.cmake chooses another compiler now
+                                                    # 이제 board.cmake가 다른 컴파일러를 선택한다.
         with open(record, 'w', encoding='utf-8') as f:
             f.write(text)
         run(['cmake', *args], log)
@@ -195,6 +202,7 @@ def not_in_all(board, folders):
         path = next((p for p in (os.path.join(f, board, 'board.cmake') for f in folders) if os.path.exists(p)), None)
         if not path:
             break                                   # cmake reports the missing base
+                                                    # 누락된 기반은 cmake가 보고한다.
         with open(path, encoding='utf-8') as f:
             text = f.read()
         found = {name: value.strip().strip('"') for name, value in
@@ -244,6 +252,7 @@ def main():
     else:
         boards = list(dict.fromkeys(a.boards.split(',')))
     for b in boards:                                # the name becomes a directory that configure() may clear
+                                                    # 이름은 configure()가 비울 수 있는 디렉터리가 된다.
         if not re.fullmatch(r'[A-Za-z0-9_-]+', b) or b not in known:
             p.error(f'no board "{b}" (boards/{b}/board.cmake); boards: {" ".join(known)}')
     rows, stop = [], False
@@ -271,6 +280,7 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except KeyboardInterrupt:                       # the build got the same signal from the terminal
+                                                    # 빌드도 터미널에서 같은 신호를 받았다.
         print('kwbuild: interrupted', file=sys.stderr)
         sys.exit(130)
     except OSError as e:

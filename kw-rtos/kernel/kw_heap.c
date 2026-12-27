@@ -7,11 +7,17 @@
  *   kw_eng_free()     take a block back, or refuse the pointer
  *   kw_eng_resize()   change a block where it is
  *   kw_eng_walk()     count the blocks of a region
- *   kw_eng_largest()  the largest request that would succeed */
+ *   kw_eng_largest()  the largest request that would succeed
+ * kw-rtos 힙은 서로 분리된 하나 이상의 RAM 영역에서 다양한 크기의 블록을 제공한다. 대기, 깨우기, 잠금과 영역 연결은 여기서
+ * 처리하며 블록 검색은 두 구현(kw_heap_list.h, kw_heap_tlsf.h) 중 하나가 맡는다. 각 구현은 다음 함수를 제공하며 모두 힙 잠금을
+ * 잡고 호출한다. kw_eng_add()는 새 영역을 빈 블록으로 만든다. kw_eng_alloc()은 8바이트 경계에, kw_eng_aligned()는 그보다 큰
+ * 경계에 맞춰 블록을 할당한다. kw_eng_free()는 블록을 회수하거나 포인터를 거부한다. kw_eng_resize()는 블록을 옮기지 않고
+ * 크기를 바꾼다. kw_eng_walk()는 영역의 블록 수를 센다. kw_eng_largest()는 성공 가능한 최대 요청 크기를 구한다. */
 #include <string.h>
 #include "kw_internal.h"
 
-#if KW_CFG_HEAP_TLSF && !defined(KW_EXPORT_SCAN)        /* the export step reads only the lines at the end of this file */
+#if KW_CFG_HEAP_TLSF && !defined(KW_EXPORT_SCAN)        /* the export step reads only the lines at the end of this file
+                                                         * 내보내기 단계에서는 이 파일 끝의 행만 읽는다 */
 #include "kw_heap_tlsf.h"
 #elif !KW_CFG_HEAP_TLSF
 #include "kw_heap_list.h"
@@ -23,7 +29,8 @@ uint32_t kw_heap_overhead(void)
     return KW_HEAP_OVERHEAD;
 }
 
-/* Any waiting thread may be served now: let them all try again. */
+/* Any waiting thread may be served now: let them all try again.
+ * 이제 대기 중인 어느 스레드든 메모리를 얻을 수 있으므로 모두 다시 시도하게 한다. */
 static void wake(kw_heap_t *h)
 {
     kw_key_t key;
@@ -55,7 +62,8 @@ int kw_heap_add(kw_heap_t *h, void *mem, uint32_t size)
     struct kw_heap_region *r, **pp;
     uint32_t key, table, len;
 
-    if (!h || !mem || hi <= lo || lo < (uintptr_t)mem)      /* the last: rounded up past the end of the address space */
+    if (!h || !mem || hi <= lo || lo < (uintptr_t)mem)      /* the last: rounded up past the end of the address space
+                                                             * 마지막 주소를 올림하면 주소 공간 끝을 넘어간다 */
         return KW_EINVAL;
     key = kw_spin_lock(&h->lock);
     table = h->regions ? 0u : ENG_TABLE;
@@ -70,7 +78,7 @@ int kw_heap_add(kw_heap_t *h, void *mem, uint32_t size)
         len = (uint32_t)(hi - lo);
         if (ENG_REGION_MAX != 0u && len - table > ENG_REGION_MAX) {
             len = ENG_REGION_MAX + table;
-            if (hi - lo - len < KW_HEAP_REGION_MIN)     /* the rest must be a region, too */
+            if (hi - lo - len < KW_HEAP_REGION_MIN)     /* the rest must be a region, too / 나머지도 하나의 영역이 되어야 한다 */
                 len -= KW_HEAP_REGION_MIN;
         }
         r = (struct kw_heap_region *)lo;
@@ -84,7 +92,8 @@ int kw_heap_add(kw_heap_t *h, void *mem, uint32_t size)
 #endif
         kw_eng_add(h, r);
 #if KW_CFG_MEM_STATS
-        h->regions->least_free += h->free_bytes;        /* as if the region had been there all the time */
+        h->regions->least_free += h->free_bytes;        /* as if the region had been there all the time
+                                                         * 처음부터 이 영역이 있었던 것처럼 처리한다 */
 #endif
         table = 0;
     }
@@ -93,7 +102,8 @@ int kw_heap_add(kw_heap_t *h, void *mem, uint32_t size)
     return KW_OK;
 }
 
-/* Lock held, after every change that can take memory. */
+/* Lock held, after every change that can take memory.
+ * 메모리를 차지할 수 있는 변경이 일어날 때마다 잠금을 잡은 상태에서 호출한다. */
 static inline void mark(kw_heap_t *h)
 {
 #if KW_CFG_MEM_STATS
@@ -118,7 +128,10 @@ static void *alloc_guarded(kw_heap_t *h, uint32_t size)
  * does not hold up the scheduler on other cores. The kernel lock is taken
  * only to wait for memory. A waiter counts itself in nwait before its last
  * attempt and a free looks at nwait after releasing, so neither misses the
- * other. */
+ * other.
+ * 힙 자체의 잠금을 잡고 블록 목록을 검색하므로 검색이 오래 걸려도 다른 코어의 스케줄러를 지연시키지 않는다. 커널 잠금은
+ * 메모리를 기다릴 때만 잡는다. 대기자는 마지막 시도 전에 nwait에 자신을 포함하고 해제하는 쪽은 메모리를 돌려준 뒤 nwait를
+ * 확인하므로 서로 놓치지 않는다. */
 void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
 {
     int timed = timeout != KW_FOREVER;
@@ -166,7 +179,7 @@ void kw_heap_free(kw_heap_t *h, void *ptr)
     key = kw_spin_lock(&h->lock);
     r = kw_eng_free(h, ptr);
     kw_spin_unlock(&h->lock, key);
-    if (r)                              /* double free or corruption */
+    if (r)                              /* double free or corruption / 중복 해제 또는 손상 */
         kw_fatal_hook(3, NULL);
     else
         wake(h);
@@ -199,7 +212,7 @@ int kw_heap_resize(kw_heap_t *h, void *ptr, uint32_t size, uint32_t *old)
         kw_fatal_hook(3, NULL);
         return KW_EINVAL;
     }
-    wake(h);                            /* it may have become smaller */
+    wake(h);                            /* it may have become smaller / 크기가 줄었을 수 있다 */
     return KW_OK;
 }
 
@@ -274,7 +287,8 @@ int kw_heap_marks(kw_heap_t *h, struct kw_heap_info *out)
 }
 #endif
 
-/* ---- exports for loadable modules ------------------------------------------------------------------ */
+/* ---- exports for loadable modules ------------------------------------------------------------------
+ * 동적 모듈용 내보내기 항목 */
 #include <kw/kw_export.h>
 KW_EXPORT_RULE(ipc, "nofollow kw_heap_region");
 KW_EXPORT(ipc, kw_heap_overhead);

@@ -32,7 +32,7 @@
 #ifndef KW_ARCH_CPU_H
 #define KW_ARCH_CPU_H
 
-#ifndef KW_MODULE_BUILD                 /* a module sees the CPU, not the SoC */
+#ifndef KW_MODULE_BUILD                 /* a module sees the CPU, not the SoC / 모듈에서는 CPU만 보이고 SoC는 보이지 않는다. */
 #include <kw_soc.h>
 #endif
 
@@ -50,16 +50,29 @@
 
 #define KW_ARCH_STACK_ALIGN      16
 #define KW_ARCH_STACK_MIN_WORDS  64
-#define KW_ARCH_CACHE_LINE       0      /* no data cache in use */
-#define KW_ARCH_BUSY_CYCLES_MIN  3      /* lower bound of one turn of kw_arch_busy_wait() */
+#define KW_ARCH_CACHE_LINE       0      /**<
+     * \~english @brief no data cache in use
+     * \~korean  @brief 데이터 캐시를 쓰지 않는다.
+     */
+#define KW_ARCH_BUSY_CYCLES_MIN  3      /**<
+     * \~english @brief lower bound of one turn of kw_arch_busy_wait()
+     * \~korean  @brief kw_arch_busy_wait() 한 번 반복의 하한
+     */
 
-/* Trap frame on the interrupted stack, 32 words: ra t0-t2 s0 s1 a0-a7 s2-s11 t3-t6 mepc mstatus - - */
+/**
+ * \~english @brief Trap frame on the interrupted stack, 32 words: ra t0-t2 s0 s1 a0-a7 s2-s11 t3-t6 mepc mstatus - -
+ * \~korean  @brief 중단된 스택의 트랩 프레임은 32워드다.
+ *           ra t0-t2 s0 s1 a0-a7 s2-s11 t3-t6 mepc mstatus - -
+ */
 #define KW_RV_FRAME       128
 #define KW_RV_F_RA        0
 #define KW_RV_F_A0        24
 #define KW_RV_F_MEPC      112
 #define KW_RV_F_MSTATUS   116
-/* struct kw_rv_hart: offsets used by assembly */
+/**
+ * \~english @brief struct kw_rv_hart: offsets used by assembly
+ * \~korean  @brief 어셈블리에서 쓰는 struct kw_rv_hart의 오프셋
+ */
 #define KW_RV_H_ISTACK    0
 #define KW_RV_H_SCRATCH   4
 #define KW_RV_H_CORE      24
@@ -70,35 +83,85 @@
 #ifndef __ASSEMBLER__
 #include <kw/arch/riscv/csr.h>
 
-/* Not static: kernel functions with external linkage may be inline, too, and use these. */
+/**
+ * \~english @brief Not static: kernel functions with external linkage may be inline, too, and use these.
+ * \~korean  @brief 외부 연결을 갖는 커널 함수도 인라인으로 이 함수들을 쓸 수 있어 static으로 두지 않는다.
+ */
 #define KW_RV_INLINE inline __attribute__((always_inline))
 
-/* One per hart. tp points to it for the life of the hart, so neither tp nor gp is part of a thread. */
+/**
+ * \~english @brief One per hart.
+ *           tp points to it for the life of the hart, so neither tp nor gp is part of a thread.
+ * \~korean  @brief hart마다 하나씩 둔다.
+ *           hart가 실행되는 내내 tp가 이를 가리키므로 tp와 gp 모두 스레드에 속하지 않는다.
+ */
 struct kw_rv_hart {
-    void    *istack_top;        /*  0 top of this hart's row of kw_arch_hstack; NULL while its boot code runs there */
-    uint32_t scratch;           /*  4 target of the dummy sc.w (KW_ATOMIC_NATIVE) */
-    uint64_t alarm;             /*  8 alarm this hart programmed last, mtime counts; all ones: none */
-    uint64_t next_tick;         /* 16 next periodic tick, mtime counts */
-    uint8_t  core;              /* 24 kernel core number */
-    uint8_t  nest;              /* 25 trap nesting depth, 0 in thread and boot code */
-    uint8_t  pend;              /* 26 a switch is requested on this hart */
-    uint8_t  ticking;           /* 27 the periodic tick is armed */
+    void    *istack_top;        /**<
+         * \~english @brief 0 top of this hart's row of kw_arch_hstack; NULL while its boot code runs there
+         * \~korean  @brief 0 이 hart에 해당하는 kw_arch_hstack 행의 상단이다.
+         *           부트 코드가 그 스택에서 실행되는 동안에는 NULL이다.
+         */
+    uint32_t scratch;           /**<
+         * \~english @brief 4 target of the dummy sc.w (KW_ATOMIC_NATIVE)
+         * \~korean  @brief 4 더미 sc.w의 대상(KW_ATOMIC_NATIVE)
+         */
+    uint64_t alarm;             /**<
+         * \~english @brief 8 alarm this hart programmed last, mtime counts; all ones: none
+         * \~korean  @brief 8 이 hart가 마지막으로 설정한 알람(mtime 카운트).
+         *           모든 비트가 1이면 없다.
+         */
+    uint64_t next_tick;         /**<
+         * \~english @brief 16 next periodic tick, mtime counts
+         * \~korean  @brief 16 다음 주기 tick(mtime 카운트)
+         */
+    uint8_t  core;              /**<
+         * \~english @brief 24 kernel core number
+         * \~korean  @brief 24 커널 코어 번호
+         */
+    uint8_t  nest;              /**<
+         * \~english @brief 25 trap nesting depth, 0 in thread and boot code
+         * \~korean  @brief 25 트랩 중첩 깊이.
+         *           스레드와 부트 코드에서는 0이다.
+         */
+    uint8_t  pend;              /**<
+         * \~english @brief 26 a switch is requested on this hart
+         * \~korean  @brief 26 이 hart에 전환 요청이 있다.
+         */
+    uint8_t  ticking;           /**<
+         * \~english @brief 27 the periodic tick is armed
+         * \~korean  @brief 27 주기 tick이 설정돼 있다.
+         */
     uint32_t pad;
 };
 extern struct kw_rv_hart kw_rv_harts[KW_CFG_NUM_CORES];
-/* One stack for handlers per core, block 0 at the lowest address. The boot code of a core runs on its block, too. */
+/**
+ * \~english @brief One stack for handlers per core, block 0 at the lowest address.
+ *           The boot code of a core runs on its block, too.
+ * \~korean  @brief 코어마다 핸들러 스택 하나를 쓰고 가장 낮은 주소에 블록 0을 둔다.
+ *           코어의 부트 코드도 자기 블록에서 실행된다.
+ */
 extern uint8_t kw_arch_hstack[KW_CFG_NUM_CORES][KW_CFG_HANDLER_STACK_SIZE];
 
 #define KW_ARCH_KEY_UNMASKED(key) (((key) & KW_RISCV_MSTATUS_MIE) != 0u)
 
-/* Record of the calling hart. Masked: an unmasked thread may move to another hart before it uses the pointer. */
+/**
+ * \~english @brief Record of the calling hart.
+ *           Masked: an unmasked thread may move to another hart before it uses the pointer.
+ * \~korean  @brief 호출 hart의 레코드다.
+ *           마스크를 풀면 포인터를 쓰기 전에 스레드가 다른 hart로 옮겨 갈 수 있으므로 인터럽트를 막고 쓴다.
+ */
 KW_RV_INLINE struct kw_rv_hart *kw_rv_hart(void)
 {
     struct kw_rv_hart *h;
     __asm__ volatile("mv %0, tp" : "=r"(h));
     return h;
 }
-/* A byte of that record in ONE instruction: right for an unmasked thread, too. For bytes that C code does not write. */
+/**
+ * \~english @brief A byte of that record in ONE instruction: right for an unmasked thread, too.
+ *           For bytes that C code does not write.
+ * \~korean  @brief 레코드의 한 바이트를 명령 하나로 읽어 마스크를 푼 스레드에서도 안전하다.
+ *           C 코드에서 쓰지 않는 바이트에만 쓴다.
+ */
 #define kw_rv_hart_byte(offset) __extension__ ({ \
     uint32_t kw_v_; \
     __asm__ volatile("lbu %0, %1(tp)" : "=r"(kw_v_) : "i"(offset)); \
@@ -110,10 +173,20 @@ KW_RV_INLINE kw_key_t kw_arch_irq_save(void)
     __asm__ volatile("csrrci %0, mstatus, 8" : "=r"(key) : : "memory");
     return key & KW_RISCV_MSTATUS_MIE;
 }
-/* An ecall as a function. Thread, masked, a switch is pended: other threads run before it returns, on any hart. */
+/**
+ * \~english @brief An ecall as a function.
+ *           Thread, masked, a switch is pended: other threads run before it returns, on any hart.
+ * \~korean  @brief ecall을 함수로 감싼다.
+ *           스레드에서 인터럽트를 막고 전환을 요청한 상태다. 반환하기 전에 다른 스레드가 어느 hart에서든 실행될 수 있다.
+ */
 void kw_rv_yield(void);
-/* A switch that was requested while masked is taken here, by a synchronous trap that saves every register. The thread
- * comes back masked, perhaps on another hart, and unmasks there. */
+/**
+ * \~english @brief A switch that was requested while masked is taken here, by a synchronous trap that saves every register.
+ *           The thread comes back masked, perhaps on another hart, and unmasks there.
+ * \~korean  @brief 인터럽트를 막은 동안 요청한 전환을 여기서 처리한다.
+ *           동기 트랩이 모든 레지스터를 저장한다. 스레드는 인터럽트가 막힌 채 복귀한 뒤 그 자리에서 마스크를 푼다. 다른 hart일
+ *           수도 있다.
+ */
 KW_RV_INLINE void kw_arch_irq_restore(kw_key_t key)
 {
     if (key & KW_RISCV_MSTATUS_MIE) {
@@ -127,7 +200,12 @@ KW_RV_INLINE void kw_arch_irq_restore(kw_key_t key)
 #define kw_arch_core_id() 0u
 #else
 #define kw_arch_core_id() kw_rv_hart_byte(KW_RV_H_CORE)
-/* `msip`: address of the software interrupt word of the target. The fence: it sees what was written before. */
+/**
+ * \~english @brief `msip`: address of the software interrupt word of the target.
+ *           The fence: it sees what was written before.
+ * \~korean  @brief `msip`는 대상의 소프트웨어 인터럽트 워드 주소다.
+ *           fence로 앞서 쓴 값을 대상이 볼 수 있게 한다.
+ */
 KW_RV_INLINE void kw_rv_ipi_send(uintptr_t msip)
 {
     __asm__ volatile("fence w, o" : : : "memory");
@@ -138,8 +216,12 @@ KW_RV_INLINE void kw_rv_ipi_send(uintptr_t msip)
 
 #define kw_arch_in_isr()      (kw_rv_hart_byte(KW_RV_H_NEST) != 0u)
 #define kw_arch_pend_switch() ((void)(kw_rv_hart()->pend = 1))
-KW_RV_INLINE void kw_arch_cpu_relax(void) { __asm__ volatile(".4byte 0x0100000F"); }    /* pause: a hint, else a nop */
-/* With the I/O bits: it stands between memory and device registers, too (DMA). */
+KW_RV_INLINE void kw_arch_cpu_relax(void) { __asm__ volatile(".4byte 0x0100000F"); }    /* pause: a hint, else a nop
+     * pause는 힌트로 동작하거나 nop이 된다. */
+/**
+ * \~english @brief With the I/O bits: it stands between memory and device registers, too (DMA).
+ * \~korean  @brief I/O 비트도 포함하므로 메모리와 장치 레지스터 사이의 순서도 보장한다(DMA).
+ */
 KW_RV_INLINE void kw_arch_mb(void) { __asm__ volatile("fence iorw, iorw" : : : "memory"); }
 #ifndef kw_soc_reset
 #define kw_soc_reset() ((void)0)
@@ -148,7 +230,8 @@ KW_RV_INLINE void __attribute__((noreturn)) kw_arch_reset(void)
 {
     __asm__ volatile("csrci mstatus, 8\n fence iorw, iorw" : : : "memory");
     kw_soc_reset();
-    for (;;)                            /* until it takes effect, or until a watchdog helps a chip without the hook */
+    for (;;)                            /* until it takes effect, or until a watchdog helps a chip without the hook
+                                         * 요청이 적용되거나 훅이 없는 칩에서 watchdog이 동작할 때까지 기다린다. */
         __asm__ volatile("nop");
 }
 #define kw_arch_load(p)     (*(const volatile uint32_t *)(p))
@@ -171,27 +254,67 @@ static inline void kw_arch_dcache_clean(const void *addr, uint32_t len) { (void)
 static inline void kw_arch_dcache_invalidate(void *addr, uint32_t len) { (void)addr; (void)len; }
 void kw_arch_code_sync(const void *addr, uint32_t len);
 
-/* Hook of kw_soc.h, optional: register writes that an erratum needs on every core. Boot, every core, before its first
- * interrupt. */
+/**
+ * \~english @brief Hook of kw_soc.h, optional: register writes that an erratum needs on every core.
+ *           Boot, every core, before its first interrupt.
+ * \~korean  @brief kw_soc.h의 선택 훅이다.
+ *           정오표에 따라 모든 코어에서 필요한 레지스터 쓰기를 수행한다. 부팅 중 각 코어의 첫 인터럽트 전에 호출한다.
+ */
 #ifndef kw_soc_core_init
 #define kw_soc_core_init() ((void)0)
 #endif
 
-/* ---- between the files of arch/riscv and arch/common ----------------------------------------------- */
-/* Entry of the image on every core. Core 0 goes on to main(), another core waits for its release. Reset, no stack. */
+/* ---- between the files of arch/riscv and arch/common -----------------------------------------------
+ * arch/riscv와 arch/common 파일 간 공유 항목 */
+/**
+ * \~english @brief Entry of the image on every core.
+ *           Core 0 goes on to main(), another core waits for its release. Reset, no stack.
+ * \~korean  @brief 모든 코어의 이미지 진입점이다.
+ *           코어 0은 main()으로 가고 다른 코어는 실행 허가를 기다린다. 리셋 직후로 스택이 없다.
+ */
 void kw_reset(void);
-/* Where a released core enters this image: `core` is its own number, interrupts are masked, it has no stack. Boot. */
+/**
+ * \~english @brief Where a released core enters this image: `core` is its own number, interrupts are masked, it has no stack.
+ *           Boot.
+ * \~korean  @brief 실행 허가를 받은 코어가 이 이미지에 진입하는 곳이다.
+ *           `core`는 자기 번호이고 인터럽트는 마스킹됐으며 스택은 없다. 부팅 시 사용한다.
+ */
 void kw_arch_secondary_entry(uint32_t core);
-/* Leaves the boot code: goes on as the idle thread on its stack. `stack_top`: one past its last byte, a multiple of 16.
- * Boot, masked, every core, from kw_arch_start(). */
+/**
+ * \~english @brief Leaves the boot code: goes on as the idle thread on its stack.
+ *           `stack_top`: one past its last byte, a multiple of 16. Boot, masked, every core, from kw_arch_start().
+ * \~korean  @brief 부트 코드를 떠나 유휴 스레드의 스택에서 그 스레드로 계속 실행한다.
+ *           `stack_top`은 마지막 바이트 바로 다음 주소로 16의 배수다. 부팅 중 모든 코어가 인터럽트를 막고 kw_arch_start()에서
+ *           호출한다.
+ */
 void kw_rv_enter_idle(void *stack_top) __attribute__((noreturn));
-/* What the trap entry calls. `frame`: the registers of the interrupted code (KW_RV_F_*). Trap, on the handler stack. */
+/**
+ * \~english @brief What the trap entry calls.
+ *           `frame`: the registers of the interrupted code (KW_RV_F_*). Trap, on the handler stack.
+ * \~korean  @brief 트랩 진입 코드가 호출한다.
+ *           `frame`은 중단된 코드의 레지스터(KW_RV_F_*)다. 트랩에서 핸들러 스택을 쓴다.
+ */
 void kw_rv_trap_c(uint32_t mcause, uint32_t *frame);
-/* An exception that is no ecall. Returns only when the faulting thread has been killed. Trap. */
+/**
+ * \~english @brief An exception that is no ecall.
+ *           Returns only when the faulting thread has been killed. Trap.
+ * \~korean  @brief ecall 이외의 예외다.
+ *           fault가 난 스레드가 종료됐을 때만 반환한다. 트랩에서 실행한다.
+ */
 void kw_rv_fault(uint32_t mcause, uint32_t *frame);
-/* Lets the interrupt controller interrupt `core`, the caller. Enables no line. Boot, every core. */
+/**
+ * \~english @brief Lets the interrupt controller interrupt `core`, the caller.
+ *           Enables no line. Boot, every core.
+ * \~korean  @brief 인터럽트 컨트롤러가 호출 코어 `core`에 인터럽트를 보낼 수 있게 한다.
+ *           개별 라인은 켜지 않는다. 부팅 시 모든 코어에서 호출한다.
+ */
 void kw_rv_plic_init(uint32_t core);
-/* Serves every pending device line of `core`, the caller. Interrupt. */
+/**
+ * \~english @brief Serves every pending device line of `core`, the caller.
+ *           Interrupt.
+ * \~korean  @brief 호출 코어 `core`에 대기 중인 모든 장치 라인을 처리한다.
+ *           인터럽트에서 호출한다.
+ */
 void kw_rv_plic_isr(uint32_t core);
-#endif /* !__ASSEMBLER__ */
-#endif /* KW_ARCH_CPU_H */
+#endif /* !__ASSEMBLER__ / __ASSEMBLER__가 아닌 경우 */
+#endif /* KW_ARCH_CPU_H / KW_ARCH_CPU_H 끝 */

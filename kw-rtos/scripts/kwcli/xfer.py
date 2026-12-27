@@ -16,15 +16,22 @@ from .run import Stop
 
 PROMPT = 'kw> '
 CALM = 3.5                                      # seconds without input after which no command waits for raw bytes any more
+                                                # 입력이 이 시간(초) 동안 없으면 어떤 명령도 원시 바이트를 더 기다리지 않는다.
 SETTLE = 25                                     # a device gives up an earlier transfer after 32 attempts of 550 ms
+                                                # 장치는 550 ms씩 32번 시도한 뒤 이전 전송을 포기한다.
 SILENCE, SILENCE_PER_4K = 30, 0.5               # a flash is erased without a word: 400 ms for a sector of 4 KB
+                                                # 플래시는 아무 출력 없이 지운다. 4 KB 섹터에 400 ms가 걸린다.
 CHATTER = 4                                     # times that limit, while lines come but none of them is of the transfer
+                                                # 행은 들어오지만 전송에 속하는 행이 없을 때 한도에 곱할 배수
 LARGEST = 1024                                  # bytes of a block: XFER_MOST of the device
+                                                # 블록의 바이트 수로 장치의 XFER_MOST다.
 AFTER_TRIAL = 30                                # seconds for a start, besides those of the watchdog
+                                                # watchdog 시간 외에 시작에 허용할 시간(초)
 SLOT = re.compile(r'([1-4]) (bl1|fw) (\w+) v(\d+) (\d+)( running)?')
 
 
 # ---- the transfer
+# 전송
 
 def frame(offset, data):
     """A block as the device wants it: 02, length, offset, data, CRC-32 of the three."""
@@ -61,6 +68,7 @@ def transfer(device, command, data, show=print):
         start = device.now()
         got = device.read(1.0)
         passed = min(device.now() - start, 2.0)         # not the time in which this computer slept
+                                                        # 이 컴퓨터의 절전 시간은 제외한다.
         silent, idle = silent + passed, idle + passed
         if got is None:
             raise Stop(f'{device.name}: the link has ended in the middle of the transfer', 1)
@@ -93,6 +101,7 @@ def _request(device, line, data):
     if size == 0 and len(result) == 1:
         return offset, result[0] - (result[0] >> 31 << 32)
     if not result and 0 < size <= LARGEST and offset + size <= len(data):   # nobody can send what lies behind: the device gives up
+        # 뒤에 있는 내용을 아무도 보낼 수 없어 장치가 포기한다.
         device.write(frame(offset, data[offset:offset + size]))
     return None
 
@@ -138,6 +147,7 @@ def send(ctx, a):
 
 
 # ---- the updater of the device, through its shell
+# 장치의 셸을 통해 쓰는 업데이터
 
 def ask(device, command, answer, seconds):
     """Runs a command of the shell and returns its lines of text up to and with the first one that matches `answer`. Without
@@ -193,7 +203,9 @@ def loader_check(path, data, h, boot):
     if boot and boot['rom'] >> 16:
         chip, board = boot['rom'] >> 16, boot['board'] or 0
         versions = {'rom': boot['rom'] & 0xFFFF}                                # a BL1 asks for that of the ROM, too
+            # BL1은 ROM의 것도 요청한다.
         if h.type == kwimg.FIRMWARE and boot['slots'] >> 16:                    # a BL1 ran; a BL1 itself is loaded by the ROM
+            # BL1이 실행됐다. BL1 자체는 ROM이 로드한다.
             versions['bl1'] = boot['bl1_version']
     v = kwimg.verify(data, chip, board, image_type=h.type, **versions)
     if v.code:
@@ -230,6 +242,7 @@ def verdict(h, new_id, target, before, who, boot, whole):
     'new' before that: a new image that ends in its status command has not passed its trial."""
     slot, how = (boot['slots'] >> 8 & 0xFF, boot['slots'] & 0xFF) if boot else (None, None)
     trial = 2                                                                   # KW_BOOT_HOW_TRIAL
+        # KW_BOOT_HOW_TRIAL로 시험 시작
     if h.type != kwimg.FIRMWARE:
         if not boot:
             return None
@@ -242,6 +255,7 @@ def verdict(h, new_id, target, before, who, boot, whole):
     if who.build_id != new_id:
         return 'old' if who.build_id == before[0].build_id else 'other'
     if new_id == before[0].build_id:                                            # the same image again: only its slot tells
+        # 같은 이미지가 다시 왔으므로 slot으로만 구별할 수 있다.
         return None if not boot else 'new' if slot == target and how == trial else 'old'
     if boot:
         return 'new' if slot == target and how == trial else 'other'
@@ -267,6 +281,7 @@ def after_trial(device, seconds, judge_it):
         while (left := turn - device.now()) > 0:
             if device.read(left) is None:
                 end = 0                                                         # nobody will answer any more
+                    # 더는 아무도 응답하지 않는다.
                 break
     raise Stop(f'{device.name}: no answer after the trial: outcome unknown. Nothing more was sent', 1)
 
@@ -341,6 +356,7 @@ def _update(ctx, a, device, data, h, kind, new_id):
     if target is None:
         raise Stop(f'{device.name}: no slot holds the new image: {now}', 1)
     lines = ask(device, f'update trial {target} {a.trial}', r'error: .*|usage: .*', 2)          # good: no answer, a reset
+        # 응답 없이 리셋되면 정상이다.
     if lines and re.match('error: |usage: ', lines[-1]):
         raise Stop(f'{device.name}: the trial is refused: {lines[-1]}', 1)
     found = after_trial(device, a.trial + AFTER_TRIAL, lambda *now: verdict(h, new_id, target, before, *now))

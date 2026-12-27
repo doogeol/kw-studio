@@ -1,6 +1,9 @@
 /* PLACEHOLDER test chip "kwref_arm_v": kwref_arm with a vector base register (VTOR) and a PLL target. A Cortex-M0 has no
  * VTOR; the chip stands for the CPUs that have one. Their entry and jump are the same ARMv6-M instructions, but the simulator
- * in scripts/kwemu cannot run the rest of a BL1 built for them. Never a real part (chip ids 0x4B70..0x4B7F, contract 9.2). */
+ * in scripts/kwemu cannot run the rest of a BL1 built for them. Never a real part (chip ids 0x4B70..0x4B7F, contract 9.2).
+ * 가상 테스트 칩 "kwref_arm_v"는 kwref_arm에 벡터 기준 주소 레지스터(VTOR)와 PLL 목표값을 추가한 구성이다. Cortex-M0에는
+ * VTOR가 없으므로 이 칩은 VTOR가 있는 CPU를 대신한다. 이들 CPU의 진입과 점프는 같은 ARMv6-M 명령어를 쓰지만 scripts/kwemu의
+ * 시뮬레이터는 이들용으로 빌드한 BL1의 나머지 코드를 실행할 수 없다. 실제 부품이 아니다(칩 ID 0x4B70..0x4B7F, 규약 9.2). */
 #include <kwref_arm/soc.dtsi>
 
 / {
@@ -9,6 +12,7 @@
 };
 &cpus { /delete-property/ kw,vector-relay; };
 &clkc {
-    kw,pll-hz = <8000000>;                      /* the clock set-up runs; the speed stays that of the reset */
+    kw,pll-hz = <8000000>;                      /* the clock set-up runs; the speed stays that of the reset
+                                                 * 클록 설정은 실행하지만 속도는 리셋 때와 같다. */
     status = "okay";
 };

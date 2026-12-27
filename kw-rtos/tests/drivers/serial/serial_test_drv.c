@@ -6,7 +6,8 @@
 #include <kw/reg.h>
 #include "serial_test_drv.h"
 
-/* ---- clocks ---------------------------------------------------------------------------------------- */
+/* ---- clocks ----------------------------------------------------------------------------------------
+ * 클록 */
 uint32_t uclk_on;
 uint32_t uclk_hz[UCLK_CLOCKS] = { 8000000u, 8000000u, 8000000u, 1000000u };
 static uint32_t users[UCLK_CLOCKS];
@@ -40,7 +41,8 @@ static int uclk_probe(const struct kw_device *dev)
 const struct kw_clock_ops uclk_api = { .enable = uclk_enable, .disable = uclk_disable, .get_rate = uclk_get_rate };
 const struct kw_driver kw_drv_uclk = { .probe = uclk_probe, .api = &uclk_api };
 
-/* ---- a UART without interrupts ---------------------------------------------------------------------- */
+/* ---- a UART without interrupts ----------------------------------------------------------------------
+ * 인터럽트가 없는 UART */
 uint32_t puart_fills, puart_reads;
 
 static uintptr_t base_of(const struct kw_device *dev) { return ((const struct puart_cfg *)dev->cfg)->res.base; }
@@ -96,7 +98,8 @@ const struct kw_driver kw_drv_puart = {
     .probe = puart_probe, .suspend = puart_suspend, .resume = puart_resume, .api = &puart_api,
 };
 
-/* ---- a handler of the test --------------------------------------------------------------------------- */
+/* ---- a handler of the test ---------------------------------------------------------------------------
+ * 테스트용 핸들러 */
 void (*uhook_fn)(void);
 
 static int uhook_isr(const struct kw_device *dev)

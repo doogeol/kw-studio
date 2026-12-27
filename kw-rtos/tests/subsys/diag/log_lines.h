@@ -1,4 +1,5 @@
-/* Reads the machine lines of the log back: $KL, $KH and $KO. */
+/* Reads the machine lines of the log back: $KL, $KH and $KO.
+ * 기계가 읽는 로그 줄 $KL, $KH, $KO를 다시 읽는다. */
 #ifndef LOG_LINES_H
 #define LOG_LINES_H
 
@@ -7,9 +8,11 @@
 #include "kw_test.h"
 
 struct log_seen {
-    char type;                      /* L, H or O; 0: not a whole line with a good check */
-    uint32_t v[10], n;              /* the numbers in front of the text: tick, core << 4 | level, arguments, format if it is one */
-    char text[100]; /* "" if the format is a number */
+    char type;                      /* L, H or O; 0: not a whole line with a good check
+                                     * L, H 또는 O다. 줄이 불완전하거나 검사에 실패하면 0이다 */
+    uint32_t v[10], n;              /* the numbers in front of the text: tick, core << 4 | level, arguments, format if it is one
+                                     * 텍스트 앞의 숫자는 tick, core << 4 | level, 인수, 숫자로 된 형식이 있으면 그 형식이다 */
+    char text[100]; /* "" if the format is a number / 형식이 숫자이면 ""이다 */
 };
 
 static struct log_seen log_read(const char *line, uint32_t len)
@@ -39,4 +42,4 @@ static struct log_seen log_read(const char *line, uint32_t len)
     return s;
 }
 
-#endif /* LOG_LINES_H */
+#endif /* LOG_LINES_H / LOG_LINES_H 끝 */

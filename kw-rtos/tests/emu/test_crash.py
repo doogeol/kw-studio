@@ -89,6 +89,7 @@ class Crash(unittest.TestCase):
         elf = kwelf.Elf(ELF)
         self.machine(1)
         self.assertEqual(self.run_command('crash'), b'')                         # power-on: no record
+            # 전원을 켰을 때는 기록이 없다.
         s = self.sample()
         self.assertEqual((s['up']['crash_record'], s['up']['abnormal_starts'], self.reset_reason(s)), (0, 0, POWER))
         self.dies('undef')
@@ -107,6 +108,7 @@ class Crash(unittest.TestCase):
         self.assertIn('fails at main.c', ' '.join(w['place'] for w in got['callers']))
         self.assertIn('undefined_instruction at main.c', self.decode('--elf', ELF))
         self.assertIn('registers', self.decode(state=1))                        # no ELF file
+            # ELF 파일이 없다.
         self.assertEqual(self.run_command('crash clear'), b'')
         self.assertEqual(self.sample()['up']['crash_record'], 0)
         self.quit()
@@ -120,6 +122,7 @@ class Crash(unittest.TestCase):
             self.until(b'\r\n')
             if command == 'late':
                 self.until(PROMPT)                      # the client has some time left
+                                                        # 클라이언트에 시간이 좀 남아 있다.
             self.until(PROMPT)
             r = self.record()
             self.assertEqual((r.cause, r.code, r.name, r.action), (cause, code, name, RESET), command)
@@ -144,6 +147,7 @@ class Crash(unittest.TestCase):
         self.device.write(b'undef\r')
         self.until(b'\r\n')
         seen = self.device.read(5)                      # nothing: no seventh reset, which kwemu would report with an exit
+                                                        # 아무 일도 없다. 일곱 번째 리셋이 있었다면 kwemu가 종료로 알렸을 것이다.
         self.assertEqual(seen, b'')
 
     def test_module(self):
@@ -159,13 +163,16 @@ class Crash(unittest.TestCase):
             self.device.write(f'insmod {len(module)} 20 {i}\r'.encode())
             self.until(b'\r\n')
             self.until(b'\n')                           # "send ..."
+                                                        # "send ..." 명령
             self.device.write(module)
             self.until(PROMPT)
             result, code = (x - (x >> 31 << 32) for x in numbers(self.run_command('wait crashing')))
             self.assertIn((result, code), ((0, KILLED), (ENOENT, 0)))           # ENOENT: it has gone before
+                # ENOENT이면 이미 사라졌다.
             r = self.record()
             self.assertEqual((r.cause, r.action, r.name, r.flags & 0x20), (FAULT_MODULE, UNLOAD, 'crashing', 0x20 * (i > 0)))
             for _ in range(20):                         # the unload is the work of another thread
+                                                        # 언로드는 다른 스레드가 담당한다.
                 left = numbers(self.run_command('left'))
                 if left[0] == 0:
                     break

@@ -1,5 +1,7 @@
 /* Behavioural model of the invented UART. It depends only on kw_sim_model.h and the register file; the register numbers
- * are written down here a second time, from the table of the design, so that a slip in the driver's header shows. */
+ * are written down here a second time, from the table of the design, so that a slip in the driver's header shows.
+ * 가상 UART의 동작 모델이다. kw_sim_model.h와 레지스터 파일에만 의존한다. 드라이버 헤더의 실수를 찾을 수 있도록 설계 표의
+ * 레지스터 번호를 여기에도 직접 적었다. */
 #include <string.h>
 #include "xuart_model.h"
 
@@ -21,8 +23,9 @@
 #define FLAG_OE 0x800u
 
 static const struct kw_regdef xuart_defs[4] = {
-    { .off = DATA,    .width = 4, .wo = 0xFFu },        /* on_write pushes, on_read pops */
-    { .off = STATUS,  .width = 4 },                     /* on_read makes it */
+    { .off = DATA,    .width = 4, .wo = 0xFFu },        /* on_write pushes, on_read pops
+                                                         * on_write에서 넣고 on_read에서 꺼낸다. */
+    { .off = STATUS,  .width = 4 },                     /* on_read makes it / on_read에서 만든다. */
     { .off = CTRL,    .width = 4, .rw = EN | RXIE | TXIE | PAREN | PARODD | STOP2 | FLOW | 0x300u },
     { .off = BAUDDIV, .width = 4, .rw = 0xFFFFFu },
 };
@@ -56,7 +59,8 @@ static void update_irq(struct xuart_model *m)
                     (c & EN) != 0u && (((c & RXIE) != 0u && (st & ST_RXNE) != 0u) || ((c & TXIE) != 0u && (st & ST_TXNF) != 0u)));
 }
 
-/* The shift register up to the present time: a large step may send many bytes. */
+/* The shift register up to the present time: a large step may send many bytes.
+ * 현재 시각까지 시프트 레지스터를 진행한다. 시간이 크게 뛰면 여러 바이트를 보낼 수도 있다. */
 static void advance(struct xuart_model *m)
 {
     uint64_t now = m->env->now_us(m->env->host) * 1000u, start = now;
@@ -173,7 +177,7 @@ static void tick(void *model)
 static uint32_t receive(struct xuart_model *m, uint32_t word)
 {
     if ((ctrl_of(m) & EN) == 0u)
-        return 0;                       /* nobody listens */
+        return 0;                       /* nobody listens / 받는 쪽이 없다. */
     if (m->rx_count == m->depth) {
         m->lost = 1;
         return 0;
@@ -237,7 +241,8 @@ void xuart_model_hold(void *model, int on)
     tick(model);
 }
 
-/* What was on its way takes its whole time again. */
+/* What was on its way takes its whole time again.
+ * 전송 중이던 바이트도 처음부터 걸리는 시간이 다시 필요하다. */
 void xuart_model_freeze(void *model, int on)
 {
     struct xuart_model *m = model;

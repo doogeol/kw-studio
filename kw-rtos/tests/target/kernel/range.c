@@ -2,7 +2,10 @@
  * mutex of the firmware all the time, a timer that queues work, and a work queue of its own; a thread of the firmware
  * waits on a semaphore in it. Each round lets them run, purges the block as the loader does, overwrites it and looks
  * whether anybody still uses it. Exit code: 1 when the block does not become quiet, 2 when a part of the module has
- * never run. */
+ * never run.
+ * 모듈 메모리 정리를 시험한다. `mod`는 모듈 블록으로 펌웨어 mutex를 계속 얻고 놓는 스레드, 작업을 큐에 넣는 타이머, 자체 작업
+ * 큐가 있다. 펌웨어의 스레드는 그 안의 세마포어를 기다린다. 매회 이들을 실행한 뒤 로더처럼 블록을 정리하고 덮어써서 아직
+ * 사용하는 쪽이 있는지 확인한다. 블록 사용이 끝나지 않으면 종료 코드 1, 모듈 일부가 한 번도 실행되지 않았으면 2다. */
 #include <string.h>
 #include "test_image.h"
 #include <kw/kw_work.h>
@@ -10,9 +13,12 @@
 #define ROUNDS 24u
 #define FREED  0x5A5A5A5Au
 
-KW_USED volatile uint32_t rounds, stopped;              /* rounds done; timers that the purge has stopped */
+KW_USED volatile uint32_t rounds, stopped;              /* rounds done; timers that the purge has stopped
+                                                         * 완료한 횟수와 정리 과정에서 멈춘 타이머 수 */
 KW_USED volatile uint32_t left_locked, late, changed;   /* the mutex of a dead thread; code of the block that ran after
-                                                         * the purge; words of the freed block that were written */
+                                                         * the purge; words of the freed block that were written
+                                                         * 종료된 스레드의 mutex, 정리 후 실행된 블록 코드, 해제한 블록에서
+                                                         * 쓰기가 일어난 워드 */
 static volatile uint32_t expired, worked, turns;
 static struct {
     kw_thread_t user;
@@ -64,7 +70,7 @@ static void loader_main(void *arg)
     for (; rounds < ROUNDS; rounds++) {
         load();
         (void)kw_thread_sleep(3u + rounds % 3u);
-        (void)kw_sem_give(&mod.gate);                   /* what the exit() of a module does */
+        (void)kw_sem_give(&mod.gate);                   /* what the exit() of a module does / 모듈의 exit()가 하는 일 */
         for (quiet = passes = 0; quiet < 2u; passes++) {
             uint32_t alive;
 

@@ -46,6 +46,7 @@ def main():
     define = dict(d.split('=', 1) for d in a.define)
     with open(os.path.join(SOURCE, 'lib', 'text.c'), 'rb') as f:
         text = f.read()                             # a changed source changes the image
+                                                    # 소스가 바뀌면 이미지도 바뀐다.
     for board in a.boards.split(','):
         tree = os.path.join(a.source, 'build', board + ('' if shutil.which('ninja') else '-make'))
         number = 9 if board == 'other' else 1

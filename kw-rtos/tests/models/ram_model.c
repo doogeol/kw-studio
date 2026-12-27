@@ -1,4 +1,5 @@
-/* See ram_model.h. */
+/* See ram_model.h.
+ * ram_model.h를 참고한다. */
 #include <string.h>
 #include "ram_model.h"
 

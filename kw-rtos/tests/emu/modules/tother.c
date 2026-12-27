@@ -1,4 +1,5 @@
-/* Uses nothing that differs between the firmwares: every one loads it. */
+/* Uses nothing that differs between the firmwares: every one loads it.
+ * 펌웨어마다 달라지는 항목을 쓰지 않아 어느 펌웨어에서나 로드한다. */
 #include <kw/kw_module.h>
 #include "fwapi.h"
 

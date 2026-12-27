@@ -70,6 +70,7 @@ hardfault:
 """
 RARE = {'BX', 'BLX', 'UDF_T1', 'BKPT', 'SVC', 'ADD_SP_reg_T2', 'CPS'}
 NEVER = {'hint'}                                  # without WFI and WFE: a program would end early
+                                                  # 프로그램이 일찍 끝날 수 있어 WFI와 WFE는 뺀다.
 
 
 def classes():
@@ -97,6 +98,7 @@ def random_program(rng):
     while len(code) < LENGTH:
         at, kind = PROGRAM + 2 * len(code), rng.random()
         if kind < 0.14:                           # LDR Rt, =value
+                                                  # LDR Rt, =value 명령
             offset = PROGRAM + 2 * LENGTH + 4 * rng.randrange(POOL) - (at + 4 & ~3)
             code.append(0x4800 | rng.randrange(8) << 8 | offset // 4)
         elif kind < 0.22:
@@ -106,6 +108,7 @@ def random_program(rng):
         elif kind < 0.27 and len(code) < LENGTH - 1:
             target = PROGRAM + 2 * rng.randrange(LENGTH)
             offset = (target - at - 4) // 2 & 0xFFFFFF                    # small: I1 = I2 = S, so J1 = J2 = 1
+                # 작은 값은 I1 = I2 = S이므로 J1 = J2 = 1이다.
             code += [0xF000 | offset >> 23 << 10 | offset >> 11 & 0x3FF, 0xF800 | offset & 0x7FF]
         elif kind < 0.30 and len(code) < LENGTH - 1:
             sysm = rng.choice((0, 1, 2, 3, 5, 6, 7, 16, 20, 20, 20) + ((8, 9) if rng.random() < 0.1 else ()))
@@ -117,6 +120,7 @@ def random_program(rng):
             code.append(rng.choice(CLASSES[rng.choice(sorted(RARE))]))
         elif kind < 0.36:
             code.append(rng.choice((0xBF00, 0xBF10, 0xBF40, 0xBF50)))     # NOP, YIELD, SEV, an unallocated hint
+                # NOP, YIELD, SEV, 할당되지 않은 힌트
         else:
             name = rng.choice(COMMON)
             hw = rng.choice(CLASSES[name])
@@ -124,6 +128,7 @@ def random_program(rng):
                 code.append(hw)
     pool = [any_value(rng, 0x800) if rng.random() < 0.6 else RAM + 4 * rng.randrange(0x200) for _ in range(POOL)]
     if rng.random() < 0.3:                        # pointers into the program: it overwrites itself
+                                                  # 프로그램 내부를 가리키는 포인터라 자기 자신을 덮어쓴다.
         pool[:4] = [PROGRAM + 4 * rng.randrange(LENGTH // 2) for _ in range(4)]
     return struct.pack(f'<{LENGTH}H{POOL}I', *code, *pool)
 
@@ -158,6 +163,7 @@ def run_reference(core, steps, pcs=None):
         core.step()
         if pcs is not None and core.name == 'fetch':
             pcs.pop()                             # nothing was fetched, so there is nothing to trace
+                                                  # 명령을 인출하지 않아 추적할 것이 없다.
     core.boundary()
 
 

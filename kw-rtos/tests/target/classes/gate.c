@@ -1,4 +1,5 @@
-/* Not for a program: the clocks belong to the drivers, because nobody takes back the enable of a program that is stopped. */
+/* Not for a program: the clocks belong to the drivers, because nobody takes back the enable of a program that is stopped.
+ * 프로그램이 켠 클록을 프로그램 정지 시 되돌릴 주체가 없으므로 클록은 드라이버만 제어한다. */
 #include <kw/app.h>
 #include <kw/device.h>
 #include <kw/drivers/clock.h>

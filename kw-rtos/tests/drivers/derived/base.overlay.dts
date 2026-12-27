@@ -1,6 +1,6 @@
 /*
  * The base board of test_drv_derived.c: one port.
- */
+ * test_drv_derived.c의 기반 보드다. 포트가 하나 있다. */
 / {
 	aliases { port0 = &p0; };
 };

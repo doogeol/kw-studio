@@ -25,6 +25,7 @@ CLANG = shutil.which('clang')
 MARCH = '-march=rv32imc_zicsr_zifencei'
 MARCH_A = '-march=rv32imac_zicsr_zifencei'
 # What the devicetree of a board would say.
+# 보드의 devicetree가 제공할 정보다.
 FACTS = {'KW_DT_CODE_RAM_BASE': '0x10000000', 'KW_DT_CODE_RAM_SIZE': '0x20000', 'KW_DT_DATA_RAM_BASE': '0x20000000',
          'KW_DT_DATA_RAM_SIZE': '0x10000', 'KW_DT_LOADER_RAM_SIZE': '0x4000', 'KW_DT_NUM_CPUS': '3', 'KW_DT_IRQ_LINES': '32',
          'KW_DT_NUM_IRQS': '5', 'KW_DT_NUM_HW_IRQS': '0', 'KW_DT_IRQ_PRIO_LEVELS': '7', 'KW_DT_IRQ_PRIO_MIN': '4',
@@ -40,6 +41,7 @@ def clang(march, defines, *args):
 
 
 # ---- interpreter -------------------------------------------------------------------------------------------------------
+# ---- 인터프리터
 REGS = ('zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6').split()
 CALLER_SAVED = 'ra t0 t1 t2 a0 a1 a2 a3 a4 a5 a6 a7 t3 t4 t5 t6'.split()
 THREAD_REGS = [r for r in REGS if r not in ('zero', 'gp', 'tp')]
@@ -48,6 +50,8 @@ CSRS = {'mstatus': 0x300, 'mie': 0x304, 'mtvec': 0x305, 'mstatush': 0x310, 'mepc
 MIE, MPIE, MPP = 0x8, 0x80, 0x1800
 # Operands of every instruction the files may use: r register, i 12-bit signed, u 5-bit unsigned, w 32-bit, l code address,
 # m offset(register), a (register), s address, c CSR, f fence set.
+# 파일에서 쓸 수 있는 명령의 피연산자다. r은 레지스터, i는 부호 있는 12비트, u는 부호 없는 5비트, w는 32비트, l은 코드 주소, m은
+# 오프셋(레지스터), a는 (레지스터), s는 주소, c는 CSR, f는 fence 집합이다.
 FORMS = {'addi': 'rri', 'add': 'rrr', 'mul': 'rrr', 'mv': 'rr', 'li': 'rw', 'la': 'rs', 'lw': 'rm', 'lbu': 'rm', 'sw': 'rm', 'sb': 'rm',
          'sc.w': 'rra', 'csrr': 'rc', 'csrw': 'cr', 'csrc': 'cr', 'csrci': 'cu', 'csrsi': 'cu', 'beqz': 'rl', 'bnez': 'rl', 'bne': 'rrl',
          'bgeu': 'rrl', 'j': 'l', 'jr': 'r', 'call': 'l', 'ret': '', 'ecall': '', 'mret': '', 'fence': 'ff', 'fence.i': ''}
@@ -107,6 +111,7 @@ class Program:
         """.macro and .rept, as often as they nest."""
         macros, out = {}, []
         todo = [re.sub(r'(^|\s)#.*$', '', line) for line in reversed(lines)]    # an assembler drops the comments first
+            # 어셈블러는 먼저 주석을 제거한다.
 
         def body(end, begin):
             part, depth = [], 1
@@ -146,6 +151,7 @@ class Program:
             raise TextError(f'expression {text}')
         text = re.sub(r'(?<![\w.$])\.(?![\w$])', str(at), text)
         return eval(re.sub(r'(?<![\w.$])[A-Za-z_][\w$]*', name, text).replace('/', '//'), {'__builtins__': {}})   # our own text
+            # 우리가 작성한 텍스트
 
     def target(self, text, at):
         if m := re.fullmatch(r'(\d+)([bf])', text):
@@ -191,6 +197,7 @@ class Program:
                     raise TextError(f'fence set {text}')
                 out.append(text)
             else:                                       # l, s
+                                                        # l과 s 피연산자
                 out.append(self.target(text, at) if form == 'l' else self.value(text, at))
         if FORMS[op].endswith('l') and op[0] == 'b' and not -4096 <= out[-1] - at < 4096:
             raise TextError('branch out of reach')
@@ -221,6 +228,7 @@ class Hart:
     def __init__(self, program, memory, number, calls, rng):
         self.program, self.mem, self.calls, self.rng = program, memory, calls, rng
         self.x = {r: rng.getrandbits(32) for r in REGS}                 # nothing is defined after a reset
+            # 리셋 직후에는 아무것도 정의돼 있지 않다.
         self.x['zero'] = 0
         self.csr = {n: rng.getrandbits(32) for n in CSRS.values()}
         self.csr[0x300] = 0
@@ -267,6 +275,7 @@ class Hart:
             self.mem[address] = x[a[0]] & 0xFF
         elif op == 'sc.w':
             put = 1                                                     # there is no reservation: it fails and stores nothing
+                # 예약이 없어 실패하고 아무것도 저장하지 않는다.
         elif op == 'csrr':
             put = self.csr[a[1]]
         elif op == 'csrw':
@@ -320,6 +329,7 @@ class Hart:
         result = self.calls[address](self)
         if self.pc != address:
             return                                                      # it went somewhere else for good
+                # 다른 곳으로 간 뒤 돌아오지 않았다.
         if {r: x[r] for r in keep} != keep:
             raise Broken('the test destroyed a register')
         for r in CALLER_SAVED:
@@ -337,6 +347,7 @@ class Hart:
 
 
 # ---- the image that the tests run -----------------------------------------------------------------------------------------
+# ---- 테스트에서 실행하는 이미지
 HSTACK, HARTS, HSTACK_SIZE = 0x20000100, 0x20001000, 512
 DATA, LOAD, BSS, SHARED = 0x20000F00, 0x10008000, 0x20000FE0, 0x20003000
 IDLE_TOP = 0x20008100
@@ -348,6 +359,7 @@ SYMBOLS.update({name: 0x1000 + 16 * i for i, name in enumerate(C_FUNCTIONS)})
 GATES = 0x20000000 + 48
 STOP, SEEN, GO = 0x53544F50, 0x5345454E, 0x474F4F4F
 # struct kw_rv_hart and the trap frame as arch-independent numbers: a change of the layout has to be made here, too.
+# struct kw_rv_hart와 트랩 프레임을 아키텍처에 독립적인 수치로 나타낸다. 배치를 바꾸면 여기도 바꿔야 한다.
 H_ISTACK, H_CORE, H_NEST, H_PEND = 0, 24, 25, 26
 FRAME = {r: 4 * i for i, r in enumerate('ra t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6'.split())}
 F_SIZE, F_MEPC, F_MSTATUS = 128, 112, 116
@@ -405,6 +417,7 @@ class Machine:
             t = {'frame': top - F_SIZE, 'pc': 0x10010000 + 0x1000 * i, 'mie': True, 'cause': None,
                  'x': {**{r: 0 for r in THREAD_REGS}, 'sp': top, 'a0': 0xAA00 + i}}
             for k in range(0, F_SIZE, 4):               # as kw_arch_stack_init() builds it
+                                                        # kw_arch_stack_init()이 만드는 형태다.
                 self.mem.set_word(t['frame'] + k, 0)
             self.mem.set_word(t['frame'] + F_MEPC, t['pc'])
             self.mem.set_word(t['frame'] + F_MSTATUS, MPP | MPIE)
@@ -412,6 +425,7 @@ class Machine:
             self.threads.append(t)
         self.current = [0, 1]
         for i, h in enumerate(self.harts):              # threads 0 and 1 run already
+                                                        # 스레드 0과 1이 이미 실행 중이다.
             h.x.update(self.threads[i]['x'])
             h.csr[0x300] = MPP | MPIE | MIE
 
@@ -438,8 +452,10 @@ class Machine:
         if self.want:
             self.mem[h.x['tp'] + H_PEND] = 1
         if self.nested:                                 # a fault inside the handler that comes back to it
+                                                        # 핸들러 안에서 발생해 같은 핸들러로 돌아오는 결함
             keep, csr, here, mrets = dict(h.x), dict(h.csr), h.pc, h.mrets
             h.x['sp'] -= 32                             # what the handler itself has on the stack
+                                                        # 핸들러 자체가 스택에 올린 내용
             before = dict(h.x)
             h.pc, self.inside = 0x10020000, 1
             h.trap(5)
@@ -468,6 +484,7 @@ class Machine:
         if self.rng.random() < 0.8:
             self.current[i] = self.rng.choice(free)
         if self.rng.random() < self.repend:             # the scheduler has made a more urgent thread ready
+                                                        # 스케줄러가 우선순위가 더 높은 스레드를 실행 준비 상태로 만들었다.
             self.mem[h.x['tp'] + H_PEND] = 1
             self.count['again'] += 1
         return self.threads[self.current[i]]['frame']
@@ -491,6 +508,7 @@ class Machine:
         self.want, self.nested = ecall or rng.random() < 0.6, not ecall and rng.random() < 0.3
         mrets, t['mie'] = h.mrets, not ecall
         if ecall:                                       # kw_arch_irq_restore(): masked, a switch is pended
+                                                        # kw_arch_irq_restore()에서 인터럽트는 마스킹돼 있고 전환이 대기 중이다.
             h.csr[0x300] &= ~MIE
             self.mem[h.x['tp'] + H_PEND] = 1
             h.x['ra'] = t['pc'] = 0x10010000 + 4 * rng.randrange(1 << 12)
@@ -506,6 +524,7 @@ class Machine:
         n = self.threads[self.current[i]]
         if n.get('yielded'):
             h.step()                                    # the ret of kw_rv_yield()
+                                                        # kw_rv_yield()의 ret 명령
         self.need(h.pc == n['pc'], 'resume address')
         for r in THREAD_REGS:
             self.need(h.x[r] == n['x'][r], f'{r} of the resumed thread')
@@ -541,8 +560,10 @@ class FrontEnd(unittest.TestCase):
         for march, defines in self.CONFIGS:
             for file in files:
                 if file.endswith('kw_synclock.c'):      # needs hooks for a lock cell, which this SoC does not have
+                                                        # 잠금 셀용 훅이 필요하지만 이 SoC에는 없다.
                     continue
                 own = {'KW_CFG_SYS_HEAP': 1} if file.endswith('kw_sys_heap.c') else {}      # only built with it
+                    # 이 기능이 있을 때만 빌드한다.
                 r = clang(march, {**defines, **own}, *self.WARN, '-include', 'kw/kw_config.h', os.path.join(ROOT, file))
                 self.assertEqual(r.returncode, 0, f'{file} {defines}\n{r.stderr[:2000]}')
 
@@ -561,6 +582,7 @@ class Text(unittest.TestCase):
         """Threads move between two harts, handlers are interrupted by faults, switches are pended again in the switch."""
         for name, source in (('software lock', text()), ('native', text(**NATIVE))):
             for mode in (0, 1):                         # 1: a core that always indexes the table
+                                                        # 1이면 항상 테이블을 인덱스로 조회하는 코어다.
                 n = run_threads(source, mode=mode)
                 self.assertEqual(n['traps'], 1500, name)
                 for what in ('nested', 'swaps', 'again', 'moves'):
@@ -579,6 +601,7 @@ class Text(unittest.TestCase):
         for i in range(32):
             self.assertEqual(p.code[base + 4 * i], ('j', [p.labels['kw_rv_trap']]))
         self.assertRegex(text(), r'\.option norvc\s+kw_rv_trap_table:')         # a compressed jump would move the slots
+            # 압축 점프를 쓰면 slot 위치가 바뀐다.
 
     def boot(self, source, number, results=()):
         """A hart at kw_reset.  Its C functions note their name and stop it, except those that return: 0, or what `results`
@@ -616,6 +639,7 @@ class Text(unittest.TestCase):
             for start, size in ((BSS, 256), (SHARED, 64)):
                 self.assertFalse(any(mem.byte(start + i) for i in range(size)))
                 self.assertNotIn(start + size, mem)     # not one byte too far
+                                                        # 단 1바이트도 넘지 않는다.
                 self.assertNotIn(start - 1, mem)
             on = 'KW_CFG_RISCV_SMRNMI' in defines
             self.assertEqual((h.csr[0x744], h.csr[0x310]), (8, 0) if on else (0, 0x400))
@@ -645,8 +669,10 @@ class Text(unittest.TestCase):
             h.csr[0x744], h.csr[0x310] = 0, 0x400
             for i in range(64):
                 mem[HARTS + i] = 0                      # core 0 has cleared .bss
+                                                        # 코어 0이 .bss를 지웠다.
             cmd, ack, entry = GATES, GATES + 4, GATES + 8
             mem.set_word(cmd, GO)                       # left over
+                                                        # 남은 값
             mem.set_word(ack, 0)
             mem.set_word(entry, 0xDEAD0000)
             for _ in range(200):
@@ -673,6 +699,7 @@ class Text(unittest.TestCase):
 
     def test_unknown_core_stays(self):
         p, mem, h, _ = self.boot(text(), 3)             # the devicetree knows 0, 1 and 2
+                                                        # devicetree에 등록된 코어는 0, 1, 2다.
         for i in range(4):
             mem.set_word(GATES + 12 * i, STOP)
         before = dict(mem)
@@ -689,6 +716,7 @@ class Text(unittest.TestCase):
         h.calls = {SYMBOLS['kw_rv_trap_c']: lambda h: found.extend((h.x['a1'], h.x['sp'], h.x['a0'], mem.byte(h.x['tp'] + H_NEST)))
                    or setattr(h, 'pc', 0)}
         h.x['sp'] -= 96                                 # main() is somewhere
+                                                        # 어딘가에 main()이 있다.
         h.pc = 0x10010000
         h.trap(5)
         h.run(lambda: h.pc == 0)
@@ -710,6 +738,7 @@ class Text(unittest.TestCase):
         def swap(h):
             frames.append(h.x['a0'])
             return h.x['a0']                            # as if the other threads had run and gone to sleep
+                                                        # 다른 스레드가 실행된 뒤 잠든 것처럼 설정한다.
         h = Hart(p, mem, 0, {SYMBOLS['kw_rv_trap_c']: dispatch, SYMBOLS['kw_sched_swap']: swap,
                              SYMBOLS['kw_idle_loop']: lambda h: setattr(h, 'pc', 0)}, rng)
         for i in range(32):
@@ -741,7 +770,9 @@ class Text(unittest.TestCase):
         source, n = re.subn(r'beqz +t1, 1f\s+mv +sp, t1', f'li sp, {HSTACK + HSTACK_SIZE}', source, count=1)
         self.assertEqual(n, 1)
         frame, sp = self.fault_in_boot_code(source)     # an entry that always takes the top of the handler stack
+                                                        # 항상 핸들러 스택의 꼭대기를 쓰는 진입점
         self.assertGreater(sp, frame)                   # the test can see it
+                                                        # 테스트에서 확인할 수 있다.
 
     def test_operands_are_checked(self):
         for line in ('addi t0, t0, 2048', 'lw t0, 4(x9)', 'csrsi 0x744, 32', 'csrr t0, mfoo', 'sw t0, 0', 'nop t0', 'li t0, nosuch',

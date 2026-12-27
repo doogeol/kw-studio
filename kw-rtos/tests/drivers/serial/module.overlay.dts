@@ -1,4 +1,5 @@
-/* A serial port whose driver comes later, in a module (test_serial_module.c). */
+/* A serial port whose driver comes later, in a module (test_serial_module.c).
+ * 드라이버가 나중에 모듈로 들어오는 직렬 포트다(test_serial_module.c). */
 / {
 	aliases { late0 = &late0; };
 };

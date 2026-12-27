@@ -22,6 +22,7 @@ from .support import HANDLERS, LOG, STACK_TOP, Checks, Rig, assemble, program
 
 SVCALL, PENDSV, SYSTICK = 11, 14, 15
 IRQS = (16, 17, 47)                               # IRQ0, IRQ1 and IRQ31
+                                                  # IRQ0, IRQ1과 IRQ31
 CSR, RVR, CVR, ICSR, SCR = range(5)
 BASE = {CSR: ('r0', 0), RVR: ('r0', 4), CVR: ('r0', 8), ICSR: ('r3', 0), SCR: ('r3', 12)}
 
@@ -32,6 +33,7 @@ class Program:
         self.prio = {n: rng.randrange(4) for n in (SVCALL, PENDSV, SYSTICK, *IRQS)}
         reload = rng.choice((0, 1, 2, 5, 13, 40, 200))
         self.values = {                           # the constants in r2, r4, r5 and r6, used for every kind of store
+                                                  # 모든 종류의 저장에 쓰는 r2, r4, r5, r6의 상수
             'r2': rng.choice((1 << 25, 1 << 26, 1 << 27, 1 << 28, 1 << 25 | 1 << 28, 1 << 26 | 1 << 27)) |
             rng.choice((0, 0, 0x10, 0x12, 2)),
             'r4': rng.choice((7, 7, 7, 3)), 'r5': rng.choice((0, 1, 2, 5, 6, 16, 18)), 'r6': reload}
@@ -41,6 +43,7 @@ class Program:
             self.code[n] = [('ipsr',), ('log',)] + self.ops(rng.randrange(self.handler_length + 1), 0.02) + [('return',)]
         self.code['thread'].append(('loop',))
         # interrupts from outside: step -> exception numbers
+        # 외부 인터럽트에 대응하는 단계별 예외 번호
         self.outside = {}
         for _ in range(rng.choice((0, 3, 25))):
             self.outside.setdefault(rng.randrange(3000), []).append(rng.choice(IRQS + (PENDSV, SYSTICK)))
@@ -178,6 +181,7 @@ class Timed:
             self.active.discard(n)
             self.event = True
             if self.ready(self.primask):          # tail-chaining
+                                                  # 예외 꼬리 연결(tail-chaining)
                 self.take_exceptions()
             elif not self.stack and self.scr & 2 and not self.ready(0):
                 self.sleeping = 'wfi'
@@ -236,6 +240,7 @@ def simulate(paths, programs, drive, steps, **options):
     rig = Rig(*paths, ncores=ncores, bases=[0x10000 * i for i in range(ncores)], **options)
     machine, logs = rig.machine, [[] for _ in programs]
     machine.run(3000, until=rig.sym('thread'))                            # every core is in front of its thread code
+        # 모든 코어가 각자의 스레드 코드 바로 앞에 있다.
     start = machine.steps
     machine.bus.find(LOG).write = lambda addr, size, value, core: logs[core].append((machine.steps - start, value))
     done = 0
@@ -259,6 +264,7 @@ def by_run(machine, count):
     while machine.steps < end and machine.run(end - machine.steps) != 'idle':
         pass
     while machine.steps < end:                    # 'idle' returns early: let the time pass all the same
+                                                  # 'idle'이 일찍 반환해도 시간은 계속 흐르게 한다.
         machine.step()
 
 
@@ -291,6 +297,7 @@ def run(out, quick, steps=3000):
         paths = [assemble(out, f"timed_{i}", prog.source(STACK_TOP + 0x10000 * i), rom=0x10000 * i)
                  for i, prog in enumerate(programs)]
         plus = {'vtor': True} if seed % 2 else {}                         # Cortex-M0+ cycle counts
+            # Cortex-M0+의 사이클 수
         for schedule, cost in (('lockstep', None), ('cycles', costs(1 if plus else 2))):
             wanted, asleep = reference(programs, steps, cost)
             reports, slept = reports + sum(map(len, wanted)), slept + asleep

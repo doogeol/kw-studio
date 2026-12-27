@@ -1,4 +1,5 @@
-/* A derived chip, as an example: emu_m0 with Cortex-M0+ cores. Only the differences. */
+/* A derived chip, as an example: emu_m0 with Cortex-M0+ cores. Only the differences.
+ * Cortex-M0+ 코어를 쓰는 emu_m0 파생 칩 예제다. 차이만 적었다. */
 #include <emu_m0/soc.dtsi>
 
 &cpu0 { compatible = "arm,cortex-m0+"; };

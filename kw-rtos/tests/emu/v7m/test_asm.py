@@ -126,7 +126,9 @@ def test_replaced_code(group, out):
         def case():
             rig.reset()
             rig.m.write_bytes(place, bytes.fromhex('40f23410 7047'))        # movw r0, #0x134; bx lr
+                # movw r0, #0x134 다음 bx lr을 실행한다.
             record = rig.go('patch', {4: place | 1, 5: 0x2056})             # movw r0, #0x256
+                # movw r0, #0x256 명령
             group.equal(record.done, 0x02560134, f"code replaced at {place + 2:#x}")
         attempt(group, 'replaced code', case)
 
@@ -229,6 +231,7 @@ def test_interrupts(group, out):
         """A line of every word of the registers that the controller says it has."""
         rig.reset()
         words = (rig.peek(0xE000E004) & 15) + 1     # ICTR.INTLINESNUM
+                                                    # ICTR.INTLINESNUM 필드
         group.equal(words, 2, "ICTR: words of 32 interrupts for 48 lines")
         for irq in 0, 1, 31, 32, 47:
             rig.reset()
@@ -308,6 +311,7 @@ def test_interrupts(group, out):
         rig.poke(VTOR, 0x20008100)
         group.equal(rig.peek(VTOR), 0x20008100, "VTOR")
         small = Rig(out, 'small_table', '', interrupts=16)          # a table of 128 bytes
+            # 128바이트 테이블
         small.poke(VTOR, 0x20008080)
         group.equal(small.peek(VTOR), 0x20008080, "VTOR in steps of 128 bytes")
 
@@ -316,6 +320,7 @@ def test_interrupts(group, out):
 
 
 # Instructions, lowest and highest number of cycles.  P, the refill of the pipeline after a branch, is 1 to 3.
+# 명령과 최소 및 최대 사이클 수다. 분기 뒤 파이프라인을 다시 채우는 P는 1~3이다.
 COUNTS = (('nop', 1, 1), ('add r0, r1, r2, lsl #3', 1, 1), ('movw r0, #1', 1, 1), ('ssat r0, #4, r1', 1, 1), ('bfi r0, r1, #2, #3', 1, 1),
           ('clz r0, r1', 1, 1), ('mul r0, r1, r2', 1, 1), ('mla r0, r1, r2, r3', 2, 2), ('mls r0, r1, r2, r3', 2, 2),
           ('umull r0, r1, r2, r3', 3, 5), ('smull r0, r1, r2, r3', 3, 5), ('umlal r0, r1, r2, r3', 4, 7), ('smlal r0, r1, r2, r3', 4, 7),

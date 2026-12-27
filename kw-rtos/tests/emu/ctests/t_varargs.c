@@ -1,5 +1,7 @@
 /* Variable argument lists: ints, 64-bit values (8-byte aligned in the AAPCS), strings, promoted small
- * types, more arguments than registers, va_copy and a va_list passed on to another function. */
+ * types, more arguments than registers, va_copy and a va_list passed on to another function.
+ * 가변 인수 목록을 검사한다. int, 64비트 값(AAPCS에서 8바이트 정렬), 문자열, 작은 타입의 승격, 레지스터보다 많은 인수,
+ * va_copy, 다른 함수에 전달한 va_list를 다룬다. */
 #include <stdarg.h>
 #include "out.h"
 
@@ -25,7 +27,8 @@ static NOINLINE uint64_t sum_wide(int n, ...)
     return sum;
 }
 
-/* kinds: i int, u unsigned, q int64, s string (its length and first character), c char */
+/* kinds: i int, u unsigned, q int64, s string (its length and first character), c char
+ * 종류는 i가 int, u가 unsigned, q가 int64, s가 문자열(길이와 첫 문자), c가 char다. */
 static uint32_t vmixed(const char *kinds, va_list ap)
 {
     uint32_t h = 0x1505;
@@ -57,7 +60,7 @@ static NOINLINE uint32_t mixed(const char *kinds, ...)
     return h;
 }
 
-static NOINLINE uint32_t twice(const char *kinds, ...)      /* walks the list two times */
+static NOINLINE uint32_t twice(const char *kinds, ...)      /* walks the list two times / 목록을 두 번 순회한다. */
 {
     va_list ap, again;
     va_start(ap, kinds);
@@ -69,7 +72,8 @@ static NOINLINE uint32_t twice(const char *kinds, ...)      /* walks the list tw
     return first == second ? first : 0xBAD;
 }
 
-static NOINLINE uint32_t after_fixed(uint32_t a, uint64_t b, int c, ...)    /* the variadic part starts on the stack */
+static NOINLINE uint32_t after_fixed(uint32_t a, uint64_t b, int c, ...)    /* the variadic part starts on the stack
+     * 가변 인수 부분은 스택에서 시작한다. */
 {
     va_list ap;
     va_start(ap, c);

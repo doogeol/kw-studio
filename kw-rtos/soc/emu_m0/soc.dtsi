@@ -2,10 +2,13 @@
  * The chip that scripts/kwemu simulates: Cortex-M0 cores with an NVIC, a console and a register block for several
  * cores. The addresses are those of scripts/kwemu/devices.py; the test programs of the simulator attach the devices
  * there. kw_soc.h has the same registers for the C code.
- */
+ * scripts/kwemu가 시뮬레이션하는 칩이다. Cortex-M0 코어에 NVIC와 콘솔, 여러 코어용 레지스터 블록이 있다. 주소는
+ * scripts/kwemu/devices.py와 같다. 시뮬레이터 테스트 프로그램이 이 주소에 장치를 연결한다. C 코드용 kw_soc.h에도 같은
+ * 레지스터가 있다. */
 #include "armv6-m.dtsi"
 #ifndef EMU_CPU
-#define EMU_CPU "arm,cortex-m0"		/* a derived chip with other cores defines it before the include */
+#define EMU_CPU "arm,cortex-m0"		/* a derived chip with other cores defines it before the include
+                                         * 코어가 다른 파생 칩은 이 파일을 포함하기 전에 정의한다. */
 #endif
 
 / {
@@ -21,17 +24,18 @@
 	};
 
 	rom: rom@0 {
-		reg = <0x00000000 0x4000>;		/* 16 KB, holds the boot code of the chip */
+		reg = <0x00000000 0x4000>;		/* 16 KB, holds the boot code of the chip
+                                                         * 16 KB로 칩의 부트 코드를 담는다. */
 	};
 
 	code_ram: memory@10000000 {
 		device_type = "memory";
-		reg = <0x10000000 0x20000>;		/* 128 KB: code */
+		reg = <0x10000000 0x20000>;		/* 128 KB: code / 코드용 128 KB */
 	};
 
 	data_ram: memory@20000000 {
 		device_type = "memory";
-		reg = <0x20000000 0x10000>;		/* 64 KB: read-write data */
+		reg = <0x20000000 0x10000>;		/* 64 KB: read-write data / 읽기·쓰기 데이터용 64 KB */
 	};
 
 	cpus {
@@ -49,7 +53,9 @@
 		ranges;
 
 		/* +0 writes a character, +4 ends the run with an exit code, +8 takes a received one, +12 status. The test
-		 * firmware writes the first two by itself; console.overlay.dts beside this file makes a device of it. */
+		 * firmware writes the first two by itself; console.overlay.dts beside this file makes a device of it.
+		 * +0은 문자 출력, +4는 종료 코드로 실행 종료, +8은 수신 문자 읽기, +12는 상태다. 테스트 펌웨어가 앞의 두 곳에
+		 * 직접 쓴다. 같은 디렉터리의 console.overlay.dts에서 장치로 만든다. */
 		emu_console: console@40000000 {
 			compatible = "kw,emu-console";
 			reg = <0x40000000 0x10>;
@@ -57,7 +63,9 @@
 		};
 
 		/* +0 number of the reading core, +4 number of cores, +8 write 1 << core: pend the line there.
-		 * Inter-processor interrupt: used by the architecture layer, no driver. Least urgent line. */
+		 * Inter-processor interrupt: used by the architecture layer, no driver. Least urgent line.
+		 * +0은 읽는 코어 번호, +4는 코어 수다. +8에 1 << core를 쓰면 해당 코어에서 인터럽트가 대기 상태가 된다.
+		 * 프로세서 간 인터럽트는 드라이버 없이 아키텍처 계층이 쓰며 우선순위가 가장 낮다. */
 		ipi: ipi@40001000 {
 			compatible = "kw,emu-smp";
 			reg = <0x40001000 0xc>;
@@ -66,7 +74,10 @@
 
 		/* A timer that all cores see: an invented unit (drivers/timer/xtimer.h), whose C model a test program
 		 * attaches. A board overlay that enables it sets 'clocks', 'kw,always-on' and /chosen/kw,system-timer.
-		 * The least urgent level, as for every line that starts work of the kernel. */
+		 * The least urgent level, as for every line that starts work of the kernel.
+		 * 모든 코어에서 볼 수 있는 가상 타이머(drivers/timer/xtimer.h)다. 테스트 프로그램이 C 모델을 연결한다. 보드
+		 * 오버레이에서 활성화할 때 'clocks', 'kw,always-on', /chosen/kw,system-timer를 설정한다. 커널 작업을 시작하는
+		 * 다른 라인처럼 우선순위는 가장 낮다. */
 		timer0: timer@40003000 {
 			compatible = "kw,placeholder-timer";
 			reg = <0x40003000 0x20>;

@@ -2,5 +2,6 @@
  * images run on it unchanged. It has a mask of its own and therefore a ROM version of its own. */
 #include <kwref_arm/soc.dtsi>
 
-/ { kw,rom-version = <2>; };            /* one register across all chips: contract 9.2 */
+/ { kw,rom-version = <2>; };            /* one register across all chips: contract 9.2
+                                         * 모든 칩에 공통으로 쓰는 등록부 하나(규약 9.2) */
 &emmc0 { kw,erratum-reset-twice; };

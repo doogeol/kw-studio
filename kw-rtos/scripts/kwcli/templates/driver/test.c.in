@@ -30,7 +30,8 @@ void kw_test_area_init(void)
 }
 
 @TEST@
-/* After a resume() everything works as after the start. */
+/* After a resume() everything works as after the start.
+ * resume() 뒤에는 처음 시작했을 때처럼 모든 기능이 동작한다. */
 static void test_suspend(void)
 {
     CHECK(kw_pm_suspend() == KW_OK && !kw_dev_is_ready(DEV));
@@ -38,7 +39,8 @@ static void test_suspend(void)
     test_class();
 }
 
-/* The driver has kept to the rules of the block. */
+/* The driver has kept to the rules of the block.
+ * 드라이버가 블록의 규칙을 지켰다. */
 static void test_rules(void)
 {
     CHECK(kw_sim_violations == 0u);

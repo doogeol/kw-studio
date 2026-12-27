@@ -12,8 +12,10 @@ ACCESS = {
     'ldrsb': (0x5681, 1, 1, False, True), 'ldrsh': (0x5E81, 2, 1, False, True), 'strb': (0x7001, 1, 1, True, False),
     'strh': (0x8001, 2, 1, True, False), 'str': (0x6001, 4, 1, True, False), 'ldrb r': (0x5C81, 1, 1, False, False),
     'ldmia': (0xC80A, 4, 2, False, False), 'stmia': (0xC00A, 4, 2, True, False),           # {r1, r3}
+        # 레지스터 집합 {r1, r3}
 }
 HANDLER = struct.pack("<2H", 0x3701, 0xE7FE)                             # HardFault: ADDS r7, #1; B .
+    # HardFault에서 ADDS r7, #1 다음 B .을 실행한다.
 
 
 def machine_with(regions, code):
@@ -46,6 +48,7 @@ def test_region_edges(out, quick):
                 good = address % width == 0 and base <= address and address + total <= base + size and not (writes and kind == 'rom')
                 partial = writes and kind == 'ram' and address % width == 0 and words == 2 and not good and \
                     base <= address and address + width <= base + size       # STM stops after the first word
+                        # STM은 첫 워드 뒤에 멈춘다.
                 memory, regs = bytearray(content), [address, data[0], 0, data[1]]
                 at = address - base
                 if (good or partial) and writes:
@@ -68,6 +71,7 @@ def test_region_edges(out, quick):
     machine.run(1)
     group.equal(machine.cores[0].active, 1 << 3, "a word that lies half in one region and half in the next one faults")
     # This used to expect a fault or a second access at address 0.  The manual (A3.1) calls it UNPREDICTABLE.
+    # 예전에는 결함이 발생하거나 주소 0에 두 번째 접근이 일어날 것으로 예상했다. 매뉴얼(A3.1)은 UNPREDICTABLE로 규정한다.
     machine = machine_with([('ram', 0xFFFFFF00, 0x100, ())], 0xC80A)
     machine.cores[0].regs[0] = 0xFFFFFFFC
     result = common.attempt(lambda: machine.run(1))
@@ -106,6 +110,7 @@ def test_devices(out, quick):
         group.equal(wrong, [], f"{name} at every address of a 10-byte device and around it")
 
     # A callback may raise Fault: the core that made the access takes the HardFault, the others do not notice.
+    # 콜백이 Fault를 일으킬 수 있다. 접근한 코어가 HardFault를 처리하고 다른 코어에는 영향이 없다.
     from kwemu.errors import Fault
 
     def refuse(address, width, core):
@@ -165,6 +170,7 @@ def test_rom(out, quick):
     machine.write32(0x180, 0xCAFEF00D)
     group.equal(machine.read32(0x180), 0xCAFEF00D, "the host programs ROM")
     # An interrupt cannot push its frame into ROM: a derived HardFault takes its place, without a frame of its own.
+    # 인터럽트 프레임을 ROM에 쌓을 수 없어 파생된 HardFault가 대신 실행된다. 자체 프레임은 없다.
     machine = machine_with([], 0xBF00)
     cpu, before = machine.cores[0], machine.read_bytes(0, 0x200)
     cpu.sp = 0x180

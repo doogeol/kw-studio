@@ -26,6 +26,7 @@ class Id(ToolTest):
         self.assertTrue(all(0 <= v < 1 << 32 for v in values))
         self.assertEqual(len(set(values)), 1000)
         self.assertRaises(TypeError, id32, 'text')              # the caller chooses the encoding
+                                                                # 호출자가 인코딩을 고른다.
 
 
 if __name__ == '__main__':

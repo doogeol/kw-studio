@@ -1,4 +1,5 @@
-/* Driver of the made-up device acme,latch: writes the value of the board once. */
+/* Driver of the made-up device acme,latch: writes the value of the board once.
+ * 가상 장치 acme,latch의 드라이버다. 보드가 지정한 값을 한 번 쓴다. */
 #include <kw/dtcfg/acme_latch.h>
 #include <kw/reg.h>
 

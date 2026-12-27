@@ -41,24 +41,32 @@ import zlib
 
 from kwelf import EM_ARM, PT_LOAD, Elf, ElfError, remove_report
 from kwmod import KINDS                     # the CPU kinds: name -> (number, machine, ..., build attributes)
+                                            # CPU 종류별 이름과 (번호, 머신, ..., 빌드 속성)의 대응 관계
 
 MAGIC, HEADER_VERSION, FIRMWARE = 0x474D494B, 1, 2
 TYPES = {1: 'BL1', FIRMWARE: 'firmware'}
 BLOCK, STATE_AT, PAYLOAD_AT = 512, 0x200, 0x1000
 SLOT_SIZE = 0x70000                         # of a firmware slot
+                                            # 펌웨어 slot의 정보
 ROOM = SLOT_SIZE - PAYLOAD_AT               # payload and signature block, each rounded up to whole blocks
+                                            # 페이로드와 서명 블록의 크기를 각각 블록 단위로 올림한다.
 MAX_SIGNATURE = 4096
 # magic, hdr_version, type, cpu, n_ids, flags_opt, flags_req, payload_size, load_addr, entry, version, rollback, min_bl1,
 # min_rom, sig_size, stamp, payload_crc, ids[8], reserved, hdr_crc
+# 필드 순서는 magic, hdr_version, type, cpu, n_ids, flags_opt, flags_req, payload_size, load_addr, entry, version, rollback,
+# min_bl1, min_rom, sig_size, stamp, payload_crc, ids[8], reserved, hdr_crc다.
 HEADER = struct.Struct('<I4B2H6I2H2I16H44xI')
 FIELDS = ('magic hdr_version type cpu n_ids flags_opt flags_req payload_size load_addr entry version rollback min_bl1 min_rom '
           'sig_size stamp payload_crc').split()
 CONFIRM, TRIAL, TRIED = 0x4B4F4B4F, 0x4C495254, 0x44495254      # a state word is set when it is hdr_crc ^ this
+                                                                # 상태 워드가 hdr_crc와 이 값을 XOR한 결과와 같으면 설정된 상태다.
 TRIED_AT = (32, 48, 64, 80)                 # in the state record, where the confirm word is at 0 and the trial word at 16
+                                            # 상태 레코드에서 confirm 워드는 0, trial 워드는 16에 있다.
 REJECT = {0x10: 'read', 0x11: 'magic', 0x12: 'header version', 0x13: 'header CRC', 0x14: 'type', 0x15: 'required features',
           0x16: 'CPU kind', 0x17: 'identity', 0x18: 'range', 0x19: 'ROM version', 0x1A: 'BL1 version', 0x1B: 'rollback',
           0x20: 'read payload', 0x21: 'payload CRC'}
 # layout -> {slot: (file suffix, where, byte offset there)}
+# 레이아웃별 {slot: (파일 접미사, 위치, 해당 위치에서의 바이트 오프셋)}
 PLACES = {1: {3: ('.boot1', 'eMMC boot area 1', 0x10000), 4: ('.boot2', 'eMMC boot area 2', 0x10000)},
           2: {3: ('', 'eMMC user area', 0x120000), 4: ('', 'eMMC user area', 0x190000)},
           3: {3: ('', 'SPI NOR', 0x020000), 4: ('', 'SPI NOR', 0x090000)}}
@@ -114,6 +122,8 @@ def range_error(h, code_ram, loader_size):
 
 # code: 0 = usable, else that of contract 2.3; crc_fits: None when the file does not hold the payload; extra: bytes behind
 # the image, which the updater refuses; unchecked: what needed a fact that was not given.
+# code는 0이면 사용 가능하며 나머지는 규약 2.3을 따른다. 파일에 페이로드가 없으면 crc_fits는 None이다. extra는 이미지 뒤에 붙은
+# 바이트로, 업데이터는 이를 거부한다. unchecked는 필요한 정보가 없어 검사하지 못한 항목이다.
 Verdict = collections.namedtuple('Verdict', 'code reason crc_fits extra unchecked')
 
 
@@ -195,6 +205,7 @@ def slot_state(data):
 
 
 # ---- pack
+# ---- 패킹(pack)
 
 
 def elf_payload(elf, cpu):
@@ -212,6 +223,7 @@ def elf_payload(elf, cpu):
         raise ImageError(f'{elf.path}: stores nothing: no loadable segment has contents')
     load, end = parts[0][0], max(paddr + size for paddr, _, size in parts)
     if end - load > ROOM:                               # before the gaps are filled
+                                                        # 빈 구간을 채우기 전
         raise ImageError(f'{elf.path}: {load:#x}..{end:#x} are {end - load} bytes, a slot has room for {ROOM}')
     payload, at = b'', load
     for paddr, offset, size in parts:
@@ -234,6 +246,7 @@ def check_vectors(payload, load, entry, data_ram):
     if not start & 1 or not load <= start - 1 < load + len(payload):
         raise ImageError(f'vector table at {entry:#x}: the start address {start:#010x} is not a Thumb function of the payload')
     if data_ram and not data_ram[0] < stack <= data_ram[0] + data_ram[1]:       # the stack grows down from its end
+        # 스택은 끝에서 낮은 주소 쪽으로 자란다.
         raise ImageError(f'vector table at {entry:#x}: the initial stack pointer {stack:#010x} is outside data RAM')
 
 
@@ -262,6 +275,7 @@ def build(payload, load, entry, a, notes):
                            a.rollback, a.min_bl1, a.min_rom, len(signature), stamp, zlib.crc32(payload), *ids, 0)
         crc = zlib.crc32(head[:-4])
         # an erased state record, all 0 or all 1, must never read as "confirmed", "trial" or "tried"
+        # 지워진 상태 레코드(모두 0 또는 모두 1)를 "confirmed", "trial", "tried" 중 하나로 해석하면 안 된다.
         if all(crc ^ mark not in (0, 0xFFFFFFFF) for mark in (CONFIRM, TRIAL, TRIED)):
             break
         stamp = (stamp + 1) & 0xFFFFFFFF
@@ -271,6 +285,7 @@ def build(payload, load, entry, a, notes):
     if reason:
         raise ImageError(reason)
     if number < 0x10:                                   # Cortex-M: the entry is a vector table
+                                                        # Cortex-M의 진입점은 벡터 테이블이다.
         check_vectors(payload, load, entry, a.data_ram)
     state = bytearray(b'\xff' * BLOCK)
     if a.state != 'new':
@@ -296,6 +311,7 @@ def read_file(path):
 
 def cmd_pack(a):
     remove_report(a.output)                             # no file of an earlier run when this one is refused
+                                                        # 이번 실행이 거부되면 이전 실행에서 만든 파일도 남기지 않는다.
     remove_report(a.to_sign)
     if a.raw:
         payload, load = read_file(a.raw), a.load
@@ -319,6 +335,7 @@ def cmd_pack(a):
 
 
 # ---- info, verify, medium
+# ---- 정보 조회, 검증, 매체(info, verify, medium)
 
 
 def id_text(h):
@@ -376,6 +393,7 @@ def cmd_medium(a):
     if len(slots) != len(a.slot):
         raise ImageError('--slot: a slot is named twice')
     files = {}                                          # path -> (where, address, contents)
+                                                        # 경로별 (위치, 주소, 내용)
     for slot, path in sorted(slots.items()):
         data = read_file(path)
         state = slot_state(data)
@@ -392,10 +410,15 @@ def cmd_medium(a):
 
 
 # ---- send
+# ---- 전송(send)
 
 WORDS = {'bl1': 1, 'fw': FIRMWARE}          # the word of the shell command: the type of the image
+                                            # 셸 명령에서 이미지 종류를 나타내는 단어
 ANSWER = 15                                 # seconds until the shell answers a command or judges the finished image
+                                            # 셸이 명령에 응답하거나 완성된 이미지를 판정할 때까지의 시간(초)
 ERASE = 90                                  # seconds until a flash has erased the largest slot: 112 sectors of 400 ms, twice
+                                            # 플래시에서 가장 큰 slot을 지우는 시간(초)이다. 섹터 112개를 각각 400 ms씩 두 번
+                                            # 지운다.
 
 
 class SerialPort:
@@ -447,6 +470,7 @@ def upload(port, data, word, downgrade=False, force=False, say=lambda text: None
     """The two steps of "update put" with the image file `data`. port: an object with read(seconds) and write(data) as
     SerialPort has them. Returns the text of the refusal, None when the image is installed."""
     seen = b''                                          # from the line that is not complete yet
+                                                        # 아직 완성되지 않은 줄에서 가져온다.
 
     def answer(seconds):
         """The next line that means something to this command: a prompt '>N', or its result. Other threads print, too."""
@@ -470,6 +494,7 @@ def upload(port, data, word, downgrade=False, force=False, say=lambda text: None
         return f'{text}; {answer(ANSWER)}' if text.startswith('refused: ') else text
 
     port.write(b'\x03')                                 # drops what somebody has typed
+                                                        # 누군가 입력해 둔 내용은 버린다.
     port.write(f'update put {word} {len(data)}{" down" * downgrade}{" force" * force}\r'.encode())
     for part, seconds in ((data[:BLOCK], ANSWER), (data[BLOCK:], ERASE)):
         text = answer(seconds)
@@ -480,6 +505,7 @@ def upload(port, data, word, downgrade=False, force=False, say=lambda text: None
         say(f'{len(part)} bytes')
         port.write(part)
     # Most of the last part is still on its way, at 9600 baud 960 bytes in a second.
+    # 마지막 부분은 대부분 아직 전송 중이다. 9600 baud에서는 초당 960바이트를 보낸다.
     text = answer(ANSWER + len(data) // 900)
     return None if text == 'ok' else refusal(text)
 
@@ -503,6 +529,7 @@ def cmd_send(a):
 
 
 # ---- command line
+# ---- 명령행
 
 
 def number(bits):
@@ -512,6 +539,7 @@ def number(bits):
             raise argparse.ArgumentTypeError(f'{text}: must be 0..{(1 << bits) - 1:#x}')
         return value
     parse.__name__ = 'number'                           # argparse: "invalid number value"
+                                                        # argparse의 "invalid number value" 오류
     return parse
 
 

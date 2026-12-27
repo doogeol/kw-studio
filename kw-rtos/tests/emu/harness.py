@@ -17,10 +17,14 @@ ROM_BASE, ROM_SIZE, RAM_BASE, RAM_SIZE, CONSOLE = 0x00000000, 0x40000, 0x2000000
 
 # Machine steps after which run_arm() gives up on a program.  The longest one of the full suite, t_int at -O0, takes
 # 76 million; the limit ends a program that loops for ever after a minute or two.
+# run_arm()이 프로그램 실행을 포기할 때까지 허용할 머신 단계 수다. 전체 테스트에서 가장 긴 -O0의 t_int는 7,600만 단계가 걸린다. 이
+# 한도면 무한 루프에 빠진 프로그램도 1~2분 뒤 끝난다.
 MAX_STEPS = 500_000_000
 threads = 1                                         # compilers and host programs at the same time; set by run_all.py
+                                                    # 동시에 실행할 컴파일러와 호스트 프로그램 수다. run_all.py에서 정한다.
 
 # Layout of the assembly tests: vectors and code in ROM; .data is loaded straight into RAM (no start code).
+# 어셈블리 테스트 배치다. 벡터와 코드는 ROM에 두며 시작 코드 없이 .data를 RAM으로 직접 로드한다.
 ASM_LD = """
 MEMORY { ROM (rx) : ORIGIN = 0x00000000, LENGTH = 0x40000  RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 0x40000 }
 SECTIONS {
@@ -37,6 +41,7 @@ class Group:
     def __init__(self, name):
         self.name, self.checks, self.failures, self.notes, self.messages = name, 0, 0, [], []
         self.skipped = None                                 # see skip()
+                                                            # skip()을 본다.
 
     def check(self, ok, what):
         self.checks += 1
@@ -121,9 +126,11 @@ def machine_for(elf_path, ncores=1, fill=0, **options):
 
 
 # ---- differential C tests: the same source for Cortex-M0 (run in the simulator) and for the host ---------
+# ---- C 차등 테스트다. Cortex-M0용(시뮬레이터에서 실행)과 호스트용으로 같은 소스를 쓴다.
 
 CRT = os.path.join(HERE, 'crt')
 C_FLAGS = ['-std=c11', '-fwrapv', '-fno-strict-aliasing', '-funsigned-char', '-Wall', '-I', CRT, '-I', os.path.join(ROOT, 'include')]       # kw/kw_export.h, for lib/libc/string.c
+    # lib/libc/string.c에 필요한 kw/kw_export.h
 
 
 def build_arm(out, name, source, level, defines=()):
@@ -144,6 +151,7 @@ def build_host(out, name, source, level='-O1', defines=()):
 def run_host(exe):
     """(output bytes, exit status) of a host program."""
     result = subprocess.run([exe], capture_output=True, timeout=600)     # a safety net only: the machine may be busy
+        # 머신이 바쁠 수 있으므로 최후의 안전장치로만 쓴다.
     return result.stdout, result.returncode
 
 

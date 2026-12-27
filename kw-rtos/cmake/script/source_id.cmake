@@ -1,13 +1,20 @@
 # Writes the header that says from which commit an image is built (kw_source_id_target() in cmake/kw_image.cmake):
+# 이미지를 빌드한 커밋을 나타내는 헤더를 쓴다(cmake/kw_image.cmake의 kw_source_id_target()).
 #
 #   cmake "-DROOTS=<directory>[;<directory>]..." -DOUT=<kw_build_info.h> -P source_id.cmake
+# 실행 형식은 cmake "-DROOTS=<directory>[;<directory>]..." -DOUT=<kw_build_info.h> -P source_id.cmake다.
 #
 # KW_SOURCE_ID     the first 8 hex digits of the commit of the first directory, as a number; 0: unknown
 # KW_SOURCE_FLAGS  KW_IMAGE_F_* of kw/ident.h: 1 a file in one of the directories is changed or new, 4 there is no commit
+# KW_SOURCE_ID는 첫 디렉터리 커밋의 앞 8자리 16진수를 숫자로 나타낸 값이다. 0이면 미상이다. KW_SOURCE_FLAGS는 kw/ident.h의
+# KW_IMAGE_F_*로 1이면 디렉터리 중 하나에 변경되거나 새로 생긴 파일이 있고 4이면 커밋이 없다.
 #
 # The environment variables KW_SOURCE_ID (hex digits, at least 8) and KW_SOURCE_FLAGS (a number) win: an exported tree has
 # no repository. The file is written only when its text changes.
+# 내보낸 트리에는 저장소가 없으므로 환경 변수 KW_SOURCE_ID(16진수 8자리 이상)와 KW_SOURCE_FLAGS(숫자)를 우선한다. 파일은 텍스트가
+# 바뀔 때만 쓴다.
 cmake_minimum_required(VERSION 3.21)             # a script starts without policies, and file(CONFIGURE) warns about that
+                                                 # 스크립트는 정책 없이 시작해 file(CONFIGURE)가 경고를 낸다.
 set(id "$ENV{KW_SOURCE_ID}")
 set(flags "$ENV{KW_SOURCE_FLAGS}")
 if(id STREQUAL "")
@@ -16,8 +23,10 @@ if(id STREQUAL "")
   execute_process(COMMAND git -C ${root} rev-parse --verify HEAD RESULT_VARIABLE rc OUTPUT_VARIABLE id
                   ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
   # HEAD:./ is the directory inside the commit: a copy of the sources somewhere below another repository is not in it.
+  # HEAD:./는 커밋 안의 디렉터리다. 다른 저장소 아래 어딘가에 복사한 소스는 그 커밋에 속하지 않는다.
   execute_process(COMMAND git -C ${root} rev-parse --verify HEAD:./ RESULT_VARIABLE outside OUTPUT_QUIET ERROR_QUIET)
   if(rc OR outside)                               # no git, no repository, or not in its last commit
+                                                  # git이나 저장소가 없거나 마지막 커밋에 포함되지 않았다.
     set(id 00000000)
     set(flags 4)
   else()
@@ -26,6 +35,7 @@ if(id STREQUAL "")
       execute_process(COMMAND git -C ${dir} --no-optional-locks status --porcelain -- . RESULT_VARIABLE rc OUTPUT_VARIABLE changes
                       ERROR_QUIET)
       if(outside OR rc OR NOT changes STREQUAL "")    # outside: no commit holds this directory, nobody knows its state
+                                                      # 외부 디렉터리는 어떤 커밋에도 없어 상태를 알 수 없다.
         set(flags 1)
       endif()
     endforeach()

@@ -1,6 +1,6 @@
 /*
  * One RAM disk: the driver is in the image. An overlay of boards/sim/board.dts.
- */
+ * RAM 디스크 한 개이며 드라이버가 이미지에 포함된다. boards/sim/board.dts의 오버레이다. */
 / {
 	ramdisk0: ramdisk0 {
 		compatible = "kw,ramdisk";

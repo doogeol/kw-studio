@@ -43,14 +43,19 @@ from kwemu.elf import Elf                                                       
 QEMU = 'qemu-system-arm'
 NAMES = ('shift', 'ram', 'block', 'entry', 'exit', 'expect', 'text', 'input', 'stack', 'files', 'output', 'limit')
 PSRAM = {'mps2-an500': 0x60000000}                                              # 16 MB: Arm DAI 0500, memory map
+    # 16 MB는 Arm DAI 0500의 메모리 맵을 따른다.
 PSRAM_ELSE = 0x21000000                                                         # Arm DAI 0385D, table 3-1
+    # Arm DAI 0385D의 표 3-1
 FILL = 0xA5                                                                     # of RAM before the start
+    # 시작 전 RAM 값
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')
 INFO = 4                                                                        # information block: kw/boot_share.h
+    # 정보 블록은 kw/boot_share.h를 본다.
 INFO_FIELDS = {'version': (0, 4), 'rom': (4, 4), 'medium': (8, 1), 'reset': (9, 1), 'cores': (10, 1), 'flags': (11, 1),
                'bl1_how': (13, 1), 'fw_how': (15, 1), 'clk_hz': (24, 4), 'crc': (28, 4)}
 INFO_USUAL = {'version': 1, 'rom': 0x4B7F0001, 'medium': 4, 'reset': 1, 'cores': 1, 'fw_how': 4}
 WALL = 900                                                                      # seconds: a paused process is not a hung one
+    # 초 단위다. 일시 정지된 프로세스를 멈춰 버린 것으로 보지 않는다.
 
 
 class Image:

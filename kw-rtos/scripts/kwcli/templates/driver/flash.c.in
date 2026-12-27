@@ -4,14 +4,15 @@ A flash memory of 4 KiB, one cell per word, erased in one piece.
 #include <kw/guard.h>
 == members
     struct kw_drv_wait wait;
-    kw_drv_mutex_t lock;            /* one call at a time */
+    kw_drv_mutex_t lock;            /* one call at a time / 한 번에 한 호출만 */
 == proto
 
-#define @UP@_SIZE 4096u             /* bytes */
+#define @UP@_SIZE 4096u             /* bytes / 바이트 수 */
 == run
 yes
 == ops
-/* change: 1 for a write and an erase. */
+/* change: 1 for a write and an erase.
+ * 쓰기와 지우기에서는 change가 1이다. */
 static int @NAME@_begin(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len, int change)
 {
     struct @NAME@_data *d = dev->data;
@@ -21,12 +22,15 @@ static int @NAME@_begin(const struct kw_device *dev, uint32_t off, const void *b
         return KW_ENODEV;
     if (buf == NULL || !kw_span_ok(off, len, @UP@_SIZE))
         return KW_EINVAL;
-    if (change != 0 && kw_guard_latched())                              /* a storage guard has tripped */
+    if (change != 0 && kw_guard_latched())                              /* a storage guard has tripped
+         * 저장 장치 가드가 작동했다. */
         return KW_EGUARD;
     if (change != 0 && kw_guard_write(dev, 0, off, len) != KW_OK)
-        return KW_EPERM;                                                /* a boot slot, or another area that is closed */
+        return KW_EPERM;                                                /* a boot slot, or another area that is closed
+             * 부팅 slot 또는 쓰기가 막힌 다른 영역 */
     r = kw_drv_mutex_lock(&d->lock);
-    if (r == KW_OK && !kw_dev_is_ready(dev)) {                          /* it may have changed meanwhile */
+    if (r == KW_OK && !kw_dev_is_ready(dev)) {                          /* it may have changed meanwhile
+         * 그사이 바뀌었을 수 있다. */
         kw_drv_mutex_unlock(&d->lock);
         r = KW_ENODEV;
     }
@@ -61,7 +65,8 @@ static int @NAME@_write(const struct kw_device *dev, uint32_t off, const void *b
 
     if (r != KW_OK)
         return r;
-    for (i = 0; r == KW_OK && i < len; i++) {                           /* programming clears bits, it sets none */
+    for (i = 0; r == KW_OK && i < len; i++) {                           /* programming clears bits, it sets none
+         * 프로그램할 때는 비트를 지울 수만 있고 설정할 수 없다. */
         shift = 8u * ((off + i) & 3u);
         r = @NAME@_run(dev, @UP@_CMD_READ, (off + i) / 4u, &word);
         if (r == KW_OK) {
@@ -117,7 +122,7 @@ struct kw_flash_ops
     return @NAME@_hw_init(dev);
 == suspend
     struct @NAME@_data *d = dev->data;
-    int r = kw_drv_mutex_lock(&d->lock);    /* waits for the call that runs */
+    int r = kw_drv_mutex_lock(&d->lock);    /* waits for the call that runs / 실행 중인 호출이 끝나기를 기다린다. */
 
     if (r != KW_OK)
         return r;

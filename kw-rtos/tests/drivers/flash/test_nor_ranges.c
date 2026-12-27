@@ -1,5 +1,7 @@
 /* Host test of the arithmetic of protected ranges: every printed row of the protection tables of 24 data sheets, then ranges
- * against an independent search over those rows: exact exactly when a row has it, else the smallest row that contains it. */
+ * against an independent search over those rows: exact exactly when a row has it, else the smallest row that contains it.
+ * 보호 범위 계산을 호스트에서 테스트한다. 데이터시트 24개의 보호 표에 인쇄된 모든 행을 확인한 뒤 독립적으로 표를 검색한 결과와
+ * 각 범위를 비교한다. 정확히 일치하는 행이 있을 때만 일치로 반환하고 없으면 요청 범위를 포함하는 가장 작은 행을 반환한다. */
 #include <stdio.h>
 #include <string.h>
 #include "flash/spi_nor_parts.h"
@@ -15,7 +17,8 @@ static const struct row rows[] = {
 #include "nor_sheet_rows.h"
 };
 #define N (sizeof rows / sizeof rows[0])
-#define QUESTIONS 60000u                    /* random ranges per chip and state of the bottom bit */
+#define QUESTIONS 60000u                    /* random ranges per chip and state of the bottom bit
+                                             * 칩과 bottom 비트 상태별 무작위 범위 수 */
 
 static uint32_t rnd(void)
 {
@@ -53,7 +56,8 @@ int main(void)
         spi_nor_bp_range(rows[i].size, rows[i].rule_b, rows[i].code, r);
         if (r[0] == rows[i].lo && r[1] == rows[i].hi)
             continue;
-        /* This sheet contradicts itself in the rows "complement, 4 KiB steps, n = 6": such codes are never written. */
+        /* This sheet contradicts itself in the rows "complement, 4 KiB steps, n = 6": such codes are never written.
+         * 이 데이터시트의 "보수, 4 KiB 간격, n = 6" 행들은 서로 모순된다. 해당 코드는 절대 쓰지 않는다. */
         if (strcmp(rows[i].part, "PY25Q32HB") == 0 && (rows[i].code & 0x47u) == 0x46u)
             twisted++;
         else
@@ -68,7 +72,9 @@ int main(void)
         part = rows[i].part;
         chips++;
         sizes |= size;
-        for (b = 0; b <= rule_b; b++) {                 /* rule B: the bottom bit as it is, once 0 and once 1 */
+        for (b = 0; b <= rule_b; b++) {                 /* rule B: the bottom bit as it is, once 0 and once 1
+                                                         * 규칙 B는 bottom 비트를 그대로 둔다. 0일 때와 1일 때 각각 한 번씩
+                                                         * 검사한다. */
             nset = 0;
             for (j = i; j < N && strcmp(rows[j].part, part) == 0; j++) {
                 spi_nor_bp_range(size, rule_b, rows[j].code, r);
@@ -82,7 +88,8 @@ int main(void)
                 uint32_t lo = rnd() % n, len = 1u + rnd() % (n - lo);
 
                 if (k % 3u == 1u)
-                    lo = 0;                             /* ranges at an end are the ones that chips have */
+                    lo = 0;                             /* ranges at an end are the ones that chips have
+                                                         * 칩이 제공하는 범위는 한쪽 끝에 붙어 있다. */
                 else if (k % 3u == 2u)
                     lo = n - len;
                 if ((k & 4u) != 0u)
@@ -91,7 +98,7 @@ int main(void)
                     len = n - lo;
                 ask(size, rule_b, b ? NOR_C_BOTTOM : 0u, lo << 12, (lo + len) << 12, &wrong, &exact);
             }
-            for (k = 0; k < nset; k++)                  /* and every range of the sheet */
+            for (k = 0; k < nset; k++)                  /* and every range of the sheet / 데이터시트의 모든 범위도 검사한다. */
                 if (set[k][0] != set[k][1])
                     ask(size, rule_b, b ? NOR_C_BOTTOM : 0u, set[k][0], set[k][1], &wrong, &exact);
         }

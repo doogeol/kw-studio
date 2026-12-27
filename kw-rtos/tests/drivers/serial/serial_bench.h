@@ -1,4 +1,5 @@
-/* The far ends of the simulated serial ports, for the serial tests on the real kernel: feeding, taking, waiting. */
+/* The far ends of the simulated serial ports, for the serial tests on the real kernel: feeding, taking, waiting.
+ * 실제 커널의 직렬 통신 테스트에 쓰는 모의 직렬 포트 반대편이다. 데이터를 넣거나 가져오고 기다린다. */
 #ifndef SERIAL_BENCH_H
 #define SERIAL_BENCH_H
 
@@ -19,7 +20,8 @@
 #define RX KW_CFG_SERIAL_RX_RING
 #define TX KW_CFG_SERIAL_TX_RING
 
-/* Waits, tick by tick, until the condition holds. */
+/* Waits, tick by tick, until the condition holds.
+ * 조건이 충족될 때까지 한 틱씩 기다린다. */
 #define UNTIL(cond) do { \
         uint32_t left_ = 20000; \
         while (!(cond) && left_-- != 0u) \
@@ -31,7 +33,8 @@ static inline uint32_t value(const uint32_t *p) { return __atomic_load_n(p, __AT
 static inline void set(uint32_t *p, uint32_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
 static inline uint32_t add(uint32_t *p, uint32_t n) { return __atomic_add_fetch(p, n, __ATOMIC_SEQ_CST); }
 
-/* ---- a model, used while the cores run ---------------------------------------------------------------- */
+/* ---- a model, used while the cores run ----------------------------------------------------------------
+ * 코어 실행 중 사용하는 모델 */
 struct wire {
     struct xuart_model *m;
     enum { FEED, FEED_ERR, TAKE, ROOM, HOLD, FREEZE, IDLE } op;
@@ -71,7 +74,8 @@ static inline uint32_t wire_idle(struct xuart_model *m) { return wire(m, IDLE, N
 static inline void hold(struct xuart_model *m, uint32_t on) { (void)wire(m, HOLD, NULL, NULL, on); }
 static inline void freeze(struct xuart_model *m, uint32_t on) { (void)wire(m, FREEZE, NULL, NULL, on); }
 
-/* Collects what arrives at the far end until `n` bytes are there, or nothing has come for 2000 ticks. Returns how many. */
+/* Collects what arrives at the far end until `n` bytes are there, or nothing has come for 2000 ticks. Returns how many.
+ * 반대편에 도착한 바이트를 n개 모으거나 2000틱 동안 아무것도 오지 않을 때까지 수집한다. 모은 개수를 반환한다. */
 static inline uint32_t take_all(struct xuart_model *m, void *buf, uint32_t n)
 {
     uint32_t got = 0, r, quiet = 0;
@@ -86,7 +90,8 @@ static inline uint32_t take_all(struct xuart_model *m, void *buf, uint32_t n)
     return got;
 }
 
-/* Puts a model at the address of a node. extra: more than the interrupt line, or NULL. */
+/* Puts a model at the address of a node. extra: more than the interrupt line, or NULL.
+ * 노드의 주소에 모델을 배치한다. extra는 인터럽트 라인 외의 추가 정보 또는 NULL이다. */
 static inline void place(struct xuart_model *m, struct kw_sim_region *r, const struct kw_sim_env *env, uintptr_t base,
                          struct kw_sim_model_cfg cfg, const char *name)
 {

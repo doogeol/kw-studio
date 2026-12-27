@@ -81,6 +81,7 @@ def lint_file(path, name, bindings=None):
         return text.count('\n', 0, offset) + 1
     wake, waits = re.search(r'\bkw_drv_wake\s*\(', text), re.search(r'\bkw_drv_(?:mutex_lock|wait)\s*\(', text)
     # A callback given to kw_dma_request() runs with the lock of the DMA controller held, which does the same.
+    # kw_dma_request()에 넘긴 콜백도 DMA 컨트롤러의 락을 잡은 채 실행하므로 같은 효과가 있다.
     if wake and not re.search(r'\bkw_drv_spin_lock\s*\(|\bkw_dma_request\s*\(', text):
         say(line_of(wake), 'wake-lock', 'kw_drv_wake() without kw_drv_spin_lock(): the handler holds the lock of the driver '
             'from before it reads the cause until after the wake-up')
@@ -104,6 +105,7 @@ def lint_file(path, name, bindings=None):
                 'so wait for an operation in flight' % (m.group(1), without(('suspend', 'remove')),
                                                         waits.group(0).rstrip('( ') + '()'))
     for at, f in unchecked_locks(text) if objects and callbacks else ():     # without them it is not known who may lock
+        # 이 정보가 없으면 누가 락을 잡을 수 있는지 알 수 없다.
         say(line_at(at), 'ready-first', '%s() takes the lock without asking kw_dev_is_ready() before: a device that was '
             'never probed has no lock yet' % f)
     return bad, set(re.findall(r'const\s+struct\s+kw_driver\s+kw_drv_(\w+)\s*=', text))

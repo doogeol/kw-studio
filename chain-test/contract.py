@@ -14,15 +14,22 @@ from dataclasses import dataclass, field, replace
 
 BLOCK = 512
 MAGIC = 0x474D494B                                       # [2.2] "KIMG"
+                                                         # [2.2]의 "KIMG"
 BL1, FIRMWARE = 1, 2                                     # [2.2] type
+                                                         # [2.2]의 종류
 HEADER_SIZE, STATE_AT, PAYLOAD_AT = 128, 0x200, 0x1000   # [2.1]
+                                                         # 계약 [2.1]
 SIG_MAX = 4096
 
 CONFIRM_XOR, TRIAL_XOR, TRIED_XOR = 0x4B4F4B4F, 0x4C495254, 0x44495254             # [2.5]
+    # 계약 [2.5]
 CONFIRM_AT, TRIAL_AT, TRIED_AT = 0x200, 0x210, (0x220, 0x230, 0x240, 0x250)        # [2.5] offsets in the slot, 16 bytes apart
+    # [2.5] slot 내 오프셋은 16바이트 간격이다.
 
 EMMC_BOOT, EMMC_USER, NOR, STREAM = 1, 2, 3, 4           # [3] medium codes
+                                                         # [3] 매체 코드
 PLACES = {                                               # [3] medium -> slot -> (area, byte offset)
+                                                         # [3] 매체와 slot에 따른 영역 및 바이트 오프셋
     EMMC_BOOT: {1: ("boot1", 0), 2: ("boot2", 0), 3: ("boot1", 0x10000), 4: ("boot2", 0x10000)},
     EMMC_USER: {1: ("user", 0x100000), 2: ("user", 0x110000), 3: ("user", 0x120000), 4: ("user", 0x190000)},
     NOR: {1: ("nor", 0x000000), 2: ("nor", 0x010000), 3: ("nor", 0x020000), 4: ("nor", 0x090000)},
@@ -31,18 +38,27 @@ SLOT_SIZE = {1: 0x10000, 2: 0x10000, 3: 0x70000, 4: 0x70000}
 PAIRS = {BL1: (1, 2), FIRMWARE: (3, 4)}
 
 STARTED, USABLE = 0x01, 0x02                             # [2.3]
+                                                         # 계약 [2.3]
 HOW_CONFIRMED, HOW_TRIAL, HOW_LAST, HOW_STREAM = 1, 2, 3, 4                         # [5.2]
+    # 계약 [5.2]
 
 BOOT_WORD = 0x4342574B                                   # [7] r1 at the jump
+                                                         # [7] 점프 시점의 r1
 REQUEST_MAGIC = 0x3151524B                               # [5.3] "KRQ1"
+                                                         # [5.3]의 "KRQ1"
 INFO_AT, INFO_END, REQUEST_AT, GATES_AT = 4, 36, 36, 48  # [5]
+                                                         # 계약 [5]
 RECOVERY = 0x10                                          # [5.3] cmd bit 4
+                                                         # [5.3] cmd의 비트 4
 HANG = b"\xFE\xE7\xFE\xE7"                               # `b .` twice: the program of a stub that only hangs
+                                                         # 멈추기만 하는 스텁 프로그램으로 `b .`을 두 번 쓴다.
 GATE_STOP, GATE_SEEN, GATE_GO = 0x53544F50, 0x5345454E, 0x474F4F4F                  # [5.4]
+    # 계약 [5.4]
 
 
 def crc32(data):
     return zlib.crc32(data) & 0xFFFFFFFF                 # [1] the same CRC; selftest.py holds it against the vectors
+                                                         # [1] 같은 CRC다. selftest.py가 벡터와 대조한다.
 
 
 def rnd(size):
@@ -50,6 +66,7 @@ def rnd(size):
 
 
 # ---- 1. formats -----------------------------------------------------------------------------------------------------------
+# 1. 형식
 
 @dataclass(frozen=True)
 class Header:
@@ -61,10 +78,12 @@ class Header:
     version: int
     payload_crc: int
     ids: tuple                                           # ((chip id, board id), ...) of the valid entries
+                                                         # 유효한 항목의 ((칩 ID, 보드 ID), ...)
     cpu: int = 1
     magic: int = MAGIC
     hdr_version: int = 1
     n_ids: int = None                                    # None = the number of `ids`
+                                                         # None이면 `ids`의 개수다.
     flags_opt: int = 0
     flags_req: int = 0
     rollback: int = 0
@@ -115,10 +134,12 @@ class Image:
     @property
     def stack(self):
         return self.word(self.header.entry)              # [2.2] word 0 of the vector table
+                                                         # [2.2] 벡터 테이블의 워드 0
 
     @property
     def start(self):
         return self.word(self.header.entry + 4) & ~1     # word 1: the first instruction
+                                                         # 워드 1은 첫 명령이다.
 
     @property
     def hangs(self):
@@ -219,6 +240,7 @@ def request_after_bl1(data):
 
 
 # ---- 2. media content ----------------------------------------------------------------------------------------------------------
+# 2. 매체 내용
 
 def slot_bytes(image, confirm=False, trial=False, tried=0):
     """The image file with state words set. The file itself is not repacked."""
@@ -268,6 +290,7 @@ def hanging(kind, chip, version, name="hang"):
 
 
 # ---- 3. what has to happen -------------------------------------------------------------------------------------------------------
+# 3. 일어나야 할 동작
 
 @dataclass(frozen=True)
 class Chip:
@@ -276,19 +299,25 @@ class Chip:
     id: int
     rom_version: int
     rom_board: int                                       # board id the ROM knows, 0 = unknown
+                                                         # ROM이 아는 보드 ID로 0이면 모른다.
     rom: tuple                                           # (base, size)
+                                                         # (기준 주소, 크기)
     code_ram: tuple
     data_ram: tuple
     loader_area: int                                     # bytes at the end of code RAM
+                                                         # 코드 RAM 끝의 바이트 수
     loader_data: int                                     # bytes at the end of data RAM [6]
+                                                         # 데이터 RAM 끝의 바이트 수 [6]
     cores: int
     cpu_kinds: tuple
     clock_hz: int
     devices: dict = field(default_factory=dict, hash=False, compare=False)
     cpu: str = "cortex-m0"                               # what the simulator runs: cortex-m0 or cortex-m3
+                                                         # 시뮬레이터가 실행하는 cortex-m0 또는 cortex-m3
     irq_lines: int = 32
     priority_bits: int = 2
     test_port: bool = True                               # the way of the stand-in firmware to the state words
+                                                         # 대체 펌웨어가 상태 워드에 접근하는 경로
     boards: dict = field(default_factory=dict, hash=False, compare=False)
 
     @property
@@ -306,10 +335,12 @@ class Chip:
 class Loader:
     """What one loader knows when it checks an image [2.3]."""
     name: str                                            # "rom" or "bl1"
+                                                         # "rom" 또는 "bl1"
     chip: Chip
     board: int
     window: tuple
     version: int = 0                                     # of the BL1 itself
+                                                         # BL1 자체의 값
 
     def reject(self, data, kind, slot_size):
         """[2.3] The checks 0x10..0x1A in their order. `data` None = the medium cannot be read.
@@ -351,6 +382,7 @@ class Loader:
 
 
 LOST = b"\xE1\x0C" * (BLOCK // 2)                        # stands in the content of a slot for a block that the device cannot read
+                                                         # slot 내용에서 장치가 읽지 못하는 블록을 나타낸다.
 
 
 def state(data):
@@ -368,6 +400,7 @@ def state(data):
 class Start:
     """One image that has to start."""
     stage: str                                           # "bl1" or "fw"
+                                                         # "bl1" 또는 "fw"
     slot: int
     how: int
     version: int
@@ -378,8 +411,11 @@ class Start:
 class Prediction:
     starts: list
     end: str                                             # "fw", "stream" (the ROM asks with `?`), "bl1-reset" (BL1 found nothing)
+                                                         # "fw", "stream"(ROM이 `?`로 요청), "bl1-reset"(BL1이 아무것도 찾지 못함)
     info: Info                                           # after the last start, or what the rejects are when the ROM asks
+                                                         # 마지막 시작 후의 값 또는 ROM이 요청할 때의 거부 코드
     tried: tuple = None                                  # (slot, n): BL1 sets tried[n] of this slot before it loads it
+                                                         # (slot, n)이면 BL1이 해당 slot을 로드하기 전에 tried[n]을 설정한다.
 
 
 def _pair(loader, content, kind, classes, rejects, trial_of):
@@ -411,6 +447,7 @@ def predict(chip, media, cmd=None, bl1_board=0, trials=1):
     """
     cmd = cmd or 0
     asked = [{1: 1, 2: 2}.get(cmd & 3), {1: 3, 2: 4}.get(cmd >> 2 & 3)]     # 3 is no slot in either field
+        # 두 필드 모두 3은 slot을 뜻하지 않는다.
     info = Info(rom=chip.id << 16 | chip.rom_version, cores=chip.cores, flags=1 if cmd & 0xFF else 0)
     if cmd & RECOVERY:
         return Prediction([], "stream", info)
@@ -418,6 +455,7 @@ def predict(chip, media, cmd=None, bl1_board=0, trials=1):
     for medium, content in media:
         rejects = [0, 0, 0, 0]
         for classes in ("TC", "TCU"):                                       # pass 1, pass 2
+            # 1차, 2차
             for kind in (BL1, FIRMWARE):
                 found = _pair(rom, content, kind, classes, rejects, lambda slot, data: slot in asked)
                 if not found:

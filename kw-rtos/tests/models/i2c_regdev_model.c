@@ -1,4 +1,5 @@
-/* Model of a chip with 256 registers on an I2C bus, see i2c_regdev_model.h. */
+/* Model of a chip with 256 registers on an I2C bus, see i2c_regdev_model.h.
+ * I2C 버스에 연결된 레지스터 256개짜리 칩의 모델이다. i2c_regdev_model.h를 참고한다. */
 #include <string.h>
 #include "i2c_regdev_model.h"
 
@@ -23,7 +24,8 @@ static int write_byte(struct i2c_target *t, uint8_t byte)
     else
         m->reg[m->ptr++] = byte;
     if (m->count == 255u)
-        m->count = 254;                 /* only "the first or a later one" matters from here on */
+        m->count = 254;                 /* only "the first or a later one" matters from here on
+                                         * 여기부터는 첫 번째인지 그 이후인지만 구분하면 된다. */
     return 1;
 }
 

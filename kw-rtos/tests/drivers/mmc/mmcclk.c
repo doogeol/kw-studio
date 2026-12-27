@@ -1,4 +1,5 @@
-/* Driver of "kw,sim-mmcclk": see mmcclk.h. */
+/* Driver of "kw,sim-mmcclk": see mmcclk.h.
+ * "kw,sim-mmcclk"의 드라이버다. mmcclk.h를 참조한다. */
 #include <kw/drivers/clock.h>
 #include "mmcclk.h"
 

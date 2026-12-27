@@ -24,11 +24,15 @@ import ratchet                                                                  
 DATA = os.path.join(ROOT, 'tests', 'tools', 'data')
 PARTS = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc fmt err shell'
 BOARDS = {'ref_m3_r2': 0, 'emu_m0': 1}                  # board -> column of its load limit; r2: the Cortex-M3 with four cores
+                                                        # 보드별 로드 한도 열이다. r2는 코어가 4개인 Cortex-M3다.
 SLACK = 1.03                                            # with GCC 13.3; ratchet.py has more for the bytes of other versions
+                                                        # GCC 13.3 기준이다. 다른 버전의 바이트 수는 ratchet.py에 추가로 있다.
 # Names that only the components define, and the sections that go with it.
+# 해당 구성 요소만 정의하는 이름과 관련 섹션이다.
 OURS = re.compile(r'(__)?kw_(log|crash|sup|recovery|mline|xfer|diag|trig|image_info|build_(id|word))(_|$)|kw_status_')
 SECTIONS = ('.kw_info', '.note.gnu.build-id', '.kw_logstr', '.kw_crash')
 # Option -> what the rules at the end of kw/kw_config.h demand with it.
+# 옵션별로 kw/kw_config.h 끝의 규칙이 함께 요구하는 항목이다.
 INFO, SHELL = {'IMAGE_INFO': 1}, {'SHELL': 1}
 OPTIONS = {'IMAGE_INFO': {}, 'LOG_LEVEL': INFO, 'LOG_TEXT': {}, 'LOG_KEEP': INFO, 'LOG_SYNC': {}, 'COUNTERS': {}, 'MEM_STATS': {},
            'CRASH_RECORD': INFO, 'SUPERVISE': {}, 'RECOVERY': {**INFO, 'CRASH_RECORD': 1}, 'DIAG_SHELL': {**INFO, **SHELL},
@@ -118,6 +122,7 @@ class ZeroCost(BuildSystem):
             guards = {file: option for option, files in re.findall(r'SOURCES_IF KW_CFG_(\w+)\s+([^)\n]*)', f.read()) for file in files.split()}
         options = self.read('ref_m3_r2', 'images', 'off', 'cflags.txt').split('\n')
         options += ['-I', self.at('ref_m3_r2', 'gen', 'source')]       # kw_build_info.h: only sets with the identity have the path
+            # kw_build_info.h의 경로는 식별 정보가 있는 구성에만 있다.
         auto = self.at('ref_m3_r2', 'images', 'off', 'kw_autoconf.h')
         self.assertIn(auto, options)
         with open(auto, encoding='utf-8') as f:
@@ -126,6 +131,7 @@ class ZeroCost(BuildSystem):
         for chosen in [(), *itertools.combinations(OPTIONS, 1), *itertools.combinations(OPTIONS, 2), tuple(OPTIONS)]:
             on = {k: v for name in chosen for k, v in {**OPTIONS[name], name: 1}.items()}
             new = re.sub(rf'^#define KW_CFG_({"|".join(OPTIONS)}|SHELL) .*\n', '', text, flags=re.M)     # the defaults are not in it
+                # 기본값은 포함하지 않는다.
             new = ''.join(f'#define KW_CFG_{name} {value}\n' for name, value in on.items()) + new
             path = self.at('pair.h')
             with open(path, 'w', encoding='utf-8') as f:
@@ -143,6 +149,7 @@ class SpiGuard(BuildSystem):
     IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_spi.c'
     NAMES = {'kw_spi_mem_owner', 'kw_spi_life', 'kw_spi_flash_life', 'kw_spi_not_held', 'kw_spi_pass', 'kw_spi_flash_cs', 'spi_pass'}
     # Bytes of the functions of spi_core.c and of xspi.c on ref_m3, without a flash and with one.
+    # ref_m3에서 플래시가 없을 때와 있을 때 spi_core.c와 xspi.c 함수들의 바이트 수다.
     SIZES = {'without': (602, 1350), 'with_flash': (1030, 1654)}
 
     def test_size(self):
@@ -173,6 +180,8 @@ class EmmcGuard(BuildSystem):
     NAMES = {'kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_pass', 'kw_mmc_life', 'kw_mmc_hosts', 'mmc_doors', 'mmc_rules', 'mmc_switches'}
     # Bytes on ref_m3: functions and constants of mmc_core.c; the operations of the host; kw_dma_start(), on a
     # board with a flash: what class DmaGuard is about is in it.
+    # ref_m3에서 mmc_core.c의 함수와 상수, 호스트 연산, 플래시가 있는 보드의 kw_dma_start()가 차지하는 바이트 수다. DmaGuard
+    # 클래스가 다루는 부분이 여기에 들어 있다.
     SIZES = {'none': (0, 0, 480), 'dw': (1227, 744, 480), 'sdhci': (1227, 932, 480)}
     PARTS = (r'kw_mmc_|mmc_(rules|switches|judge|row|enter|open|close)', r'(dw_mshc|dwcmshc)_(request|set_ios|hw_reset)$', '(kw_dma_start|dma_run)$')
 
@@ -206,6 +215,8 @@ class DmaGuard(BuildSystem):
     DOOR = {'kw_dma_start_owner', 'kw_dma_grants', 'kw_spi_is_mine'}
     # Overlay; bytes on ref_m3: functions and constants of dma_core.c, functions of pl080.c; names. The row `without` is what both had
     # before there was a guard.
+    # 오버레이, ref_m3에서 dma_core.c의 함수와 상수 및 pl080.c 함수의 바이트 수, 이름 순이다. without 행은 보호 기능이 생기기 전
+    # 두 파일의 수치다.
     CASES = {'without': ('zero_cost_dma_none', (996, 986), set()), 'emmc': ('zero_cost_spi', (1438, 1196), NAMES),
              'flash': ('zero_cost_dma_flash', (1880, 1186), NAMES | DOOR)}
 
@@ -231,6 +242,7 @@ class DmaGuard(BuildSystem):
 
 
 for _generator in base.GENERATORS[:1]:                  # what an option costs does not depend on the generator
+                                                        # 옵션 비용은 생성기에 따라 달라지지 않는다.
     globals()['ZeroCostMake'] = type('ZeroCostMake', (ZeroCost, unittest.TestCase), {'generator': _generator, '__module__': __name__})
     globals()['EmmcGuardMake'] = type('EmmcGuardMake', (EmmcGuard, unittest.TestCase), {'generator': _generator, '__module__': __name__})
     globals()['DmaGuardMake'] = type('DmaGuardMake', (DmaGuard, unittest.TestCase), {'generator': _generator, '__module__': __name__})

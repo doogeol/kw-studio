@@ -1,6 +1,6 @@
 /*
  * test_drv_race.c: the devices of drvtest.overlay.dts without those whose built-in drivers live in test_drv_core.c.
- */
+ * test_drv_race.c는 drvtest.overlay.dts의 장치 중 내장 드라이버가 test_drv_core.c에 있는 장치를 뺀다. */
 /delete-node/ &cons;
 /delete-node/ &aon;
 /delete-node/ &tab0;

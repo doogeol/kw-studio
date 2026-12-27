@@ -12,7 +12,17 @@
  * and no access to a device. T13 runs whole starts and requests that pass a boundary, and wants no forbidden access
  * (judge_read() of bus.c); tools.guard_mutants takes guards out of the sources and runs both again.
  *
- * What is right is computed here in 64 bits, where nothing wraps, and not with the functions of the ROM. */
+ * What is right is computed here in 64 bits, where nothing wraps, and not with the functions of the ROM.
+ * T12, T13은 헤더의 숫자가 매체 회선이나 RAM에 도달하기까지 거치는 보호 검사를 확인한다. 각 검사는 다른 함수에서 자체 한도를
+ * 사용한다. R1은 hdr_check()가 크기, 로드 주소, 진입점을 slot 및 코드 RAM과 비교한다. I는 examine()과 rom_boot_pair()가 slot
+ * 번호와 최대 두 개라는 개수 제한을 확인한다. R2는 medium_read()가 slot 번호와 요청 블록의 slot 범위를 검사한다. R3는
+ * kw_mmc_read()와 kw_flash_read()가 첫 블록과 블록 번호를 각각 매체의 slot과 비교한다. R4는 load()가 RAM에 쓰기 직전에 RAM
+ * 위치와 진입점을 다시 확인한다. 주소의 의미를 결정하는 정보도 보호한다. 열린 매체와 eMMC 드라이버의 장치 정보를 두 번 보관해
+ * 명령을 보내기 전에 잘못된 쓰기를 감지한다. eMMC가 알려 준 주소 방식과 실제 동작을 대조하고 내용이 반복되는 NOR도 감지한다.
+ * 앞 검사가 정상이라면 뒤 검사에 잘못된 수가 도달하지 않으므로 T12는 각 검사를 직접 호출한다. 거부 응답을 받고 장치에 접근하지
+ * 않아야 한다. T13은 전체 부팅과 경계를 넘는 요청을 실행해 금지된 접근이 없는지 검사한다(bus.c의 judge_read()).
+ * tools.guard_mutants는 소스에서 보호 검사를 빼고 두 테스트를 다시 실행한다. 기대 결과는 ROM 함수 없이 여기서 오버플로가 없는
+ * 64비트 연산으로 계산한다. */
 #include "harness.h"
 #include "tests.h"
 #include "mkimg.h"
@@ -23,16 +33,20 @@
 #define SIZE   ((uint32_t)KW_DT_CODE_RAM_SIZE)
 #define MEDIUM (KW_DT_BOOT_NOR ? 3u : (uint32_t)KW_DT_BOOT_EMMC)
 
-uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t type);          /* rom_image.c: KW_HOST_STATIC */
+uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t type);          /* rom_image.c: KW_HOST_STATIC
+     * rom_image.c의 KW_HOST_STATIC */
 uint32_t load(uint32_t slot, const struct kw_img_hdr *h);
-extern uint32_t medium_is[2];                                           /* rom_medium.c: KW_HOST_STATIC */
+extern uint32_t medium_is[2];                                           /* rom_medium.c: KW_HOST_STATIC
+     * rom_medium.c의 KW_HOST_STATIC */
 #if KW_DT_BOOT_EMMC
-extern uint32_t mmc_state[2];                                           /* mmc_core.c: the same */
+extern uint32_t mmc_state[2];                                           /* mmc_core.c: the same / mmc_core.c도 같다 */
 #endif
 
-static uint8_t buf[0x100000] __attribute__((aligned(4)));               /* the slots of a medium: more than any request that passes */
+static uint8_t buf[0x100000] __attribute__((aligned(4)));               /* the slots of a medium: more than any request that passes
+     * 한 매체의 slot으로 통과하는 어떤 요청보다 크다 */
 
-/* --- Numbers at which a check can be wrong: around a limit, around the powers of two, around 2^32 / 512 --- */
+/* --- Numbers at which a check can be wrong: around a limit, around the powers of two, around 2^32 / 512 ---
+ * 한도 주변, 2의 거듭제곱 주변, 2^32 / 512 주변에서 검사 오류가 날 수 있는 수 */
 struct edges { uint32_t v[96], n; };
 
 static void edge(struct edges *e, uint64_t v)
@@ -40,7 +54,8 @@ static void edge(struct edges *e, uint64_t v)
     uint32_t i;
 
     if (v >> 32)
-        v = (uint32_t)v;                                /* limit - x below 0: a large number, which is one more of these */
+        v = (uint32_t)v;                                /* limit - x below 0: a large number, which is one more of these
+                                                         * limit - x가 0보다 작으면 큰 수가 되어 사례 하나가 더 생긴다 */
     for (i = 0; i < e->n; i++)
         if (e->v[i] == v)
             return;
@@ -77,7 +92,8 @@ static void edges_of(struct edges *e, uint32_t limit, uint32_t unit)
         edge(e, more[i]);
 }
 
-/* --- What is right --- */
+/* --- What is right ---
+ * 기대 결과 */
 
 static uint64_t blocks64(uint64_t n)
 {
@@ -98,12 +114,16 @@ static int header_right(uint32_t type, uint32_t payload, uint32_t sig, uint32_t 
 
 static const uint16_t sigs[] = { 0, 1, 511, 512, 513, 4095, 4096, 4097, 0x8000, 0xFFFF };
 
-/* --- T12 --- */
+/* --- T12 ---
+ * T12 테스트 */
 
-static uint32_t medium, seen;           /* parameters of the parts below; device_accesses() before a call */
+static uint32_t medium, seen;           /* parameters of the parts below; device_accesses() before a call
+                                         * 아래 부분의 매개변수와 호출 전 device_accesses() 값 */
 
 /* The result of a call that has to be refused, or not. 0 = as expected. A part ends at its first failure: with a guard taken out
- * the next call may read for minutes. */
+ * the next call may read for minutes.
+ * 거부해야 하거나 허용해야 하는 호출의 결과다. 0이면 예상대로다. 보호 검사를 제거하면 다음 호출이 몇 분간 읽을 수 있어 각
+ * 부분은 첫 실패에서 끝낸다. */
 static int wrong(int refused, int right, const char *what, uint32_t a, uint32_t b, uint32_t c)
 {
     if (refused == right)
@@ -115,7 +135,8 @@ static int wrong(int refused, int right, const char *what, uint32_t a, uint32_t 
     return 1;
 }
 
-/* Something to read in every slot, different in each block. */
+/* Something to read in every slot, different in each block.
+ * 모든 slot에 읽을 내용을 두고 블록마다 다르게 한다. */
 static void fill_slots(uint32_t m)
 {
     uint32_t slot, i, len;
@@ -130,7 +151,9 @@ static void fill_slots(uint32_t m)
 }
 
 /* Block numbers behind a first block, for a driver whose slots lie in [from, to): at the end of the slots, and those whose sum with
- * the first block wraps to 0, to the beginning and to the last block of the slots, or does so once it is a byte address. */
+ * the first block wraps to 0, to the beginning and to the last block of the slots, or does so once it is a byte address.
+ * slot이 [from, to)에 있는 드라이버에서 첫 블록 뒤에 적용할 블록 번호다. slot 끝에 해당하는 번호와, 첫 블록에 더하면
+ * 오버플로로 0이나 slot의 시작 또는 마지막 블록이 되는 번호, 바이트 주소로 바꿀 때 그렇게 되는 번호를 쓴다. */
 static void first_blocks(struct edges *b, uint32_t first, uint32_t from, uint32_t to)
 {
     const uint32_t v[] = { 0, 1, 7, 8, to - first - 1, to - first, to - first + 1, 0u - first, from - first, to - 1 - first,
@@ -142,7 +165,8 @@ static void first_blocks(struct edges *b, uint32_t first, uint32_t from, uint32_
         edge(b, v[i]);
 }
 
-/* R1: every pair of payload size and place, and of size and signature; every entry. */
+/* R1: every pair of payload size and place, and of size and signature; every entry.
+ * R1에서 페이로드 크기와 위치, 크기와 서명의 모든 조합 및 모든 진입점을 검사한다. */
 static void ask_header(uint32_t slot, uint32_t payload, uint32_t sig, uint32_t place, uint32_t entry)
 {
     static uint8_t file[4096 + 512];
@@ -188,11 +212,13 @@ static void header_part(void)
             edge(&entry, BASE + 0x1000 - 4 + i);
         for (i = 0; i < entry.n; i++)
             ask_header(slot, 1500, 0, BASE + 0x1000, entry.v[i]);
-        ask_header(slot, 1500, 0, BASE + 0x1002, BASE + 0x1004);        /* the place alone is no multiple of 4 */
+        ask_header(slot, 1500, 0, BASE + 0x1002, BASE + 0x1004);        /* the place alone is no multiple of 4
+             * 위치만 4의 배수가 아니다 */
     }
 }
 
-/* R2: every slot number and every pair of first block and number of blocks. What passes has the bytes of the slot. */
+/* R2: every slot number and every pair of first block and number of blocks. What passes has the bytes of the slot.
+ * R2에서 모든 slot 번호와 첫 블록 및 블록 수의 모든 조합을 검사한다. 통과하면 해당 slot의 바이트가 있어야 한다. */
 static void window_part(void)
 {
     static const uint32_t slots[] = { 1, 2, 3, 4, 0, 5, 6, 255, 256, 0x10001, 0x80000001u, 0xFFFFFFFFu };
@@ -214,9 +240,11 @@ static void window_part(void)
                 n = e.v[k];
                 right = slot <= 4 && (uint64_t)blk + n <= len;
                 if (right && n && (!slot || medium == 4))
-                    continue;                                   /* no slot, or a stream without a sender */
+                    continue;                                   /* no slot, or a stream without a sender
+                                                                 * slot이 없거나 송신자가 없는 스트림 */
                 if (right && n > 2 && !(slot & 1u && !blk && n == len))
-                    continue;                                   /* one long read in each size of slot is enough */
+                    continue;                                   /* one long read in each size of slot is enough
+                                                                 * slot 크기마다 긴 읽기 한 번이면 충분하다 */
                 seen = device_accesses();
                 r = medium_read(slot, blk, n, buf);
                 if (wrong(r != 0, right, "medium_read", slot, blk, n))
@@ -230,20 +258,23 @@ static void window_part(void)
 }
 
 #if KW_DT_BOOT_STREAM
-/* The last block of the largest image file is asked for, the one behind it is not. */
+/* The last block of the largest image file is asked for, the one behind it is not.
+ * 가장 큰 이미지 파일의 마지막 블록은 요청하고 그다음 블록은 요청하지 않는다. */
 static void stream_part(void)
 {
     if (medium_open(KW_MEDIUM_STREAM))
         t_fail("no stream");
     CHECK(medium_read(0, 895, 1, buf) && run.answer_len == 1, "block 895 of the stream: %u blocks asked for", run.answer_len);
     CHECK(medium_read(0, 896, 1, buf) && run.answer_len == 1, "block 896 of the stream: %u blocks asked for", run.answer_len);
-    stream_open();                                              /* the stream itself, without the layer above it */
+    stream_open();                                              /* the stream itself, without the layer above it
+                                                                 * 위 계층을 거치지 않고 스트림 자체를 검사한다 */
     CHECK(stream_read(896, buf) && run.answer_len == 1, "stream_read(896): %u blocks asked for", run.answer_len);
     CHECK(stream_read(0xFFFFFFFFu, buf) && run.answer_len == 1, "stream_read(FFFFFFFF): %u blocks asked for", run.answer_len);
 }
 #endif
 
-/* R3 */
+/* R3
+ * R3 검사 */
 #if KW_DT_BOOT_EMMC
 static void emmc_part(void)
 {
@@ -260,7 +291,8 @@ static void emmc_part(void)
     edges_of(&f, to, 8);
     for (i = 0; i < 3; i++) {
         edge(&f, from - 1 + i);
-        edge(&f, from + 128 * i);                               /* first blocks of slots: 128, 256, and 1152 in the user area */
+        edge(&f, from + 128 * i);                               /* first blocks of slots: 128, 256, and 1152 in the user area
+                                                                 * slot의 첫 블록은 128, 256이며 사용자 영역에서는 1152다 */
     }
     edge(&f, from + 1152);
     for (a = 0; a < COUNT(areas); a++)
@@ -272,7 +304,8 @@ static void emmc_part(void)
                 blk = b.v[k];
                 right = area <= 2 && first >= from && first <= to && (uint64_t)first + blk < to;
                 if (right && !area != (KW_DT_BOOT_EMMC == 2))
-                    continue;                                   /* inside the limits of the driver, but no block of a slot */
+                    continue;                                   /* inside the limits of the driver, but no block of a slot
+                                                                 * 드라이버 한도 안이지만 slot에 속한 블록은 아니다 */
                 seen = device_accesses();
                 run.asked = 0;
                 r = kw_mmc_read(KW_DEV_BOOT_MMC, area, first, blk, buf);
@@ -281,7 +314,8 @@ static void emmc_part(void)
                 if (!right)
                     continue;
                 lba = first + blk;
-                n = card.byte_addressed || lba % 512 ? 1 : 2;   /* two: the second one behind it is read first */
+                n = card.byte_addressed || lba % 512 ? 1 : 2;   /* two: the second one behind it is read first
+                                                                 * 두 번 읽을 때는 대상에서 두 블록 뒤를 먼저 읽는다. */
                 if (memcmp(buf, (area ? boot_area[area - 1] : user_area) + 512 * lba, 512) || run.asked != n ||
                     run.ask[n - 1].arg != lba * unit || run.ask[n - 1].area != area || (n == 2 && run.ask[0].arg != lba + 2)) {
                     t_fail("area %u, block %u: not the bytes of the block, or another one was read, too", area, lba);
@@ -292,8 +326,11 @@ static void emmc_part(void)
 }
 
 /* What the device says about its addresses is compared with what it does. Every block whose number is a multiple of 512, a legal
- * byte address, inside the slots. */
-static void byte_part(void)                             /* a device that counts sectors and says "byte" */
+ * byte address, inside the slots.
+ * 장치가 알리는 주소 방식과 실제 동작을 대조한다. slot 안에서 유효한 바이트 주소인 512의 배수 번호를 가진 모든 블록을
+ * 검사한다. */
+static void byte_part(void)                             /* a device that counts sectors and says "byte"
+                                                         * 섹터 단위로 세면서 "byte"라고 알리는 장치 */
 {
     const uint32_t odd = KW_DT_BOOT_EMMC == 2 ? 2049 : 1, area = KW_DT_BOOT_EMMC == 2 ? 0 : 1;
     uint32_t slot, i;
@@ -320,13 +357,16 @@ static void true_byte_part(void)
 }
 
 /* The ROM relies on it that a device with byte addresses refuses a block at an address that is no multiple of 512. One that
- * delivers it cannot be told from one that counts sectors, and is no boot medium. */
+ * delivers it cannot be told from one that counts sectors, and is no boot medium.
+ * ROM은 바이트 주소 장치가 512의 배수가 아닌 주소의 블록을 거부한다고 전제한다. 그런 블록을 주는 장치는 섹터 단위로 세는
+ * 장치와 구별할 수 없어 부팅 매체로 쓰지 않는다. */
 static void any_byte_part(void)
 {
     CHECK(kw_mmc_init(KW_DEV_BOOT_MMC) && run.asked == 1 && run.ask[0].data, "it was believed");
 }
 
-static void sector_part(void)                           /* a true one, or a device with byte addresses that says "sector" */
+static void sector_part(void)                           /* a true one, or a device with byte addresses that says "sector"
+                                                         * 정상 장치 또는 바이트 주소를 쓰면서 "sector"라고 알리는 장치 */
 {
     const uint32_t from = KW_DT_BOOT_EMMC == 2 ? 2048 : 0, to = KW_DT_BOOT_EMMC == 2 ? 4096 : 1024;
     uint32_t area, lba, i;
@@ -395,8 +435,10 @@ static void nor_part(void)
 }
 
 /* A NOR that is smaller than the slots shows the header of every slot again, 0x80000 further on. The header goes through the chip,
- * as in examine(). */
-static uint32_t copied;                                 /* the slot whose header lies at its partner, too; 0 = none */
+ * as in examine().
+ * slot보다 작은 NOR는 각 slot의 헤더가 0x80000 뒤에 다시 보인다. examine()처럼 칩을 거쳐 헤더를 읽는다. */
+static uint32_t copied;                                 /* the slot whose header lies at its partner, too; 0 = none
+                                                         * 짝이 되는 slot에도 헤더가 나타나는 slot이다. 없으면 0이다. */
 
 static void repeat_part(void)
 {
@@ -409,7 +451,8 @@ static void repeat_part(void)
     for (slot = 1; slot <= 4; slot++) {
         CHECK(!medium_read(slot, 0, 1, rom_blk), "slot %u cannot be read", slot);
         memcpy(&h, rom_blk, sizeof(h));
-        want = small || slot == copied || (copied % 2 == 0 && copied && slot == 6 - copied);    /* 2 and 4: each other's partner */
+        want = small || slot == copied || (copied % 2 == 0 && copied && slot == 6 - copied);    /* 2 and 4: each other's partner
+             * 2와 4가 서로의 짝이다 */
         r = medium_repeats(slot, &h);
         CHECK(r == want, "slot %u: %d", slot, r);
     }
@@ -447,7 +490,8 @@ static void repeats(void)
 }
 #endif
 
-/* Anything but a NOR is never asked. */
+/* Anything but a NOR is never asked.
+ * NOR 이외에는 절대 묻지 않는다. */
 static void no_repeat_part(void)
 {
     struct kw_img_hdr h;
@@ -461,7 +505,8 @@ static void no_repeat_part(void)
         CHECK(!medium_repeats(slot, &h) && device_accesses() == seen, "slot %u", slot);
 }
 
-/* I: the slot numbers and the number of slots that the image layer is asked for. */
+/* I: the slot numbers and the number of slots that the image layer is asked for.
+ * I에서 이미지 계층에 요청하는 slot 번호와 slot 개수를 검사한다. */
 static const uint32_t no_slot[] = { 5, 6, 255, 0x80000003u, 0xFFFFFFFFu };
 
 static void slot_part(void)
@@ -480,7 +525,8 @@ static void slot_part(void)
     }
 }
 
-static void pair_part(void)                             /* struct cand c[2]: the sanitizer sees a third one */
+static void pair_part(void)                             /* struct cand c[2]: the sanitizer sees a third one
+                                                         * struct cand c[2]에서 세 번째 항목에 접근하면 새니타이저가 감지한다 */
 {
     if (medium_open(medium))
         t_fail("medium %u does not open", medium);
@@ -488,13 +534,15 @@ static void pair_part(void)                             /* struct cand c[2]: the
     CHECK(rom_boot_pair(KW_IMG_TYPE_FW, 3, 0xFFFFFFFFu, 0, 1) == KW_RJ_MAGIC, "all slots there are");
 }
 
-/* A stray write to the name of the medium that is open: nothing is read from another one. */
+/* A stray write to the name of the medium that is open: nothing is read from another one.
+ * 열린 매체의 이름에 잘못된 쓰기가 일어나도 다른 매체에서는 읽지 않는다. */
 static void copy_part(void)
 {
     static const uint32_t codes[] = { 0, 1, 2, 3, 4, 0x100, 0xFFFFFFFFu };
     uint32_t i, slot, n;
 #if KW_DT_BOOT_EMMC
-    mmc_state[0] = mmc_state[1] = 0;                            /* as after a reset: no eMMC was identified */
+    mmc_state[0] = mmc_state[1] = 0;                            /* as after a reset: no eMMC was identified
+                                                                 * 리셋 직후처럼 식별된 eMMC가 없다 */
 #endif
 
     for (i = 0; i < 64 + COUNT(codes); i++) {
@@ -515,7 +563,8 @@ static void copy_part(void)
             if (wrong(medium_read(slot, 0, 1, buf) != 0, 0, "medium_read, medium damaged", slot, medium_is[0], medium_is[1]))
                 return;
         }
-        /* The end of the start: an eMMC still gets its CMD0; a host that was never started, maybe without a clock, is left alone. */
+        /* The end of the start: an eMMC still gets its CMD0; a host that was never started, maybe without a clock, is left alone.
+         * 부팅을 끝낼 때 eMMC에는 여전히 CMD0을 보낸다. 시작한 적 없는 호스트는 클럭이 없을 수 있어 건드리지 않는다. */
         n = run.commands;
         seen = device_accesses();
         medium_close();
@@ -524,7 +573,8 @@ static void copy_part(void)
     }
 }
 
-/* R4: load() with headers that hdr_check() would never let through. */
+/* R4: load() with headers that hdr_check() would never let through.
+ * R4에서 hdr_check()가 통과시키지 않을 헤더로 load()를 호출한다. */
 static void ram_part(void)
 {
     struct edges size, place, entry;
@@ -551,7 +601,7 @@ static void ram_part(void)
                 h.entry = h.load_addr;
                 right = h.payload_size >= 8 && h.load_addr % 4 == 0 && ram_right(h.payload_size, h.sig_size, h.load_addr);
                 if (right && blocks64(h.payload_size) + h.sig_size > 1024 && !(h.load_addr == BASE && h.payload_size == SIZE))
-                    continue;                                   /* a few long reads are enough */
+                    continue;                                   /* a few long reads are enough / 긴 읽기 몇 번이면 충분하다 */
                 seen = device_accesses();
                 code = load(3, &h);
                 if (wrong(code == 0x18, right, "load", h.payload_size, h.sig_size, h.load_addr))
@@ -563,7 +613,9 @@ static void ram_part(void)
     for (i = 0; i < 8; i++)
         edge(&entry, BASE + 0x1000 - 4 + i);
     for (i = 0; i < entry.n; i++)
-        for (k = 0; k < 4; k++) {                               /* an entry that is a multiple of 4 behind a place that is not, too */
+        for (k = 0; k < 4; k++) {                               /* an entry that is a multiple of 4 behind a place that is not, too
+                                                                 * 4의 배수가 아닌 위치 뒤에 4의 배수인 진입점이 있는 경우도
+                                                                 * 포함한다 */
             h.load_addr = BASE + 0x1000 + k;
             h.entry = entry.v[i];
             seen = device_accesses();
@@ -575,7 +627,9 @@ static void ram_part(void)
 
 #if KW_DT_BOOT_EMMC
 /* A stray write to what the driver knows about the device. The next read begins again from the controller reset and brings the
- * right block; no address goes out in the wrong unit or to the wrong area. */
+ * right block; no address goes out in the wrong unit or to the wrong area.
+ * 드라이버의 장치 정보에 잘못된 쓰기가 발생한다. 다음 읽기는 컨트롤러 리셋부터 다시 시작해 올바른 블록을 가져온다. 잘못된
+ * 단위나 다른 영역으로 주소가 전달되지 않는다. */
 static void state_part(void)
 {
     uint32_t i, slot;
@@ -668,14 +722,19 @@ void test_guards(void)
     world_new();
 }
 
-/* --- T13 --- */
+/* --- T13 ---
+ * T13 테스트 */
 
 /* Requests that begin in the last slot and leave the medium: refused, by whichever guard. Then, for every slot, first blocks so
- * large that a sum or a byte address made of them wraps. */
+ * large that a sum or a byte address made of them wraps.
+ * 마지막 slot에서 시작해 매체를 벗어나는 요청은 어느 보호 검사에서든 거부해야 한다. 이어서 slot마다 더한 값이나 바이트 주소가
+ * 넘칠 만큼 큰 첫 블록 번호를 검사한다. */
 static void leave_part(void)
 {
     static const uint32_t ask[][2] = { { 895, 2 }, { 896, 1 }, { 897, 1 }, { 1024, 1 }, { 0x10000, 1 }, { 0x700000, 1 } };
-    static const uint32_t at[5] = { 0, 0, 128, 256, 1152 };     /* first block of each slot: NOR, and user area + 2048 */
+    static const uint32_t at[5] = { 0, 0, 128, 256, 1152 };     /* first block of each slot: NOR, and user area + 2048
+                                                                 * 각 slot의 첫 블록이다. NOR 기준이며 사용자 영역에서는 2048을
+                                                                 * 더한다. */
     uint32_t i, slot;
 
     if (medium_open(medium))
@@ -687,7 +746,8 @@ static void leave_part(void)
             const uint32_t wrap[] = { 0xFFFFFFFFu, 0u - 2048u - at[slot], 0u - at[slot], 0x80000000u, 0x7FFFFFu };
 
             if (!wrap[i / 2])
-                continue;                                       /* slot 1 begins at 0 on the NOR */
+                continue;                                       /* slot 1 begins at 0 on the NOR
+                                                                 * NOR에서 slot 1은 0부터 시작한다 */
             seen = device_accesses();
             CHECK(medium_read(slot, wrap[i / 2], 1 + i % 2, buf) && device_accesses() == seen, "slot %u, blocks %x + %u: not refused",
                   slot, wrap[i / 2], 1 + i % 2);
@@ -704,7 +764,8 @@ static void no_slot_part(void)
         CHECK(!rom_boot_pair(KW_IMG_TYPE_FW, no_slot[i], 1, 0, 1), "slot %x", no_slot[i]);
 }
 
-/* One header field with a number from the edges, in one slot of one medium. */
+/* One header field with a number from the edges, in one slot of one medium.
+ * 한 매체의 한 slot에서 헤더 필드 하나에 경곗값을 넣는다. */
 static void start_with(uint32_t m, uint32_t slot, uint32_t field, uint32_t v)
 {
     static const char *const name[] = { "payload_size", "load_addr", "entry", "sig_size" };
@@ -727,7 +788,8 @@ static void start_with(uint32_t m, uint32_t slot, uint32_t field, uint32_t v)
         i.size = v;
     else if (field == 0)
         i.claim = v;
-    if (i.sig_size > 4096)                              /* the header says so; the slot keeps its size */
+    if (i.sig_size > 4096)                              /* the header says so; the slot keeps its size
+                                                         * 헤더에만 그렇게 표시하며 slot 크기는 그대로다 */
         i.sig_size = 4096;
     img_put(m, slot, &i);
     if (field == 3 && v > 4096) {
@@ -754,7 +816,8 @@ static uint32_t img_place(uint32_t slot)
     return i.load;
 }
 
-/* Load address beside a multiple of 4, entry on one. */
+/* Load address beside a multiple of 4, entry on one.
+ * 로드 주소는 4의 배수 바로 옆이고 진입점은 4의 배수다. */
 static void start_beside(uint32_t m, uint32_t slot)
 {
     struct img i;
@@ -776,7 +839,9 @@ static void start_beside(uint32_t m, uint32_t slot)
 }
 
 /* A medium that is not what the board or the device itself says. The ROM asks for no capacity, so nothing it is told can move a
- * limit; what the medium then brings must not start. */
+ * limit; what the medium then brings must not start.
+ * 보드나 장치 자체의 설명과 실제가 다른 매체다. ROM이 용량을 묻지 않으므로 보고한 값에 따라 한도가 바뀌지 않는다. 그때 매체가
+ * 제공한 내용으로 부팅하면 안 된다. */
 static void refused_medium(uint32_t m, const char *what)
 {
     t_case("medium %u: %s", m, what);
@@ -794,7 +859,8 @@ static void wrong_medium(uint32_t m)
 
     if (m == 3) {
         refused_medium(m, "a NOR of 256 KiB repeats its contents");
-        nor.size = 0x40000;                             /* slot 4 shows slot 2; the payload of slot 3 ends in slot 1 */
+        nor.size = 0x40000;                             /* slot 4 shows slot 2; the payload of slot 3 ends in slot 1
+                                                         * slot 4에서 slot 2가 보이고 slot 3의 페이로드가 slot 1 안에서 끝난다 */
         img_init(&i, 2, 5);
         i.bad_payload = 1;
         img_put(m, 2, &i);
@@ -807,7 +873,8 @@ static void wrong_medium(uint32_t m)
         put(m, 4, 6, 1);
         boot();
         CHECK(run.outcome == GAVE_UP, "outcome %u", run.outcome);
-        expect_reject(2, 0x10);                         /* its header shows up a second time: no payload is read any more */
+        expect_reject(2, 0x10);                         /* its header shows up a second time: no payload is read any more
+                                                         * 헤더가 다시 나타나면 더 이상 페이로드를 읽지 않는다 */
         expect_reject(3, SIZE >= 0x20000 ? 0x10 : 0x11);
         expect_reject(4, 0x14);
         CHECK(!run.payload_blocks, "%u blocks of a payload were read", run.payload_blocks);
@@ -828,7 +895,8 @@ static void wrong_medium(uint32_t m)
             }
             CHECK(run.outcome == GAVE_UP && !run.payload_blocks, "outcome %u, %u blocks of a payload were read", run.outcome,
                   run.payload_blocks);
-            for (slot = 1; slot <= 4; slot++)           /* 0x14: what it shows is the header of the other type */
+            for (slot = 1; slot <= 4; slot++)           /* 0x14: what it shows is the header of the other type
+                                                         * 0x14이면 보이는 헤더가 다른 종류의 이미지에 속한다 */
                 CHECK(run.reject[slot] >= 0x10 && run.reject[slot] <= 0x1B, "slot %u: code %02x", slot, run.reject[slot]);
         }
         return;
@@ -847,7 +915,8 @@ static void wrong_medium(uint32_t m)
         card.byte_addressed = (int)k;
         for (slot = 1; slot <= 4; slot++)
             put(m, slot, 5, 1);
-        boot();                                         /* STOPPED: the judge has reported it */
+        boot();                                         /* STOPPED: the judge has reported it
+                                                         * STOPPED이면 판정 코드가 이미 보고했다 */
         CHECK(run.outcome == GAVE_UP || run.outcome == STOPPED, "outcome %u", run.outcome);
     }
 }
@@ -881,7 +950,8 @@ static void starts_on(uint32_t m)
                 edge(&e, BASE);
                 edge(&e, BASE - 4);
                 edge(&e, KW_DT_DATA_RAM_BASE);
-                edge(&e, img_place(slot) + 2);                  /* inside, and no multiple of 4 */
+                edge(&e, img_place(slot) + 2);                  /* inside, and no multiple of 4
+                                                                 * 범위 안이지만 4의 배수는 아니다 */
             }
             for (i = 0; i < e.n; i++)
                 start_with(m, slot, field, e.v[i]);

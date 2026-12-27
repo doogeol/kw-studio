@@ -1,4 +1,5 @@
-/* The class core alone: a host without a controller. An overlay of boards/sim/board.dts. */
+/* The class core alone: a host without a controller. An overlay of boards/sim/board.dts.
+ * 컨트롤러 없는 호스트로 클래스 코어만 시험한다. boards/sim/board.dts에 적용하는 오버레이다. */
 / {
 	aliases {
 		mmc0 = &host0;

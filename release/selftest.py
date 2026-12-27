@@ -34,11 +34,14 @@ import kwrelease as tool                                                        
 
 KWC1, KWC1S = (os.path.join(HERE, "chips", name + ".json") for name in ("kwc1", "kwc1s"))
 CODE, LOADER, DATA_TOP = 0x10000000, 0x1001C000, 0x20010000                     # placeholder chip kwc1 [9.3]
+    # 임시 칩 kwc1 [9.3]
 LOADER_S, DATA_TOP_S = 0x10014000, 0x2000C000                                   # kwc1s: less of both RAMs
+    # kwc1s는 두 RAM 모두 더 작다.
 REAL = argparse.Namespace(rom=None, bl1=[])
 
 
 # ---- images ----------------------------------------------------------------------------------------------------------
+# ---- 이미지
 
 def pack(kind=c.FIRMWARE, version=1, ids=((0x4B01, 1),), size=700, load=None, *, stack=DATA_TOP, state=b"", signature=b"",
          payload=None, **fields):
@@ -188,6 +191,7 @@ class Contract(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, "; ".join(c.file_faults(c.Image(data))))
         self.assertEqual(c.file_faults(c.Image(pack(cpu=0x10, payload=bytes(8)))), [])       # RISC-V: no vector table
+            # RISC-V에는 벡터 테이블이 없다.
 
     def test_state_word_like_erased_storage(self):
         image = c.Image(pack())
@@ -215,6 +219,7 @@ class Contract(unittest.TestCase):
 
 
 # ---- the tool --------------------------------------------------------------------------------------------------------
+# ---- 도구
 
 class Command(unittest.TestCase):
     """Runs the tool in a directory of its own."""
@@ -243,6 +248,7 @@ class Command(unittest.TestCase):
             try:
                 status = tool.main([str(word) for word in words])
             except SystemExit as end:                   # argparse
+                                                        # argparse 인수 처리
                 status = end.code
         self.out, self.err = out.getvalue(), err.getvalue()
         return status
@@ -353,6 +359,7 @@ class Assemble(Command):
         self.put("old.img", pack(c.BL1, 1))
         self.refused("bl1/4B01-0001-v1/bl1.img on chip 0x4B01 board 0x0001: 0x1A", "assemble", "-o", "out", *words, "--bl1", "old.img")
         self.put("fw.img", pack())                      # a firmware that needs none runs with both, and without
+                                                        # 어느 쪽도 필요 없는 펌웨어는 둘 다 있어도 없어도 실행된다.
         self.good("assemble", "-o", "out", *words, "--bl1", "old.img")
         self.assertEqual(self.out.count(" fits"), 2)
         self.good("assemble", "-o", "direct", "--fw", "fw.img", "--chip", KWC1)
@@ -375,6 +382,7 @@ class Assemble(Command):
         self.put("fw.img", pack(size=0x1C001))
         self.put("bl1.img", pack(c.BL1))
         self.refused("0x18", "assemble", "-o", "out", "--fw", "fw.img", "--bl1", "bl1.img")     # it would overwrite the BL1
+            # BL1을 덮어쓰게 된다.
         self.put("fw.img", pack())
         self.good("assemble", "-o", "out", "--fw", "fw.img", "--bl1", "bl1.img")
         self.assertEqual(self.out.count("not checked:"), 3)
@@ -385,6 +393,7 @@ class Assemble(Command):
         self.put("fw.img", pack(ids=((0x4B02, 0),), stack=DATA_TOP_S))
         self.good("assemble", "-o", "out", "--fw", "fw.img", "--bl1", "bl1.img", "--chip", KWC1S)
         self.put("fw.img", pack(ids=((0x4B02, 0),)))    # built with the RAM of the reference chip
+                                                        # 참조 칩의 RAM을 기준으로 빌드했다.
         self.refused("stack pointer", "assemble", "-o", "out2", "--fw", "fw.img", "--bl1", "bl1.img", "--chip", KWC1S)
         self.put("bl1.img", pack(c.BL1, 1, ((0x4B02, 1),), stack=DATA_TOP_S))
         self.refused("0x18", "assemble", "-o", "out2", "--fw", "fw.img", "--bl1", "bl1.img", "--chip", KWC1S)
@@ -551,7 +560,10 @@ class Gates(Command):
         pid, leader = self.get("pid").split()
         self.assertEqual(leader, b"True", "the gate has no session of its own, so nothing can end it as a whole")
         pid = int(pid)                                  # no clock is looked at: this test may be paused while the gate runs on
+                                                        # 시간을 확인하지 않는다. 검사가 진행되는 동안 이 테스트가 일시 정지될 수
+                                                        # 있다.
         for _ in range(100):                            # the system needs a moment to take the dead process away
+                                                        # 시스템이 종료된 프로세스를 정리하려면 잠시 시간이 필요하다.
             try:
                 os.kill(pid, 0)
             except ProcessLookupError:
@@ -717,6 +729,7 @@ class Medium(Command):
 
 
 # ---- the folder ------------------------------------------------------------------------------------------------------
+# ---- 폴더
 
 def documented_commands():
     """Command lines of this tool in README.md and in the CI file, as lists of words."""
@@ -765,6 +778,7 @@ class Folder(unittest.TestCase):
         self.assertTrue(uses and all(re.search(r"@(PIN-ME-40-hex-commit-id|[0-9a-f]{40})$", one) for one in uses), uses)
         jobs = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
         self.assertNotRegex(jobs, r"\b(cmake|ctest|make|kwbuild|kw build|gcc)\b")        # it joins, it builds nothing
+            # 파일을 합치기만 하며 빌드는 하지 않는다.
 
     def test_as_a_program(self):
         done = subprocess.run([sys.executable, os.path.join(HERE, "kwrelease.py"), "info", KWC1], capture_output=True, timeout=60)
@@ -811,8 +825,10 @@ class RealFiles(Command):
 
 
 # ---- planted mistakes ------------------------------------------------------------------------------------------------
+# ---- 일부러 넣은 오류
 
 PLANTED = (                                             # file, right, wrong
+                                                        # 파일, 올바른 값, 잘못된 값
     ("contract.py", "i.min_bl1 > (bl1 or 0)", "i.min_bl1 > (bl1 or 0) + 1"),
     ("contract.py", "if i.min_rom > (loader_version or 0):", "if loader_version and i.min_rom > loader_version:"),
     ("contract.py", "(b == 0 or board == 0 or b == board)", "(b == 0 or b == board)"),
@@ -847,6 +863,7 @@ def limits():
     """No planted mistake may take the computer with it."""
     resource.setrlimit(resource.RLIMIT_CPU, (60, 60))
     with contextlib.suppress(ValueError, OSError):      # macOS does not take this one
+                                                        # macOS에서는 이 값을 받지 않는다.
         resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
 
 

@@ -30,9 +30,13 @@ ARM_CC = 'arm-none-eabi-gcc'
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
 OPTIONS = '-mthumb -Os -ffreestanding -ffunction-sections -fdata-sections -nostdlib'.split()
 CONSOLE, TIME, REQUEST_LINE = 0x40000000, 0x40002000, 12        # as in drv/core_m0.c
+                                                                # drv/core_m0.c와 같다.
 MAX_STEPS = 5_000_000                                           # the program needs about 150,000
+                                                                # 프로그램에 약 150,000이 필요하다.
 # CPU: (its kind, arguments of the simulator, most cycles of each path: what was measured with GCC 13.3, + 2 %; with another
 # compiler they are printed, not tested).
+# CPU별로 (종류, 시뮬레이터 인수, 경로별 최대 사이클 수)를 둔다. GCC 13.3에서 측정한 값에 2%를 더했다. 다른 컴파일러에서는 검사
+# 없이 출력만 한다.
 CPUS = {
     'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {
         'class call above a direct call': 4, 'dispatch, entry to the handler of the driver': 18,
@@ -42,6 +46,7 @@ CPUS = {
         'kw_dev_get()': 93, 'kw_dev_put()': 87, 'kw_dev_get() of a module': 322, 'kw_dev_put() of a module': 175}),
 }
 PATHS = ('path_direct', 'path_class_call', 'path_get', 'path_put', 'path_module_get', 'path_module_put')     # in drv/core_m0.c
+    # drv/core_m0.c에 있다.
 
 
 def path(*parts):
@@ -78,10 +83,12 @@ def build(out, host_cc, cpu):
         c = [] if source.endswith('.S') else [*WARN, '-DKW_CPU_KIND=' + CPUS[cpu][0], '-DKW_CFG_NUM_CORES=1',
                                               '-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1',
                                               '-DKW_CFG_LOCK_STATS=1',      # core_m0.c defines the locks: not in place
+                                                  # core_m0.c에서 잠금을 정의하므로 제자리 구현은 쓰지 않는다.
                                               '-include', 'kw/kw_config.h', *('-I' + d for d in dirs)]
         dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, *c, '-c', source, '-o', objects[-1]])
     dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, '-Wl,-T,' + path('tests', 'emu', 'crt', 'link.ld'), '-Wl,--gc-sections',
                  '-Wl,--defsym=__kw_image_start=0,--defsym=__kw_image_end=__data_load',         # kw/linker.h: what is firmware
+                     # 펌웨어의 범위는 kw/linker.h에서 정한다.
                  *objects, '-lgcc', '-o', elf])
     return elf, library, facts
 
@@ -91,6 +98,7 @@ def run(cpu, elf, library, facts, wrong_wire=0, trace=None):
     Returns (why it ended, exit code, violations)."""
     machine = Machine(1, schedule='cycles' if trace else 'lockstep', **CPUS[cpu][1])
     machine.map_rom(0, 0x40000)                                 # tests/emu/crt/link.ld
+                                                                # tests/emu/crt/link.ld 참조
     machine.map_ram(0x20000000, 0x40000, fill=0xA5)
     devices.Console(CONSOLE).attach(machine)
     sim = KwSim(machine, library, cycles_per_us=8, time_reg=TIME)
@@ -116,6 +124,7 @@ def paths(cpu, elf, library, facts):
 
     def trace(core, pc):
         if pc in back:                                          # the first instruction behind the call of a path
+                                                                # 경로 호출 직후의 첫 명령
             done = back.pop(pc)
             whole[done] = core.cycles - begin[done]
         name = names.get(pc)
@@ -124,6 +133,7 @@ def paths(cpu, elf, library, facts):
         elif name == 'kw_irq_dispatch':
             begin[name] = core.cycles
         elif name == 'regtest_isr' and (symbols.symbol_at(core.lr) or ' ')[0] == 'kw_irq_dispatch':     # not a poll
+            # 폴링이 아니다.
             dispatch.append(core.cycles - begin['kw_irq_dispatch'])
     good = run(cpu, elf, library, facts, trace=trace) == ('exit', 0, [])
     if not good or len(whole) != len(PATHS) or len(set(dispatch)) != 1:

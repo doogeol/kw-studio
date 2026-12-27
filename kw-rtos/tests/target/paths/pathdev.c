@@ -1,4 +1,5 @@
-/* Driver of the device of pathdev.h. */
+/* Driver of the device of pathdev.h.
+ * pathdev.h 장치의 드라이버. */
 #include "pathdev.h"
 #include <kw/dtcfg/pathdev.h>
 #include <kw/kw_err.h>

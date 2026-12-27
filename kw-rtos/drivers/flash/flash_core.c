@@ -1,4 +1,5 @@
-/* Class core "flash": the real copies of the class functions, for modules, and the registration of a loadable driver. */
+/* Class core "flash": the real copies of the class functions, for modules, and the registration of a loadable driver.
+ * "flash" 클래스 코어는 모듈용 실제 클래스 함수와 동적 로드 드라이버 등록을 제공한다. */
 #include <kw/drivers/flash.h>
 #include <kw/kw_export.h>
 
@@ -6,7 +7,8 @@ _Static_assert(sizeof(struct kw_flash_ops) <= KW_API_NONE_OPS * sizeof(void *),
                "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
 
 #if KW_CFG_DRIVER_MODULES
-/* A function of its own, so that its export key covers struct kw_flash_ops. */
+/* A function of its own, so that its export key covers struct kw_flash_ops.
+ * 내보내기 키에 struct kw_flash_ops를 포함하도록 함수를 따로 둔다. */
 int kw_flash_driver_register(const struct kw_driver *drv, uint32_t compat)
 {
     return kw_driver_register(drv, compat);

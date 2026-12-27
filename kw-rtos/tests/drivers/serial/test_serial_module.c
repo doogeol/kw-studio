@@ -1,5 +1,7 @@
 /* Host test: a serial driver that comes and goes while threads use its port. The "module" is the memory `image`: when the
- * driver is unregistered, every function in it is replaced by one that counts the call. */
+ * driver is unregistered, every function in it is replaced by one that counts the call.
+ * 스레드가 포트를 사용하는 동안 직렬 드라이버가 들어오고 나가는 상황을 호스트에서 테스트한다. 메모리 image가 모듈 역할을 한다.
+ * 드라이버 등록을 해제하면 모듈의 모든 함수를 호출 횟수를 세는 함수로 교체한다. */
 #include "serial_bench.h"
 #include <kw/dtcfg/muart.h>
 
@@ -9,9 +11,10 @@ const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }
 #define LATE (&kw_dev_late0)
 
 static struct xuart_model m;
-static uint32_t late_calls;             /* calls of the driver after it has gone */
+static uint32_t late_calls;             /* calls of the driver after it has gone / 드라이버를 제거한 뒤의 호출 횟수 */
 
-/* ---- the driver ------------------------------------------------------------------------------------------ */
+/* ---- the driver ------------------------------------------------------------------------------------------
+ * 드라이버 */
 struct muart_data {
     struct kw_serial_port port;
 };
@@ -88,7 +91,8 @@ const struct kw_serial_ops muart_api = {
 };
 static const struct kw_driver muart_drv = { .isr = muart_isr, .probe = muart_probe, .remove = muart_remove };
 
-/* ---- its memory ---------------------------------------------------------------------------------------------- */
+/* ---- its memory ----------------------------------------------------------------------------------------------
+ * 드라이버 메모리 */
 static struct { struct kw_driver drv; struct kw_serial_ops api; } image;
 
 static int gone(void) { (void)add(&late_calls, 1); return KW_EIO; }
@@ -124,7 +128,8 @@ static int unload(void)
     return r;
 }
 
-/* ---- tests ------------------------------------------------------------------------------------------------------ */
+/* ---- tests ------------------------------------------------------------------------------------------------------
+ * 테스트 */
 void kw_test_boot(void)
 {
     static struct kw_sim_region r;
@@ -150,7 +155,7 @@ static void test_no_driver(void)
     CHECK(kw_serial_set_rx_callback(LATE, never, &late_calls) == KW_ENODEV && kw_serial_rx_avail(LATE) == 0u);
     CHECK(kw_sim_access_count() == 0u);
 
-    image.api = muart_api;                      /* a table without a mandatory operation */
+    image.api = muart_api;                      /* a table without a mandatory operation / 필수 연산 하나가 빠진 테이블 */
     image.api.configure = NULL;
     image.drv = muart_drv;
     image.drv.api = &image.api;
@@ -165,7 +170,8 @@ static void test_load(void)
     CHECK(load() == KW_OK && kw_dev_is_ready(LATE));
     CHECK(kw_serial_write(LATE, "loaded", 6) == 6 && take_all(&m, b, 6) == 6u && same(b, "loaded"));
     CHECK(feed(&m, "k", 1) == 1 && kw_serial_read(LATE, b, 1, 1000) == 1 && b[0] == 'k');
-    /* What the first driver leaves must not reach the second one: a callback, bytes in the ring, counters. */
+    /* What the first driver leaves must not reach the second one: a callback, bytes in the ring, counters.
+     * 첫 드라이버가 남긴 콜백, 링 버퍼의 바이트, 카운터가 두 번째 드라이버에 넘어가면 안 된다. */
     CHECK(feed(&m, "old", 3) == 3);
     UNTIL(kw_serial_rx_avail(LATE) == 3u);
     CHECK(kw_serial_set_rx_callback(LATE, never, &called) == KW_OK && unload() == KW_OK);
@@ -194,7 +200,9 @@ static void user(void *arg)
 }
 
 /* Readers that wait for ever and writers that wait for the ring, while the driver is replaced again and again: everybody
- * comes out of the class each time, and nobody calls a driver that has gone. */
+ * comes out of the class each time, and nobody calls a driver that has gone.
+ * 무기한 대기하는 읽기 스레드와 링 버퍼를 기다리는 쓰기 스레드가 있는 동안 드라이버를 계속 교체한다. 매번 모든 스레드가
+ * 클래스를 빠져나오며 제거된 드라이버를 아무도 호출하지 않는다. */
 static void test_replaced_under_load(void)
 {
     kw_thread_t *t[5];
@@ -205,7 +213,7 @@ static void test_replaced_under_load(void)
     for (i = 0; i < 300u; i++) {
         CHECK(load() == KW_OK);
         if (i % 3u == 0u)
-            freeze(&m, 1);                      /* the ring fills and stays full */
+            freeze(&m, 1);                      /* the ring fills and stays full / 링 버퍼가 가득 찬 상태로 유지된다. */
         (void)feed(&m, "r", 1);
         (void)kw_thread_sleep(i % 5u);
         CHECK(unload() == KW_OK);
@@ -214,7 +222,8 @@ static void test_replaced_under_load(void)
         while (take(&m, stacks[MAX_THREADS - 1], sizeof stacks[0]) != 0u) { }
     }
     set(&stop, 1);
-    CHECK(load() == KW_OK);                     /* a reader may have begun to wait just now: a byte for each */
+    CHECK(load() == KW_OK);                     /* a reader may have begun to wait just now: a byte for each
+                                                 * 읽기 스레드가 방금 대기를 시작했을 수도 있으므로 각각 한 바이트씩 보낸다. */
     for (k = 0; k < 3u; k++) {
         (void)feed(&m, "e", 1);
         (void)kw_thread_sleep(5);

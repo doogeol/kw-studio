@@ -1,4 +1,5 @@
-/* Driver of the test device "kw,sim-clkuser": see clkuser.h. */
+/* Driver of the test device "kw,sim-clkuser": see clkuser.h.
+ * 테스트 장치 "kw,sim-clkuser"의 드라이버다. clkuser.h를 참조한다. */
 #include "clkuser.h"
 #include <kw/drivers/clock.h>
 #include <kw/dtcfg/clkuser.h>

@@ -1,4 +1,5 @@
-/* PLACEHOLDER derived chip "kwref_arm_s": kwref_arm with less RAM and a DWC_mshc eMMC host at another address. */
+/* PLACEHOLDER derived chip "kwref_arm_s": kwref_arm with less RAM and a DWC_mshc eMMC host at another address.
+ * 가상 파생 칩 "kwref_arm_s"는 kwref_arm에서 RAM을 줄이고 다른 주소에 DWC_mshc eMMC 호스트를 둔 구성이다. */
 #include <kwref_arm/soc.dtsi>
 
 / {
@@ -7,15 +8,18 @@
 &code_ram { reg = <0x10000000 0x18000>; };
 &data_ram { reg = <0x20000000 0xC000>; };
 
-/* The host has moved, and a node is named after its address: it is written again. */
+/* The host has moved, and a node is named after its address: it is written again.
+ * 호스트 위치가 바뀌었고 노드 이름은 주소를 따르므로 노드를 다시 작성한다. */
 /delete-node/ &emmc0;
 &soc {
     emmc0: mmc@40018000 {
         compatible = "snps,dwcmshc-sdhci";
         reg = <0x40018000 0x1000>;
-        kw,power-byte = <0x0F>;                 /* value of the power control register */
-        kw,div-id = <10>;                       /* card clock at most 400 kHz: input clock / (2 * 10) */
-        kw,div-xfer = <0>;                      /* card clock at most 20 MHz: 0 = the input clock */
+        kw,power-byte = <0x0F>;                 /* value of the power control register / 전원 제어 레지스터 값 */
+        kw,div-id = <10>;                       /* card clock at most 400 kHz: input clock / (2 * 10)
+                                                 * 카드 클록은 최대 400 kHz로 입력 클록 / (2 * 10)이다. */
+        kw,div-xfer = <0>;                      /* card clock at most 20 MHz: 0 = the input clock
+                                                 * 카드 클록은 최대 20 MHz이며 0이면 입력 클록을 그대로 쓴다. */
         kw,power-ms = <1>;
         status = "disabled";
     };

@@ -1,6 +1,9 @@
 /* Host test of driver xtimer on the REAL kernel: a thread cancels an alarm whose callback runs on the core of the device
  * interrupts and is about to set the next one, sometimes behind a cancel of its own. Core 0 lets the time pass and so takes the interrupts; the canceller runs on
- * another core. */
+ * another core.
+ * 실제 커널에서 xtimer 드라이버를 호스트로 테스트한다. 장치 인터럽트 코어에서 콜백이 실행되며 다음 알람을 설정하려 할 때 다른
+ * 스레드가 알람을 취소한다. 콜백 자체가 먼저 취소하는 경우도 있다. 코어 0이 시간을 진행해 인터럽트를 받고 취소 스레드는 다른
+ * 코어에서 실행된다. */
 #include <sched.h>
 #include "devicetree_generated.h"
 #include "kw_sim_bus.h"
@@ -13,7 +16,8 @@
 #define ROUNDS  10000u
 
 const void *kw_mod_base(const void *addr);
-const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
+     * 모든 호출자가 펌웨어다. */
 
 static struct xtimer_model hw;
 static uint32_t calls, inside, refused, errors, stop;
@@ -27,9 +31,11 @@ static void again(void *arg)
     int r;
 
     PUT(inside, 1u);
-    if (GET(calls) % 3u == 0u)                  /* sometimes it takes longer than the canceller to get here */
+    if (GET(calls) % 3u == 0u)                  /* sometimes it takes longer than the canceller to get here
+                                                 * 여기까지 오는 데 취소 스레드보다 오래 걸릴 때도 있다. */
         sched_yield();
-    if (GET(calls) % 2u == 0u && kw_hwtimer_cancel_alarm(TM) != KW_OK)      /* must not let go what the thread holds back */
+    if (GET(calls) % 2u == 0u && kw_hwtimer_cancel_alarm(TM) != KW_OK)      /* must not let go what the thread holds back
+         * 스레드가 막아 둔 것을 풀면 안 된다. */
         INC(errors);
     r = kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 1u, again, arg);
     if (r == KW_EBUSY)
@@ -40,7 +46,7 @@ static void again(void *arg)
     PUT(inside, 0u);
 }
 
-static void time_passes(void *arg)              /* core 0 */
+static void time_passes(void *arg)              /* core 0 / 코어 0 */
 {
     (void)arg;
     while (!GET(stop))
@@ -57,7 +63,7 @@ static void canceller(void *arg)
         before = GET(calls);
         if (kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 2u, again, NULL) != KW_OK) {
             INC(errors);
-            continue;                           /* no callback would come */
+            continue;                           /* no callback would come / 콜백이 호출되지 않을 것이다. */
         }
         while (GET(calls) == before)
             sched_yield();
@@ -66,7 +72,7 @@ static void canceller(void *arg)
         before = GET(calls);
         for (n = 0; n < 20u; n++)
             sched_yield();
-        if (GET(calls) != before)               /* a callback after the cancel */
+        if (GET(calls) != before)               /* a callback after the cancel / 취소한 뒤의 콜백 */
             INC(errors);
     }
     (void)kw_sem_give(&done);

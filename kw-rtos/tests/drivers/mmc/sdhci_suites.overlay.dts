@@ -1,4 +1,5 @@
-/* On top of sdhci.overlay.dts: the partitions and the other devices that the suites of the eMMC subsystem use. */
+/* On top of sdhci.overlay.dts: the partitions and the other devices that the suites of the eMMC subsystem use.
+ * sdhci.overlay.dts에 eMMC 서브시스템 테스트 모음이 쓰는 파티션과 기타 장치를 추가한다. */
 &emmc0 {
 	#address-cells = <1>;
 	#size-cells = <0>;

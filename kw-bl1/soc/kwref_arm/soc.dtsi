@@ -2,30 +2,43 @@
  * part exists.
  *
  * The boot contract calls these numbers the chip table; the ROM and the firmware hold copies of their own. Chips derived
- * from this one include it and state what differs. doc/devicetree.md explains the notation and every property. */
+ * from this one include it and state what differs. doc/devicetree.md explains the notation and every property.
+ * 가상 참조 칩 "kwref_arm"(Cortex-M0)이다. 실제 부품이 나올 때까지 여기의 모든 주소, 크기, 클록은 가정한 값이다. 부팅 규약은
+ * 이 값들을 칩 표라고 부르며 ROM과 펌웨어도 자체 복사본을 갖는다. 파생 칩은 이 파일을 포함한 뒤 달라진 점만 지정한다. 표기법과
+ * 모든 속성은 doc/devicetree.md에 설명되어 있다. */
 #include <armv6-m.dtsi>
 
 / {
-    /* Identity (contract 9.1, 9.2) */
+    /* Identity (contract 9.1, 9.2)
+     * 식별 정보(규약 9.1, 9.2) */
     kw,chip-id = <0x4B01>;
-    kw,cpu-accept = <0x00000002>;               /* bit n: firmware of CPU kind n runs here */
+    kw,cpu-accept = <0x00000002>;               /* bit n: firmware of CPU kind n runs here
+                                                 * 비트 n이 켜지면 CPU 종류 n용 펌웨어가 여기서 실행된다. */
 
-    /* Memory (contract 6) */
+    /* Memory (contract 6)
+     * 메모리(규약 6) */
     chosen {
         kw,code-ram = &code_ram;
         kw,data-ram = &data_ram;
-        kw,loader-ram-size = <0x4000>;          /* loader area at the end of code RAM: where this BL1 lives */
+        kw,loader-ram-size = <0x4000>;          /* loader area at the end of code RAM: where this BL1 lives
+                                                 * 이 BL1이 위치하는 코드 RAM 끝의 로더 영역 */
     };
     code_ram: memory@10000000 { reg = <0x10000000 0x20000>; };
     data_ram: memory@20000000 { reg = <0x20000000 0x10000>; };
 
     cpus: cpus {
-        kw,cpu-kind = <0x01>;                   /* the kind this BL1 is compiled for: "cpu" of its own image header */
-        kw,clock-hz = <8000000>;                /* highest CPU clock BL1 runs with, the reset clock included */
+        kw,cpu-kind = <0x01>;                   /* the kind this BL1 is compiled for: "cpu" of its own image header
+                                                 * 이 BL1의 컴파일 대상 종류로 자체 이미지 헤더의 "cpu" 값이다. */
+        kw,clock-hz = <8000000>;                /* highest CPU clock BL1 runs with, the reset clock included
+                                                 * 리셋 클록을 포함해 BL1이 실행되는 최대 CPU 클록 */
         /* The two cycle counts turn milliseconds into turns of a loop. A count that is too low only makes a bound or a
-         * delay longer, one that is too high makes it too short: take the lowest that the CPU can reach. */
-        kw,poll-cycles = <9>;                   /* fewest CPU cycles of one turn of a poll loop */
-        kw,loop-cycles = <14>;                  /* fewest CPU cycles of one turn of the loop in kw_delay_ms() */
+         * delay longer, one that is too high makes it too short: take the lowest that the CPU can reach.
+         * 두 사이클 수로 밀리초를 루프 반복 횟수로 바꾼다. 너무 낮게 잡으면 시간 한도나 지연이 길어질 뿐이지만 너무 높으면
+         * 필요한 시간보다 짧아지므로 CPU가 낼 수 있는 최솟값을 쓴다. */
+        kw,poll-cycles = <9>;                   /* fewest CPU cycles of one turn of a poll loop
+                                                 * 폴링 루프를 한 번 도는 데 필요한 최소 CPU 사이클 수 */
+        kw,loop-cycles = <14>;                  /* fewest CPU cycles of one turn of the loop in kw_delay_ms()
+                                                 * kw_delay_ms()의 루프를 한 번 도는 데 필요한 최소 CPU 사이클 수 */
         cpu0: cpu@0 { compatible = "arm,cortex-m0"; reg = <0>; };
     };
 
@@ -33,28 +46,34 @@
         clkc: clock-controller@40000000 {
             compatible = "kw,placeholder-clkc";
             reg = <0x40000000 0x1000>;
-            kw,pll-hz = <0>;                    /* CPU clock BL1 sets; not known yet: the reset clock stays */
+            kw,pll-hz = <0>;                    /* CPU clock BL1 sets; not known yet: the reset clock stays
+                                                 * BL1이 설정할 CPU 클록. 아직 알 수 없어 리셋 클록을 유지한다. */
             status = "disabled";
         };
         emmc0: mmc@40010000 {
             compatible = "snps,dw-mshc";
             reg = <0x40010000 0x1000>;
-            kw,fifo-offset = <0x200>;           /* offset of the data FIFO; 0x100 before release 2.40a */
-            kw,div-id = <10>;                   /* card clock at most 400 kHz: input clock / (2 * 10) */
-            kw,div-xfer = <0>;                  /* card clock at most 20 MHz: 0 = the input clock */
-            kw,power-ms = <1>;                  /* the ROM has waited for the supply; the CMD1 loop covers the rest */
+            kw,fifo-offset = <0x200>;           /* offset of the data FIFO; 0x100 before release 2.40a
+                                                 * 데이터 FIFO의 오프셋. 2.40a 이전에는 0x100이다. */
+            kw,div-id = <10>;                   /* card clock at most 400 kHz: input clock / (2 * 10)
+                                                 * 카드 클록은 최대 400 kHz로 입력 클록 / (2 * 10)이다. */
+            kw,div-xfer = <0>;                  /* card clock at most 20 MHz: 0 = the input clock
+                                                 * 카드 클록은 최대 20 MHz이며 0이면 입력 클록을 그대로 쓴다. */
+            kw,power-ms = <1>;                  /* the ROM has waited for the supply; the CMD1 loop covers the rest
+                                                 * ROM이 전원 공급을 기다렸다. 나머지는 CMD1 루프에서 기다린다. */
             status = "disabled";
         };
         spi0: spi@40020000 {
             compatible = "kw,placeholder-spi";
             reg = <0x40020000 0x1000>;
-            kw,divider = <0>;                   /* register value n: input clock / (2 * (n + 1)) = 4 MHz */
+            kw,divider = <0>;                   /* register value n: input clock / (2 * (n + 1)) = 4 MHz
+                                                 * 레지스터 값 n에 대해 입력 클록 / (2 * (n + 1)) = 4 MHz다. */
             status = "disabled";
         };
         uart0: serial@40030000 {
             compatible = "kw,placeholder-uart";
             reg = <0x40030000 0x1000>;
-            kw,divider = <69>;                  /* 115200 baud from 8 MHz */
+            kw,divider = <69>;                  /* 115200 baud from 8 MHz / 8 MHz에서 115200 baud를 얻는다. */
             status = "disabled";
         };
     };

@@ -71,6 +71,7 @@ def measure(b, function, args, registers, skip):
     for base in {c.KW_DT_EMMC0_BASE, c.KW_DT_SPI0_BASE, c.KW_DT_UART0_BASE}:
         m.map_mmio(base, 0x1000, read)
     for device in b.rig().hook_devices:         # registers of the hooks: they work
+                                                # 훅 레지스터는 정상 동작한다
         m.map_mmio(device.base, device.size, device.read, device.write)
     elf = m.load_elf(b.rom)
     cpu = m.cores[0]

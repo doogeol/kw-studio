@@ -1,4 +1,5 @@
-/* An application that never ends and gives nothing back: a device reference, an open file and a running timer. */
+/* An application that never ends and gives nothing back: a device reference, an open file and a running timer.
+ * 종료되지 않고 장치 참조, 열린 파일, 동작 중인 타이머를 하나도 반환하지 않는 애플리케이션. */
 #include <kw/app.h>
 #include <kw/drivers/serial.h>
 #include <kw/kw_fs.h>

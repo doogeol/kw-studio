@@ -1,4 +1,5 @@
 # The registers of an eMMC host are no device side for a channel of this class (kw/drivers/mmc.h).
+# eMMC 호스트의 레지스터는 이 클래스의 채널에서 장치 쪽으로 쓸 수 없다(kw/drivers/mmc.h).
 include(${CMAKE_CURRENT_LIST_DIR}/dma.inc)
 set(test SOURCES test_dma_mmc.c ${KW_TEST_STUB_KERNEL} ${dma_bench} bench_simdma.c ${dma_models}/simdma_model.c ${dma_args}
     ${CMAKE_CURRENT_LIST_DIR}/simdma.overlay.dts ${CMAKE_CURRENT_LIST_DIR}/mmc.overlay.dts CONFIG KW_CFG_EMMC=1)

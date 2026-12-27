@@ -32,6 +32,7 @@ class CompilerVersion(unittest.TestCase):
                                    '-DKW_BOARD=' + ARGS.board], env=env, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True, timeout=1800)
             return done.returncode, ' '.join(done.stdout.split())       # CMake breaks the lines of a message
+                # CMake는 메시지를 여러 줄로 나눈다
 
     def test_too_old(self):
         for version in ('4.9.3', '9.3.1', '10.2.1'):
@@ -44,6 +45,7 @@ class CompilerVersion(unittest.TestCase):
         code, output = self.configure('10.3.0')
         self.assertEqual(code, 0, output)
         self.assertIn('GNU 10.3.0', output)             # the version did arrive: else the other test would prove nothing
+                                                        # 버전이 실제로 전달됐는지 확인한다. 그래야 다른 테스트가 의미 있다
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
 # The RAM disk of kw/blockdev.h, without the driver model. The test includes the source.
+# 드라이버 모델을 쓰지 않는 kw/blockdev.h의 RAM 디스크다. 테스트가 소스를 포함한다.
 include(${KW_ROOT}/tests/harness/guard_controls.inc)
 set(test VARIANTS c01 SOURCES test_ramdisk_guard.c ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc guard)
 kw_add_host_test(drivers_ramdisk_guard ${test})

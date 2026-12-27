@@ -1,6 +1,6 @@
 /*
  * Devices of the driver-model host tests: an overlay of boards/sim/board.dts.
- */
+ * 드라이버 모델 호스트 테스트의 장치다. boards/sim/board.dts에 적용하는 오버레이다. */
 / {
 	aliases {
 		rt0 = &rt0;
@@ -8,12 +8,13 @@
 	};
 
 	chosen {
-		stdout-path = &rt0;		/* makes rt0 an early device */
+		stdout-path = &rt0;		/* makes rt0 an early device / rt0을 조기 초기화 장치로 만든다. */
 	};
 };
 
 &bus {
-	/* Written before the node it needs: it must still come after it. */
+	/* Written before the node it needs: it must still come after it.
+	 * 필요한 노드보다 앞에 적었지만 처리 순서는 그 뒤여야 한다. */
 	cons: cons {
 		compatible = "kw,sim-cons";
 		kw,source = <&rt1>;
@@ -45,21 +46,24 @@
 		interrupts = <6 2>;
 	};
 
-	/* A second device of the same loadable driver. */
+	/* A second device of the same loadable driver.
+	 * 같은 로드 가능 드라이버의 두 번째 장치 */
 	dyn2: rtmod@5000 {
 		compatible = "kw,sim-rtmod";
 		reg = <0x5000 0x20>;
 		interrupts = <8 2>;
 	};
 
-	/* Its second interrupt line does not exist: the simulated controller has lines 0..63. */
+	/* Its second interrupt line does not exist: the simulated controller has lines 0..63.
+	 * 두 번째 인터럽트 선은 존재하지 않는다. 시뮬레이션 컨트롤러에는 0..63번 선만 있다. */
 	dyn3: rtline@6000 {
 		compatible = "kw,sim-rtline";
 		reg = <0x6000 0x20>;
 		interrupts = <11 1>, <70 1>;
 	};
 
-	/* Stays on in kw_pm_suspend(), because "aon" does and needs it. */
+	/* Stays on in kw_pm_suspend(), because "aon" does and needs it.
+	 * "aon"이 켜져 있고 이 장치가 필요하므로 kw_pm_suspend()에서도 계속 켜 둔다. */
 	rt2: regtest@7000 {
 		compatible = "kw,sim-regtest";
 		reg = <0x7000 0x20>;
@@ -72,7 +76,8 @@
 		kw,always-on;
 	};
 
-	/* Arrays and a table with one row per child node. */
+	/* Arrays and a table with one row per child node.
+	 * 배열과 자식 노드당 행 하나가 있는 표 */
 	tab0: table {
 		compatible = "kw,sim-table";
 		#address-cells = <1>;
@@ -84,7 +89,8 @@
 		gate@2 { reg = <2>; kw,bit = <9>; };
 	};
 
-	/* A bus master the test programs by hand: known hardware without a driver. */
+	/* A bus master the test programs by hand: known hardware without a driver.
+	 * 테스트가 직접 설정하는 버스 마스터다. 알려진 하드웨어지만 드라이버가 없다. */
 	bm0: busmaster@8000 {
 		compatible = "kw,sim-busmaster";
 		reg = <0x8000 0x20>;

@@ -9,6 +9,7 @@ from . import cases, world
 from .spec import CONDITIONS, DATA, DATA_SIZE, State
 
 SLOT, FIRST = 8, 0x1000                             # bytes per case; where the cases start in ROM
+                                                    # 사례당 바이트 수와 ROM에서 사례가 시작하는 위치
 SCRIPT = """
 SECTIONS {{ .text {first:#x} : {{ *(.text) }}  .sizes 0x10000000 : {{ *(.sizes) }} }}
 """
@@ -32,6 +33,7 @@ def build(out, name, slots):
         lines += [f'.balign {SLOT}', f'it {name_of}' if name_of else '', f'1: {case.text(name_of)}', '2:',
                   '.pushsection .sizes, "a"', '.byte 2b - 1b', '.popsection']
     lines += ['.balign 8', '.space 1024, 0x5a']     # what the last literals and tables read
+                                                    # 마지막 리터럴과 테이블에서 읽는 값
     elf = world.assemble(out, name, '\n'.join(lines) + '\n', SCRIPT.format(first=FIRST))
     return world.image(elf, '.text', os.path.join(out, name + '.bin')), world.image(elf, '.sizes', os.path.join(out, name + '.siz'))
 
@@ -101,6 +103,7 @@ def run_group(group, name, out, quick, rng):
                 words = ' '.join(f"{value:x}" for value in before[0])
                 group.messages[-1] = f"{text}: {'; '.join(wrong)} | r0-r14 {words} NZCVQ {before[1]:05b}"
                 m.reset()                           # the core may be in a fault handler
+                                                    # 코어가 결함 핸들러 안에 있을 수 있다.
                 break
     group.note(f"{len(slots)} cases")
 

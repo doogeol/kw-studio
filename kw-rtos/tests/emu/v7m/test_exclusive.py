@@ -117,6 +117,7 @@ def test_local(group, out):
             pair.step(0, 1)
             if pend:
                 cpu.set_pending(-2)                 # PendSV needs no enabling
+                                                    # PendSV는 따로 활성화하지 않아도 된다.
             pair.m.run(40, until=pair.address('offset'))
             group.equal((cpu.regs[3], pair.m.read32(COUNTER)), (1, 5) if pend else (0, 7),
                         f"ldrex, {'an exception, ' if pend else ''}strex: status, memory")

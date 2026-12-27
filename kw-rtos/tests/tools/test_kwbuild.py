@@ -11,6 +11,7 @@ from tooltest import ROOT, SCRIPTS, ToolTest
 import kwbuild                                              # noqa: E402
 
 # A stand-in for cmake: what it prints and returns is chosen by board and step.
+# cmake 대역이다. 보드와 단계에 따라 출력과 반환값을 고른다.
 CMAKE = r'''#!%s
 import json, os, sys
 plan = json.load(open(os.environ["FAKE_PLAN"]))
@@ -42,6 +43,7 @@ class Driver(ToolTest):
         for board in ('sim', 'b1', 'b2', 'b3'):
             self.write(f'boards/{board}/board.cmake', '')
         self.write('boards/b2/board.cmake', 'set(KW_BOARD_BASE b1)\n')        # a derived board counts like any other
+            # 파생 보드도 다른 보드와 똑같이 센다.
         os.makedirs(self.path('scripts'))
         shutil.copy(os.path.join(SCRIPTS, 'kwbuild.py'), self.path('scripts/kwbuild.py'))
         path = self.write('bin/cmake', CMAKE)
@@ -108,8 +110,10 @@ class Driver(ToolTest):
         self.go({}, '--boards', 'b1', '-D', 'KW_CROSS_COMPILE=yy-')
         self.assertFalse(os.path.exists(keep))
         with open(self.path('build/b1-make/kwbuild.log')) as f:              # open while the tree is emptied
+            # 트리를 비우는 동안 열린 상태다.
             self.assertIn('KW_CROSS_COMPILE=yy-', f.read())
         mine = self.write('build/b2-make/CMakeCache.txt', 'b2')              # a tree that a preset made
+            # 프리셋으로 만든 트리
         other = self.write('build/b2-make/other.o', '')
         self.go({}, '--boards', 'b2', '-D', 'X=1')
         self.go({}, '--boards', 'b2', '-D', 'X=2')
@@ -126,6 +130,7 @@ class Driver(ToolTest):
     def test_options_left_in_the_cache(self):
         """PASS must mean: the configuration of the board and of this call, nothing else."""
         self.go({}, '--boards', 'b1')                                        # one tree of kwbuild.py, one of a preset
+            # kwbuild.py로 만든 트리 하나와 프리셋으로 만든 트리 하나
         cache = 'CMAKE_C_FLAGS:STRING=\nKW_CFG_EMPTY:STRING=\nKW_CPU:STRING=\nKW_CPU_FIXED:INTERNAL=cortex-m3\n%s\n'
         for board in ('b1', 'b2'):
             for name, value in (('KW_CFG_LOCK_STATS', '1'), ('smp_demo_KW_CFG_NUM_CORES', '2'), ('KW_CPU', 'cortex-m4'), ('CMAKE_C_FLAGS', '-O3')):
@@ -137,8 +142,10 @@ class Driver(ToolTest):
                 self.assertEqual(states, {board: 'FAIL'})
                 with open(self.path(f'build/{board}-make/CMakeCache.txt')) as f:
                     self.assertEqual(f.read(), text)                         # nothing was configured
+                        # 구성한 것이 없다.
             self.write('build/b3-make/CMakeCache.txt', cache % 'KW_CFG_LOCK_STATS:STRING=1')
             self.expect(self.go({}, '--boards', 'b3', '-D', 'KW_CFG_LOCK_STATS=0')[0], 0)       # given in this call
+                # 이번 호출에서 지정했다.
             self.write('build/b3-make/CMakeCache.txt', cache % '')
             self.expect(self.go({}, '--boards', 'b3')[0], 0)
 
@@ -149,8 +156,10 @@ class Driver(ToolTest):
         self.go({}, '--boards', 'b1')
         old = self.write('build/b1-make/old.o', '')
         self.expect(self.go(plan, '--boards', 'b1')[0], 0, 'b1 PASS')        # its own tree starts from scratch
+            # 자체 트리는 처음부터 다시 만든다.
         self.assertFalse(os.path.exists(old))
         self.write('build/b2-make/CMakeCache.txt', 'b2')                     # a tree that a preset made stays
+            # 프리셋으로 만든 트리는 남는다.
         old = self.write('build/b2-make/old.o', '')
         for _ in range(2):
             self.expect(self.go(plan, '--boards', 'b2')[0], 1, 'b2 FAIL .* cannot change any more')
@@ -181,7 +190,9 @@ class Driver(ToolTest):
         self.assertEqual([os.path.realpath(w[len('-DKwRtos_DIR='):]) for w in lines[0] if w.startswith('-DKwRtos_DIR=')], [os.path.realpath(root) + '/cmake'])
         self.assertEqual(lines[1][:5], ['cmake', '--build', app + '/build/own-make', '--target', 'hello'])
         self.assertEqual(len(lines), 4)                                     # every command is shown, ready to be pasted
+            # 모든 명령을 바로 붙여 넣을 수 있는 형태로 보여 준다.
         r, _ = self.go({}, '--boards', 'b1', '--source', self.dir.name)     # the tree itself is no application
+            # 트리 자체는 앱이 아니다.
         self.expect(r, 0)
         self.assertNotIn('KwRtos_DIR', r.stdout)
 
@@ -199,6 +210,7 @@ class Driver(ToolTest):
         self.assertEqual(states, {'b3': 'PASS', 'b4': 'PASS'})
         folders = [os.path.join(ROOT, 'boards')]
         for board in os.listdir(folders[0]):            # the port that nobody has assembled is no board of the default set
+                                                        # 아무도 조립하지 않은 포트는 기본 보드 집합에 속하지 않는다.
             self.assertEqual(bool(kwbuild.not_in_all(board, folders)), board == 'ref_rv32', board)
 
     def test_names(self):

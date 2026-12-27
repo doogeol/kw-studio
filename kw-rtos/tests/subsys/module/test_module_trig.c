@@ -16,7 +16,19 @@
  *   test_owner_goes       a thread takes back its job, or waits for it, while the module with the trigger goes
  *   test_flags            KW_TRIG_MOD_NO_ISR and KW_TRIG_MOD_NO_ATTACH
  *   test_exit             the regular way: exit() takes back what the module has posted
- *   test_any_moment       a thread of the module posts, lists change and frames start while the module goes */
+ *   test_any_moment       a thread of the module posts, lists change and frames start while the module goes
+ * 모듈과 트리거(kw/kw_trig.h)를 시험한다. 모듈 제거 시 트리거에 남는 항목과 트리거가 모듈에 거부하는 작업을 확인한다. 로더,
+ * 커널, 소프트 단계는 실제 펌웨어의 것이며 라인 핸들러에서 프레임을 시작한다. test_module.c처럼 모듈 이미지에는 코드가 없다.
+ * init()과 exit()는 이 파일의 함수이고 모듈 객체는 .bss에 있다. 별도 지정이 없으면 exit()에서 아무것도 회수하지 않는다.
+ * 언로드할 때마다 다른 모듈이 같은 메모리를 채운 상태에서 프레임이 계속된다. 이때 아무도 그곳에 쓰면 안 된다. 컴파일러의 주소
+ * 검사를 켠 빌드(module_trig_asan)는 읽기까지 찾아낸다. test_jobs는 모든 모드의 모듈 작업과 모듈로 이어지는 펌웨어 작업을
+ * 검사한다. test_lists는 상시 목록과 다음 프레임을 기다리는 목록을 검사한다. test_waiting은 아직 차례가 오지 않은 모듈의 SOFT
+ * 작업과 모듈 트리거의 SOFT 작업을 검사한다. test_running은 모듈 제거 중 다른 코어에서 함수가 실행되는 작업과 목록을 검사한다.
+ * test_stuck은 같은 상황에서 로더의 대기 시간을 넘긴다. test_own_trigger는 펌웨어 작업이 있는 모듈의 트리거를,
+ * test_own_trigger_runs는 같은 트리거의 ISR 단계가 실행 중인 경우를 검사한다. test_owner_goes는 트리거가 속한 모듈을 제거하는
+ * 동안 스레드가 자기 작업을 회수하거나 기다리는 경우다. test_flags는 KW_TRIG_MOD_NO_ISR과 KW_TRIG_MOD_NO_ATTACH를 검사한다.
+ * test_exit는 exit()가 모듈이 등록한 항목을 정상 회수하는 경우다. test_any_moment는 모듈을 제거하는 동안 모듈 스레드가 작업을
+ * 등록하고 목록이 바뀌며 프레임이 시작되는 경우다. */
 #include "kw_test.h"
 #include <kw/crc.h>
 #include <kw/kw_arch.h>
@@ -33,7 +45,8 @@
 #ifdef __SANITIZE_ADDRESS__
 #include <sanitizer/asan_interface.h>
 const char *__asan_default_options(void);
-const char *__asan_default_options(void) { return "symbolize=0"; }      /* the program that finds the names would hang */
+const char *__asan_default_options(void) { return "symbolize=0"; }      /* the program that finds the names would hang
+     * 이름을 찾는 프로그램이 멈출 수 있다 */
 #else
 #define __asan_poison_memory_region(p, n)   ((void)(p), (void)(n))
 #define __asan_unpoison_memory_region(p, n) ((void)(p), (void)(n))
@@ -51,8 +64,10 @@ const char *__asan_default_options(void) { return "symbolize=0"; }      /* the p
         CHECK(met_); \
     } while (0)
 
-/* ---- the module --------------------------------------------------------- */
-struct module_mem {                                     /* what a module may have in its .bss */
+/* ---- the module ---------------------------------------------------------
+ * 모듈 */
+struct module_mem {                                     /* what a module may have in its .bss
+                                                         * 모듈의 .bss에 들어갈 수 있는 내용 */
     kw_trig_job_t j[8];
     kw_trig_ent_t ent[2];
     kw_trig_set_t set;
@@ -66,11 +81,14 @@ struct module_mem {                                     /* what a module may hav
 #define IMAGE_WORDS 16u
 #define BSS_WORDS   (((uint32_t)sizeof(struct module_mem) + 16u) / 4u)
 
-static struct module_mem *mem;                          /* of the module that is loaded, or was the last one */
-static void (*setup)(void), (*leave)(void);             /* what its init() and exit() do; may be NULL */
+static struct module_mem *mem;                          /* of the module that is loaded, or was the last one
+                                                         * 현재 로드된 모듈 또는 마지막으로 로드한 모듈의 것 */
+static void (*setup)(void), (*leave)(void);             /* what its init() and exit() do; may be NULL
+                                                         * 해당 모듈의 init()과 exit() 동작으로 NULL이어도 된다 */
 static uint32_t exits;
 
-/* Its block is the newest one while init() runs. */
+/* Its block is the newest one while init() runs.
+ * init()이 실행되는 동안에는 이 모듈 블록이 가장 최근 블록이다. */
 static void *own(void)
 {
     kw_mod_status_t st;
@@ -145,9 +163,11 @@ static int state(void)
     return kw_mod_list(&st, 1) != 0u ? st.state : 0;
 }
 
-/* ---- the firmware ------------------------------------------------------- */
+/* ---- the firmware -------------------------------------------------------
+ * 펌웨어 */
 static const kw_trig_cfg_t cfg = { .name = "fw", .wq = &kw_sys_workq, .max_hard = 8, .max_soft = 8, .max_jobs = 12 };
-static kw_trig_t trig, spare;                           /* spare: a second one in the register */
+static kw_trig_t trig, spare;                           /* spare: a second one in the register
+                                                         * spare는 목록에 두 번째로 등록한 트리거다. */
 static kw_trig_job_t j_fw;
 static uint32_t fw_runs, runs, work_runs;
 
@@ -178,7 +198,8 @@ static void job(kw_trig_job_t *j, uint8_t mode, void (*fn)(const kw_trig_ctx_t *
     kw_trig_job_init(j, &e, period, count);
 }
 
-/* The triggers of the firmware, with a job that runs in every frame. */
+/* The triggers of the firmware, with a job that runs in every frame.
+ * 매 프레임 실행되는 작업을 가진 펌웨어 트리거들. */
 static void begin(void)
 {
     static const kw_trig_cfg_t none = { .max_jobs = 1 };
@@ -193,7 +214,8 @@ static void begin(void)
     frame();
 }
 
-/* Nothing leads to the module that has gone: frames go on over its memory, which is somebody else's now. */
+/* Nothing leads to the module that has gone: frames go on over its memory, which is somebody else's now.
+ * 제거된 모듈로 이어지는 참조가 없어야 한다. 다른 쪽이 그 메모리를 사용하는 동안 프레임이 계속된다. */
 static void gone(void)
 {
     const uint8_t *p = (const uint8_t *)mem;
@@ -204,7 +226,7 @@ static void gone(void)
     __asan_poison_memory_region(mem, sizeof(*mem));
     for (i = 0; i < 5u; i++)
         frame();
-    CHECK(kw_trig_purge_range(1, 2) == 0);              /* walks everything that is left */
+    CHECK(kw_trig_purge_range(1, 2) == 0);              /* walks everything that is left / 남은 것을 모두 순회한다 */
     CHECK(kw_trig_find("no such trigger") == NULL);
     __asan_unpoison_memory_region(mem, sizeof(*mem));
     for (i = 0; i < sizeof(*mem); i++)
@@ -221,7 +243,8 @@ static void finish(void)
     CHECK(kw_trig_destroy(&trig) == KW_OK && kw_trig_destroy(&spare) == KW_OK);
 }
 
-/* ---- jobs --------------------------------------------------------------- */
+/* ---- jobs ---------------------------------------------------------------
+ * 작업 */
 static void setup_jobs(void)
 {
     kw_trig_job_t *j = mem->j;
@@ -240,7 +263,7 @@ static void setup_jobs(void)
 
 static void test_jobs(void)
 {
-    static kw_trig_job_t to_sem, to_fn, far;            /* of the firmware */
+    static kw_trig_job_t to_sem, to_fn, far;            /* of the firmware / 펌웨어 소유 */
     uint32_t round, i;
 
     begin();
@@ -249,7 +272,8 @@ static void test_jobs(void)
         PUT(runs, 0u);
         PUT(work_runs, 0u);
         load_mod(setup_jobs);
-        /* The argument leads into the module; the function does, and it never runs. */
+        /* The argument leads into the module; the function does, and it never runs.
+         * 인수가 모듈을 가리키는 경우와 함수가 모듈을 가리키는 경우다. 함수는 실행되지 않는다. */
         job(&to_sem, KW_TRIG_SEM, NULL, &mem->sem, 1, 0);
         job(&to_fn, KW_TRIG_ISR, (void (*)(const kw_trig_ctx_t *, void *))(uintptr_t)mem, NULL, 0, 0);
         CHECK(kw_trig_attach(&trig, &to_sem, NULL) == KW_OK && kw_trig_post_in(&trig, &to_fn, 100, NULL) == KW_OK);
@@ -257,7 +281,8 @@ static void test_jobs(void)
         CHECK(trig.n_jobs == 9u);
         for (i = 0; i < round * 2u; i++) {
             frame();
-            (void)kw_thread_sleep(1);                   /* the item leaves its queue before it is submitted again */
+            (void)kw_thread_sleep(1);                   /* the item leaves its queue before it is submitted again
+                                                         * 항목은 다시 제출되기 전에 큐에서 빠진다 */
         }
         CHECK(GET(runs) == round * 4u && mem->sem.count >= round * 2u);
         AWAIT(GET(work_runs) == round);
@@ -271,7 +296,8 @@ static void test_jobs(void)
     finish();
 }
 
-/* ---- standing lists ------------------------------------------------------ */
+/* ---- standing lists ------------------------------------------------------
+ * 상시 목록 */
 static void setup_list(void)
 {
     mem->ent[0] = (kw_trig_ent_t){ .fn = mod_fn, .mode = KW_TRIG_ISR };
@@ -279,7 +305,8 @@ static void setup_list(void)
     mem->set = (kw_trig_set_t){ mem->ent, 1, 1, 0 };
 }
 
-/* A swap inside a frame waits for the next one. */
+/* A swap inside a frame waits for the next one.
+ * 프레임 안에서 교체하면 다음 프레임까지 기다린다. */
 static void swap_fn(const kw_trig_ctx_t *c, void *arg)
 {
     CHECK(kw_trig_set_swap(c->trig, (const kw_trig_set_t *)arg, NULL) == 1);
@@ -289,7 +316,8 @@ static void test_lists(void)
 {
     static const kw_trig_ent_t fw_ent = { .fn = fw_fn, .mode = KW_TRIG_ISR };
     static const kw_trig_set_t fw_set = { &fw_ent, 1, 0, 0 };
-    static kw_trig_set_t half;                          /* of the firmware, with the entries of the module */
+    static kw_trig_set_t half;                          /* of the firmware, with the entries of the module
+                                                         * 모듈 항목을 담은 펌웨어 목록 */
     static struct { kw_trig_set_t set; uint8_t rest[64]; } old __attribute__((aligned(64)));
     kw_trig_job_t j;
     uint32_t round, before;
@@ -304,14 +332,15 @@ static void test_lists(void)
         load_mod(setup_list);
         half = mem->set;
         set = round % 3u == 1u ? &half : &mem->set;
-        if (round % 3u == 2u)                           /* the list of the module has the entries of the firmware */
+        if (round % 3u == 2u)                           /* the list of the module has the entries of the firmware
+                                                         * 모듈 목록에 펌웨어 항목이 있다 */
             mem->set = fw_set;
-        if (now) {                                      /* it is the list of the trigger */
+        if (now) {                                      /* it is the list of the trigger / 트리거의 목록이다 */
             CHECK(kw_trig_set_swap(&trig, set, NULL) == 0);
             frame();
             frame();
             CHECK(GET(runs) == (round == 2u ? 0u : 4u));
-        } else {                                        /* the next frame would be its first */
+        } else {                                        /* the next frame would be its first / 다음 프레임이 첫 실행 차례다 */
             CHECK(kw_trig_set_swap(&trig, &fw_set, NULL) == 0);
             job(&j, KW_TRIG_ISR, swap_fn, set, 0, 0);
             CHECK(kw_trig_attach(&trig, &j, NULL) == KW_OK);
@@ -322,21 +351,25 @@ static void test_lists(void)
         CHECK(unload_mod() == KW_OK);
         CHECK(GET(fw_runs) == before);
         CHECK(trig.set == (now ? NULL : &fw_set) && trig.next_set != set);
-        gone();                                         /* without a list: the entry of fw_set does not run either */
+        gone();                                         /* without a list: the entry of fw_set does not run either
+                                                         * 목록이 없으면 fw_set의 항목도 실행되지 않는다 */
         CHECK(trig.set == NULL && trig.has_next == 0u);
     }
-    /* A list of the firmware stays. */
+    /* A list of the firmware stays.
+     * 펌웨어의 목록은 유지된다. */
     CHECK(kw_trig_set_swap(&trig, &fw_set, NULL) == 0);
     load_mod(setup_list);
     CHECK(unload_mod() == KW_OK && trig.set == &fw_set);
-    /* A list that was replaced inside a frame is free after that frame: the unload does not look into it. */
+    /* A list that was replaced inside a frame is free after that frame: the unload does not look into it.
+     * 프레임 안에서 교체된 이전 목록은 프레임이 끝나면 해제할 수 있다. 언로드할 때 이 목록은 살펴보지 않는다. */
     old.set = fw_set;
     CHECK(kw_trig_set_swap(&trig, &old.set, NULL) == 0);
     job(&j, KW_TRIG_ISR, swap_fn, (void *)(uintptr_t)&fw_set, 0, 0);
     CHECK(kw_trig_attach(&trig, &j, NULL) == KW_OK);
     frame();
     load_mod(setup_list);
-    old.set.ent = mem->ent;                             /* somebody else's data, which looks like a list of the module */
+    old.set.ent = mem->ent;                             /* somebody else's data, which looks like a list of the module
+                                                         * 모듈 목록처럼 보이지만 다른 쪽의 데이터다 */
     __asan_poison_memory_region(&old, sizeof(old));
     CHECK(unload_mod() == KW_OK);
     __asan_unpoison_memory_region(&old, sizeof(old));
@@ -345,7 +378,8 @@ static void test_lists(void)
     finish();
 }
 
-/* ---- soft work that has not begun ----------------------------------------- */
+/* ---- soft work that has not begun -----------------------------------------
+ * 시작 전인 소프트 작업 */
 static void setup_soft_job(void)
 {
     job(&mem->j[0], KW_TRIG_SOFT, mod_fn, NULL, 1, 0);
@@ -369,7 +403,7 @@ static void test_waiting(void)
     for (i = 0; i < 2u; i++) {
         load_mod(what[i]);
         n = kw_trig_frame(&trig) + 1u;
-        kw_arch_irq_disable(KW_DT_TRIG_SOFT_IRQ);       /* holds the stage back */
+        kw_arch_irq_disable(KW_DT_TRIG_SOFT_IRQ);       /* holds the stage back / 단계 진행을 막는다 */
         kw_arch_irq_pend(KW_DT_SOURCE_IRQ);
         AWAIT(kw_trig_frame(&trig) == n && GET(fw_runs) == n);
         CHECK(kw_trig_done(&trig) == n - 1u);
@@ -383,7 +417,8 @@ static void test_waiting(void)
         CHECK(GET(runs) == 0u && kw_mod_unload("fill") == KW_OK);
         gone();
     }
-    /* A trigger of the module stands in the queue of the stage: it cannot go. */
+    /* A trigger of the module stands in the queue of the stage: it cannot go.
+     * 모듈의 트리거가 해당 단계의 큐에 있어 제거할 수 없다. */
     CHECK(kw_thread_set_affinity(NULL, 1u << KW_CFG_IRQ_CORE) == KW_OK);
     load_mod(setup_trigger);
     job(&a, KW_TRIG_SOFT, fw_fn, NULL, 0, 0);
@@ -403,7 +438,8 @@ static void test_waiting(void)
     finish();
 }
 
-/* ---- something of the module is at work ----------------------------------- */
+/* ---- something of the module is at work -----------------------------------
+ * 모듈의 일부가 동작 중인 경우 */
 #if NCORES > 1
 #define OTHER_CORE (1u << ((KW_CFG_IRQ_CORE + 1u) % NCORES))
 static uint32_t running, let_go, ended;
@@ -429,7 +465,8 @@ static void help(void (*fn)(void *), void *arg, uint8_t prio, uint32_t cores)
     CHECK(kw_thread_create(&helper, "helper", fn, arg, helper_stack, sizeof(helper_stack), prio, cores) == KW_OK);
 }
 
-/* Less urgent than the thread that unloads, and on its core: runs when that one sleeps, because something is at work. */
+/* Less urgent than the thread that unloads, and on its core: runs when that one sleeps, because something is at work.
+ * 언로드 스레드와 같은 코어에서 더 낮은 우선순위로 동작한다. 진행 중인 작업 때문에 언로드 스레드가 잠들 때 실행된다. */
 static void release_fn(void *arg)
 {
     (void)arg;
@@ -473,11 +510,11 @@ static void test_running(void)
             (void)kw_thread_yield();
         help(release_fn, NULL, 14, OTHER_CORE);
         CHECK(unload_mod() == KW_OK);
-        CHECK(GET(ended) == 1u);                        /* not a moment earlier */
+        CHECK(GET(ended) == 1u);                        /* not a moment earlier / 그보다 조금이라도 일찍 실행되지 않는다 */
         PUT(let_go, 1u);
         CHECK(kw_thread_join(&helper, AWAIT_TICKS) == KW_OK);
         CHECK(kw_trig_wait(&trig, kw_trig_frame(&trig), AWAIT_TICKS) == KW_OK);
-        CHECK(GET(runs) == 1u);                         /* it was not repeated */
+        CHECK(GET(runs) == 1u);                         /* it was not repeated / 반복되지 않았다 */
         gone();
     }
     CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
@@ -485,7 +522,9 @@ static void test_running(void)
 }
 
 /* Starts a frame itself and is the ISR stage then. Real code masks interrupts around the call; here they stay on, because the
- * ticker of the simulation waits for a core with masked interrupts, and the loader could count no ticks. */
+ * ticker of the simulation waits for a core with masked interrupts, and the loader could count no ticks.
+ * 프레임을 직접 시작하고 그때 ISR 단계 역할을 한다. 실제 코드에서는 호출 전후로 인터럽트를 마스킹하지만 여기서는 허용한다.
+ * 시뮬레이션의 틱 발생기가 마스킹된 코어를 기다리므로 마스킹하면 로더가 틱을 셀 수 없다. */
 static void fire_fn(void *arg) { kw_trig_fire((kw_trig_t *)arg); }
 
 static void test_stuck(void)
@@ -506,7 +545,8 @@ static void test_stuck(void)
         CHECK(state() == KW_MOD_STATE_STUCK && GET(ended) == 0u);
         PUT(let_go, 1u);
         CHECK(kw_thread_join(&helper, AWAIT_TICKS) == KW_OK);
-        if (i == 0u) {                                  /* the unload that failed has stopped the repetition all the same */
+        if (i == 0u) {                                  /* the unload that failed has stopped the repetition all the same
+                                                         * 언로드가 실패해도 반복은 중단됐다 */
             frame();
             CHECK(GET(runs) == 1u);
         }
@@ -518,7 +558,8 @@ static void test_stuck(void)
 }
 #endif
 
-/* ---- a trigger of the module ----------------------------------------------- */
+/* ---- a trigger of the module -----------------------------------------------
+ * 모듈의 트리거 */
 static void setup_trigger(void)
 {
     mem->cfg = (kw_trig_cfg_t){ .name = "mod", .max_hard = 4, .max_soft = 4, .max_jobs = 8 };
@@ -533,7 +574,8 @@ static void waiter(void *arg)
 static void test_own_trigger(void)
 {
     static kw_trig_job_t a[3];
-    static kw_trig_t outside;                           /* in the firmware, but its constant part is in the module */
+    static kw_trig_t outside;                           /* in the firmware, but its constant part is in the module
+                                                         * 펌웨어에 있으나 상수 부분은 모듈에 있다 */
     static kw_thread_t th;
     static uint32_t stack[1024];
     kw_trig_t *t;
@@ -553,7 +595,8 @@ static void test_own_trigger(void)
         job(&a[2], KW_TRIG_ISR, mod_fn, NULL, 5, 7);
         CHECK(kw_trig_attach(t, &a[0], NULL) == KW_OK && kw_trig_post_in(t, &a[1], 9, NULL) == KW_OK);
         CHECK(kw_trig_post_in(t, &a[2], 3, NULL) == KW_OK);
-        if (round == 2u) {                              /* a thread of the firmware waits there: its call has to end first */
+        if (round == 2u) {                              /* a thread of the firmware waits there: its call has to end first
+                                                         * 펌웨어 스레드가 그곳에서 기다린다. 해당 호출이 먼저 끝나야 한다 */
             CHECK(kw_thread_create(&th, "wait", waiter, t, stack, sizeof(stack), 5, KW_AFFINITY_ANY) == KW_OK);
             AWAIT(GET(t->evt.nwait) == 1u);
         }
@@ -565,14 +608,16 @@ static void test_own_trigger(void)
         if (round == 2u)
             CHECK(kw_thread_join(&th, AWAIT_TICKS) == KW_OK);
         CHECK(kw_trig_destroy(&mem->trig) == KW_EINVAL && kw_trig_destroy(&outside) == KW_EINVAL);
-        /* The jobs are as good as new. */
+        /* The jobs are as good as new.
+         * 작업들이 새것과 같은 상태다. */
         CHECK(kw_trig_attach(&trig, &a[0], NULL) == KW_OK && kw_trig_cancel(&a[0], NULL) == KW_TRIG_REMOVED);
     }
     finish();
 }
 
 /* The kernel calls this in kw_trig_cancel() and kw_trig_job_wait(). Place 0: it has seen that the job is posted, and holds no
- * lock. */
+ * lock.
+ * 커널이 kw_trig_cancel()과 kw_trig_job_wait()에서 호출한다. 위치 0에서는 작업이 등록된 것을 확인했고 잡고 있는 잠금은 없다. */
 void kw_trig_seam_owner(int place);
 static uint32_t held, in_seam;
 void kw_trig_seam_owner(int place)
@@ -634,7 +679,7 @@ static void test_own_trigger_runs(void)
     help(fire_fn, &mem->trig, 5, OTHER_CORE);
     AWAIT(GET(running) == 1u);
     CHECK(unload_mod() == KW_ETIMEOUT && state() == KW_MOD_STATE_STUCK);
-    CHECK(kw_trig_find("mod") == &mem->trig && mem->trig.n_jobs == 2u);     /* nothing has changed */
+    CHECK(kw_trig_find("mod") == &mem->trig && mem->trig.n_jobs == 2u);     /* nothing has changed / 달라진 것이 없다 */
     PUT(let_go, 1u);
     CHECK(kw_thread_join(&helper, AWAIT_TICKS) == KW_OK);
     CHECK(mem->trig.done == 1u && GET(runs) == 2u);
@@ -646,7 +691,8 @@ static void test_own_trigger_runs(void)
 }
 #endif
 
-/* ---- what a trigger refuses ------------------------------------------------- */
+/* ---- what a trigger refuses -------------------------------------------------
+ * 트리거가 거부하는 것 */
 static void setup_mem(void) { }
 
 static void test_flags(void)
@@ -669,7 +715,8 @@ static void test_flags(void)
 
         strict = (kw_trig_cfg_t){ .max_hard = 4, .max_soft = 4, .max_jobs = 8, .flags = flags[i] };
         CHECK(kw_trig_init(t, &strict) == KW_OK);
-        /* a job of the module: mode, period, count */
+        /* a job of the module: mode, period, count
+         * 모듈 작업의 모드, 주기, 횟수 */
 #define POSTED(j_, want) (kw_trig_post_in(t, j_, 1, NULL) == (want) && \
                           kw_trig_cancel(j_, NULL) == ((want) == KW_OK ? KW_TRIG_REMOVED : KW_TRIG_IDLE))
         job(m, KW_TRIG_ISR, mod_fn, NULL, 0, 0);
@@ -686,12 +733,14 @@ static void test_flags(void)
         CHECK(POSTED(m, KW_OK));
         job(m, KW_TRIG_SEM, NULL, &mem->sem, 1, 0);
         CHECK(POSTED(m, ever));
-        /* its function in a job that lies elsewhere */
+        /* its function in a job that lies elsewhere
+         * 다른 곳의 작업에 들어 있는 모듈 함수 */
         job(&j, KW_TRIG_ISR, inside, NULL, 0, 0);
         CHECK(POSTED(&j, isr));
         job(&j, KW_TRIG_SOFT, inside, NULL, 1, 0);
         CHECK(POSTED(&j, ever));
-        /* the firmware may, also with an argument in the module */
+        /* the firmware may, also with an argument in the module
+         * 펌웨어는 인수가 모듈 안에 있어도 가능하다 */
         job(&j, KW_TRIG_ISR, fw_fn, NULL, 1, 0);
         CHECK(POSTED(&j, KW_OK));
         job(&j, KW_TRIG_SEM, NULL, &mem->sem, 1, 0);
@@ -704,7 +753,8 @@ static void test_flags(void)
     finish();
 }
 
-/* ---- the regular way --------------------------------------------------------- */
+/* ---- the regular way ---------------------------------------------------------
+ * 정상 처리 경로 */
 static uint32_t taken_back;
 static void leave_properly(void)
 {
@@ -729,7 +779,8 @@ static void test_exit(void)
     finish();
 }
 
-/* ---- at any moment ------------------------------------------------------------ */
+/* ---- at any moment ------------------------------------------------------------
+ * 임의 시점 */
 static uint32_t unloaded, late_runs, any_runs, any_seed, any_used[6];
 
 static void any_fn(const kw_trig_ctx_t *c, void *arg)
@@ -737,12 +788,13 @@ static void any_fn(const kw_trig_ctx_t *c, void *arg)
     (void)arg;
     COUNT(any_runs);
     if (GET(unloaded) != 0u)
-        COUNT(late_runs);                               /* c->job is gone */
+        COUNT(late_runs);                               /* c->job is gone / c->job이 사라졌다 */
     else if (c->job != NULL && c->job->period == 0u)
         (void)kw_trig_post_in(c->trig, c->job, 1u + c->frame % 3u, NULL);
 }
 
-/* A thread of the module that never stops: posts, takes back, changes the list. */
+/* A thread of the module that never stops: posts, takes back, changes the list.
+ * 모듈의 스레드가 쉬지 않고 등록, 회수, 목록 변경을 반복한다. */
 static void any_main(void *arg)
 {
     struct module_mem *m = (struct module_mem *)arg;
@@ -751,7 +803,8 @@ static void any_main(void *arg)
     for (;;) {
         kw_trig_job_t *j;
 
-        state = state * 1103515245u + 12345u;           /* a module lives for a few ticks: it starts in another place each time */
+        state = state * 1103515245u + 12345u;           /* a module lives for a few ticks: it starts in another place each time
+                                                         * 모듈은 몇 틱 동안만 유지되며 매번 다른 지점에서 시작한다 */
         n = state >> 16;
         j = &m->j[n / 7u % 6u];
         any_used[n / 7u % 6u]++;
@@ -809,7 +862,7 @@ static void test_any_moment(void)
     CHECK(round == 200u && failed == 0u && n == 0u && GET(any_runs) > 100u);
     CHECK(GET(late_runs) == 0u);
     for (n = 0; n < 6u; n++)
-        CHECK(any_used[n] > 20u);                       /* the repeated ones as well */
+        CHECK(any_used[n] > 20u);                       /* the repeated ones as well / 반복하는 것도 포함한다 */
     CHECK(kw_timer_stop(&timer) == KW_OK);
     AWAIT(kw_trig_done(&trig) == kw_trig_frame(&trig));
     (void)kw_thread_sleep(2);

@@ -1,4 +1,5 @@
-/* Virtual board of the simulator scripts/kwemu: the chip and nothing around it. */
+/* Virtual board of the simulator scripts/kwemu: the chip and nothing around it.
+ * scripts/kwemu 시뮬레이터의 가상 보드로 칩 외에는 아무것도 없다. */
 /dts-v1/;
 #include "soc.dtsi"
 

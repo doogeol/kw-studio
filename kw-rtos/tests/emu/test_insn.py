@@ -22,6 +22,7 @@ def T(code, before='', after='', why=''):
 
 
 # ---- ADDS: AddWithCarry(x, y, 0); C = carry out of bit 31, V = signed overflow --------------------------
+# ---- ADDS는 AddWithCarry(x, y, 0)이다. C는 비트 31에서 나온 캐리, V는 부호 있는 오버플로다.
 T("adds r0, r1, r2", "r1=0 r2=0", "r0=0 nZcv", "0+0: only Z")
 T("adds r0, r1, r2", "r1=FFFFFFFF r2=1", "r0=0 nZCv", "wraps to 0: Z and carry; -1+1 is no signed overflow")
 T("adds r0, r1, r2", "r1=7FFFFFFF r2=1", "r0=80000000 NzcV", "INT_MAX+1: signed overflow, negative, no carry")
@@ -35,6 +36,7 @@ T("adds r0, #255", "r0=7FFFFF01", "r0=80000000 NzcV", "imm8 form crossing INT_MA
 T("adds r0, #1", "r0=FFFFFFFF", "r0=0 nZCv", "imm8 form wrapping to 0")
 
 # ---- SUBS / CMP: AddWithCarry(x, NOT(y), 1); C = NOT borrow ----------------------------------------------
+# ---- SUBS / CMP는 AddWithCarry(x, NOT(y), 1)이다. C는 빌림 비트를 반전한 값이다.
 T("subs r0, r1, r2", "r1=5 r2=5", "r0=0 nZCv", "equal: Z, and C because there is no borrow")
 T("subs r0, r1, r2", "r1=0 r2=1", "r0=FFFFFFFF Nzcv", "0-1 borrows: C clear")
 T("subs r0, r1, r2", "r1=80000000 r2=1", "r0=7FFFFFFF nzCV", "INT_MIN-1: signed overflow, no borrow")
@@ -58,12 +60,14 @@ T("cmp r0, r9", "r0=1 r9=2", "Nzcv", "high register form, 1-2")
 T("cmp r10, r11", "r10=2 r11=1", "nzCv", "both high, 2-1")
 
 # ---- CMN: flags of x + y ------------------------------------------------------------------------------------
+# ---- CMN은 x + y의 플래그를 설정한다.
 T("cmn r0, r1", "r0=1 r1=FFFFFFFF", "nZCv", "1+(-1)=0 with carry")
 T("cmn r0, r1", "r0=7FFFFFFF r1=1", "NzcV", "INT_MAX+1")
 T("cmn r0, r1", "r0=80000000 r1=80000000", "nZCV", "INT_MIN+INT_MIN")
 T("cmn r0, r1", "r0=0 r1=0 NCV", "nZcv", "0+0 clears N, C, V")
 
 # ---- ADCS: AddWithCarry(x, y, C) ----------------------------------------------------------------------------
+# ---- ADCS는 AddWithCarry(x, y, C)다.
 T("adcs r0, r1", "r0=FFFFFFFF r1=0 C", "r0=0 nZCv", "-1+0+1 wraps to 0")
 T("adcs r0, r1", "r0=7FFFFFFF r1=0 C", "r0=80000000 NzcV", "INT_MAX+0+1 overflows through the carry in")
 T("adcs r0, r1", "r0=FFFFFFFF r1=FFFFFFFF C", "r0=FFFFFFFF NzCv", "-1+-1+1=-1 with carry out")
@@ -72,6 +76,7 @@ T("adcs r0, r1", "r0=80000000 r1=7FFFFFFF C", "r0=0 nZCv", "INT_MIN+INT_MAX+1=0:
 T("adcs r0, r1", "r0=7FFFFFFF r1=7FFFFFFF C", "r0=FFFFFFFF NzcV", "two positives give a negative")
 
 # ---- SBCS: AddWithCarry(x, NOT(y), C), i.e. x - y - NOT(C) --------------------------------------------------
+# ---- SBCS는 AddWithCarry(x, NOT(y), C), 즉 x - y - NOT(C)다.
 T("sbcs r0, r1", "r0=5 r1=3 C", "r0=2 nzCv", "C set: plain 5-3")
 T("sbcs r0, r1", "r0=5 r1=3", "r0=1 nzCv", "C clear: one more is subtracted")
 T("sbcs r0, r1", "r0=0 r1=0", "r0=FFFFFFFF Nzcv", "0-0-1 borrows")
@@ -81,6 +86,7 @@ T("sbcs r0, r1", "r0=7FFFFFFF r1=FFFFFFFF C", "r0=80000000 NzcV", "INT_MAX-(-1) 
 T("sbcs r0, r1", "r0=7FFFFFFF r1=FFFFFFFF", "r0=7FFFFFFF nzcv", "INT_MAX-(-1)-1 fits; still an unsigned borrow")
 
 # ---- RSBS Rd, Rn, #0: AddWithCarry(NOT(x), 0, 1) ------------------------------------------------------------
+# ---- RSBS Rd, Rn, #0은 AddWithCarry(NOT(x), 0, 1)이다.
 T("rsbs r0, r1, #0", "r1=0", "r0=0 nZCv", "0-0: NOT(0)+1 carries out")
 T("rsbs r0, r1, #0", "r1=1", "r0=FFFFFFFF Nzcv", "0-1")
 T("rsbs r0, r1, #0", "r1=80000000", "r0=80000000 NzcV", "-INT_MIN is not representable")
@@ -88,6 +94,7 @@ T("rsbs r0, r1, #0", "r1=FFFFFFFF", "r0=1 nzcv", "0-(-1)=1 with borrow")
 T("rsbs r0, r1, #0", "r1=7FFFFFFF", "r0=80000001 Nzcv", "0-INT_MAX")
 
 # ---- logical operations: N and Z from the result, C and V unchanged ---------------------------------------
+# ---- 논리 연산은 결과로 N과 Z를 정하고 C와 V는 유지한다.
 T("ands r0, r1", "r0=F0F0F0F0 r1=FF00FF00 CV", "r0=F000F000 NzCV", "AND; C and V survive")
 T("ands r0, r1", "r0=F0F0F0F0 r1=0F0F0F0F", "r0=0 nZcv", "disjoint bits")
 T("eors r0, r1", "r0=FFFFFFFF r1=FFFFFFFF C", "r0=0 nZCv", "x^x=0")
@@ -102,6 +109,7 @@ T("tst r0, r1", "r0=80000000 r1=80000000 C", "NzCv", "flags of the AND, no regis
 T("tst r0, r1", "r0=1 r1=2", "nZcv", "no common bit")
 
 # ---- moves ------------------------------------------------------------------------------------------------
+# ---- 값 이동
 T("movs r0, #0", "NCV", "r0=0 nZCV", "MOVS imm8: N and Z only")
 T("movs r0, #255", "Z", "r0=FF nzcv", "largest imm8")
 T("movs r0, r1", "r1=80000000 CV", "r0=80000000 NzCV", "MOVS Rd, Rm is LSLS #0: N and Z only")
@@ -117,6 +125,7 @@ T("mov pc, r0\n mov r1, r8\nLmovt: mov r2, r9", "r0=@Lmovt", "r2=5A5A0909",
   "MOV PC is a plain branch: an even target does not leave Thumb state")
 
 # ---- ADD with high registers, SP and PC: no flags --------------------------------------------------------
+# ---- 상위 레지스터, SP, PC를 쓰는 ADD는 플래그를 바꾸지 않는다.
 T("add r0, r8", "r0=FFFFFFFF r8=2 Z", "r0=1", "wraps, and no flag changes")
 T("add r8, r0", "r8=10 r0=20", "r8=30", "high destination")
 T("add r0, r1", "r0=1 r1=2", "r0=3", "low registers in encoding T2")
@@ -138,6 +147,7 @@ T(".balign 4\n nop\nLadr2: adr r0, Ladr2t\n nop\n nop\nLadr2t:", "", "r0=@Ladr2+
   "ADR from an address that is 2 mod 4: the PC is aligned down first")
 
 # ---- shifts by immediate ------------------------------------------------------------------------------------
+# ---- 즉시값에 따른 시프트
 T("lsls r0, r1, #1", "r1=80000001", "r0=2 nzCv", "bit 31 goes to C")
 T("lsls r0, r1, #31", "r1=80000001 C", "r0=80000000 Nzcv", "C = bit 1 = 0")
 T("lsls r0, r1, #4", "r1=0FFFFFFF", "r0=FFFFFFF0 Nzcv", "last bit out is bit 28 = 0")
@@ -151,6 +161,7 @@ T("asrs r0, r1, #32", "r1=80000001", "r0=FFFFFFFF NzCv", "imm5 = 0 means 32: all
 T("asrs r0, r1, #32", "r1=7FFFFFFF C", "r0=0 nZcv", "positive value: 0, C = 0")
 
 # ---- shifts by register: the count is Rm<7:0> -----------------------------------------------------------
+# ---- 레지스터에 따른 시프트의 이동량은 Rm<7:0>이다.
 T("lsls r0, r1", "r0=80000001 r1=0 C", "r0=80000001 NzCv", "count 0: value and carry unchanged, N Z from the value")
 T("lsls r0, r1", "r0=80000001 r1=0", "r0=80000001 Nzcv", "count 0 with C clear: stays clear")
 T("lsls r0, r1", "r0=80000001 r1=1", "r0=2 nzCv", "count 1")
@@ -184,6 +195,7 @@ T("rors r0, r1", "r0=80000001 r1=FF C", "r0=3 nzcv", "count 255 = rotate by 31")
 T("rors r0, r1", "r0=12345678 r1=4", "r0=81234567 NzCv", "count 4")
 
 # ---- MULS: low 32 bits; N and Z; C and V unchanged --------------------------------------------------------
+# ---- MULS는 하위 32비트를 쓰고 N과 Z를 설정하며 C와 V는 유지한다.
 T("muls r0, r1, r0", "r0=10000 r1=10000 CV", "r0=0 nZCV", "2^16 * 2^16 = 2^32: low word 0")
 T("muls r0, r1, r0", "r0=FFFFFFFF r1=FFFFFFFF", "r0=1 nzcv", "(2^32-1)^2 = ...00000001")
 T("muls r0, r1, r0", "r0=7FFFFFFF r1=2 C", "r0=FFFFFFFE NzCv", "negative low word")
@@ -192,6 +204,7 @@ T("muls r0, r1, r0", "r0=12345678 r1=9ABCDEF0", "r0=242D2080 nzcv", "product 0x0
 T("muls r0, r0, r0", "r0=FFFF", "r0=FFFE0001 Nzcv", "all three operands the same register")
 
 # ---- sign and zero extension, byte reversal: no flags ---------------------------------------------------
+# ---- 부호 확장, 0 확장, 바이트 순서 뒤집기는 플래그를 바꾸지 않는다.
 T("sxtb r0, r1", "r1=12345680 Z", "r0=FFFFFF80", "bit 7 set")
 T("sxtb r0, r1", "r1=1234567F", "r0=7F", "bit 7 clear")
 T("sxth r0, r1", "r1=12348000", "r0=FFFF8000", "bit 15 set")
@@ -204,6 +217,7 @@ T("revsh r0, r1", "r1=12345680", "r0=FFFF8056", "low halfword swapped to 0x8056,
 T("revsh r0, r1", "r1=FFFF017F", "r0=7F01", "0x017F swapped to 0x7F01: positive")
 
 # ---- loads ----------------------------------------------------------------------------------------------
+# ---- 메모리 읽기
 T("ldr r0, [r1, #4]", "r1=20000100 [20000104]=11223344", "r0=11223344", "word, immediate offset")
 T("ldr r0, [r1, #124]", "r1=20000100 [2000017C]=CAFEBABE", "r0=CAFEBABE", "largest imm5*4")
 T("ldr r0, [r1, r2]", "r1=20000100 r2=8 [20000108]=89ABCDEF", "r0=89ABCDEF", "register offset")
@@ -227,6 +241,7 @@ T(".balign 4\n nop\n ldr r0, Llit2\n b 1f\n .balign 4\nLlit2: .word 0x1A1B1C1D\n
   "literal from an instruction at 2 mod 4: the base is Align(PC,4)")
 
 # ---- stores ---------------------------------------------------------------------------------------------
+# ---- 메모리 저장
 T("str r0, [r1, #4]", "r0=A1B2C3D4 r1=20000200", "[20000204]=A1B2C3D4", "word, immediate offset")
 T("str r0, [r1, r2]", "r0=A1B2C3D4 r1=20000200 r2=C", "[2000020C]=A1B2C3D4", "register offset")
 T("strh r0, [r1, #2]", "r0=A1B2C3D4 r1=20000210 [20000210]=FFFFFFFF", "[20000210]=C3D4FFFF", "two bytes only")
@@ -236,6 +251,7 @@ T("strb r0, [r1, r2]", "r0=A1B2C3D4 r1=2000021C r2=3 [2000021C]=0", "[2000021C]=
 T("str r0, [sp, #4]", "r0=5EED5EED", "[20000804]=5EED5EED", "SP-relative")
 
 # ---- PUSH / POP -----------------------------------------------------------------------------------------
+# ---- PUSH / POP 명령
 T("push {r0, r1, r4, lr}", "r0=11111111 r1=22222222 r4=44444444 lr=ABCD",
   "sp=200007F0 [200007F0]=11111111 [200007F4]=22222222 [200007F8]=44444444 [200007FC]=ABCD",
   "lowest register at the lowest address, SP down by 16")
@@ -256,6 +272,7 @@ T("push {r4, r5, lr}\n movs r4, #1\n movs r5, #2\n pop {r4, r5, pc}\nLpp: mov r1
   "prologue and epilogue restore r4, r5 and return through the saved LR")
 
 # ---- STMIA / LDMIA --------------------------------------------------------------------------------------
+# ---- STMIA / LDMIA 명령
 T("stmia r0!, {r1, r2, r3}", "r0=20000400 r1=1 r2=2 r3=3", "r0=2000040C [20000400]=1 [20000404]=2 [20000408]=3",
   "ascending addresses, base updated")
 T("stmia r0!, {r0, r1}", "r0=20000410 r1=7", "r0=20000418 [20000410]=20000410 [20000414]=7",
@@ -272,6 +289,7 @@ T("ldmia r7!, {r0-r6}", "r7=20000480 [20000480]=F0 [20000484]=F1 [20000488]=F2 [
   "[20000494]=F5 [20000498]=F6", "r0=F0 r1=F1 r2=F2 r3=F3 r4=F4 r5=F5 r6=F6 r7=2000049C", "seven registers")
 
 # ---- branches -------------------------------------------------------------------------------------------
+# ---- 분기
 T("b 1f\n mov r1, r8\n1: mov r2, r9", "", "r2=5A5A0909", "B forward")
 T("b 2f\n1: mov r2, r9\n b 3f\n2: b 1b\n3:", "", "r2=5A5A0909", "B backward")
 T("b 1f\n .space 2048\n1: mov r2, r9", "", "r2=5A5A0909", "B forward by the largest offset (PC+4+2046)")
@@ -291,6 +309,7 @@ T("b Lbl2\nLbl2t: mov r2, lr\n bx lr\nLbl2: bl Lbl2t\n mov r1, r9", "", "r1=5A5A
   "BL backward")
 
 # ---- special registers ----------------------------------------------------------------------------------
+# ---- 특수 레지스터
 T("msr APSR_nzcvq, r0", "r0=F0000000", "NZCV", "MSR APSR writes bits 31:28")
 T("msr APSR_nzcvq, r0", "r0=5FFFFFFF NZCV", "nZcV", "the other bits of the source are ignored")
 T("msr APSR_nzcvq, r0", "r0=0FFFFFFF NZCV", "nzcv", "all four cleared")
@@ -322,6 +341,7 @@ T("msr control, r0\n mrs r1, control", "r0=FFFFFFFC control=2 psp=20000E00 msp=2
   "r1=0 control=0 sp=20000700 psp=20000E00", "clearing SPSEL returns to the main stack")
 
 # ---- hints and barriers: no visible effect ----------------------------------------------------------------
+# ---- 힌트와 배리어는 눈에 보이는 효과가 없다.
 T(".inst.n 0xbf00", "NZCV", "", "NOP")
 T("nop", "NZCV", "", "the assembler's NOP for this CPU, MOV r8, r8")
 T("yield", "", "", "YIELD")
@@ -330,6 +350,7 @@ T("dmb\n dsb\n isb", "NZCV", "", "barriers")
 T("sev\n wfe", "", "", "SEV sets the event register, so WFE returns at once")
 
 # ---- conditional branches: every condition with every flag combination -----------------------------------
+# ---- 조건 분기는 모든 조건과 플래그 조합을 검사한다.
 CONDITIONS = (('eq', "Z"), ('ne', "not Z"), ('cs', "C"), ('cc', "not C"), ('mi', "N"), ('pl', "not N"),
               ('vs', "V"), ('vc', "not V"), ('hi', "C and not Z"), ('ls', "not C or Z"), ('ge', "N == V"),
               ('lt', "N != V"), ('gt', "not Z and N == V"), ('le', "Z or N != V"))
@@ -425,6 +446,7 @@ def run_cases(out):
 
 # BL across the whole +-16 MB range.  The linker script puts each piece at a fixed address, so the offsets
 # and therefore the encodings S:I1:I2:imm10:imm11 are known.
+# BL의 ±16 MB 범위 전체를 검사한다. 링커 스크립트가 각 조각을 고정 주소에 두므로 오프셋과 S:I1:I2:imm10:imm11 인코딩을 알 수 있다.
 FAR_LD = """
 SECTIONS {
   .text    0x00000000 : { *(.vectors) *(.text) }
@@ -509,6 +531,7 @@ def run_far_calls(out):
     machine.reset()
     cpu = machine.cores[0]
     # hw1 = 11110:S:imm10, hw2 = 11:J1:1:J2:imm11 with J = NOT(I) EOR S
+    # hw1 = 11110:S:imm10, hw2 = 11:J1:1:J2:imm11이며 J = NOT(I) EOR S다.
     group.equal((machine.read16(0x1002), machine.read16(0x1004)), (0xF3FF, 0xD7FF),
                 "encoding of BL +0xFFFFFE (S=0, I1=I2=1, so J1=J2=0, all offset bits set)")
     group.equal((machine.read16(0x1002002), machine.read16(0x1002004)), (0xF400, 0xD000),
@@ -522,6 +545,8 @@ def run_far_calls(out):
 
 # How the simulator treats encodings outside the instruction set (see thumb.py):
 # UNDEFINED ones give a HardFault with the stacked PC at the instruction, UNPREDICTABLE ones an EmuError.
+# 명령어 집합 밖의 인코딩을 처리하는 방식이다(thumb.py 참조). UNDEFINED이면 스택의 PC가 해당 명령을 가리키는 상태로 HardFault가
+# 발생하며 UNPREDICTABLE이면 EmuError가 난다.
 UNDEFINED = (("udf #1", 2), (".inst.w 0xf7f0a000", 4, "UDF.W"), (".inst.n 0xbf18", 2, "IT (ARMv7-M)"),
              (".inst.n 0xb100", 2, "CBZ (ARMv7-M)"), (".inst.n 0xba80", 2, "unallocated REV variant"),
              (".inst.n 0xb650", 2, "SETEND"), (".inst.w 0xf3af8000", 4, "NOP.W (ARMv7-M)"),
@@ -544,6 +569,7 @@ def run_policy(out):
              f"    .word {STACK:#x}", "    .word trap + 1", "    .word trap + 1", "    .word fault + 1", "    .text",
              "trap:", "    b trap",
              "fault:",                              # r7 = stacked PC; then skip r6 bytes and return
+                                                    # 스택에 저장한 PC를 r7에 넣고 r6바이트를 건너뛴 뒤 반환한다.
              "    ldr r7, [sp, #24]", "    adds r0, r7, r6", "    str r0, [sp, #24]", "    bx lr"]
     cases = [(code, size, (rest or [code])[0], True) for code, size, *rest in UNDEFINED] + \
             [(code, 0, name, False) for code, name in UNPREDICTABLE]

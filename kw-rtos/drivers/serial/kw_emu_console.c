@@ -1,6 +1,9 @@
 /* Driver of the console of scripts/kwemu, "kw,emu-console" (registers: kw_emu_console.h). It has no interrupt, so the class
  * core polls: a reader looks once per tick, a writer never waits. The settings of a
- * line mean nothing here: any that keep a byte a byte are accepted. */
+ * line mean nothing here: any that keep a byte a byte are accepted.
+ * scripts/kwemu의 "kw,emu-console" 콘솔 드라이버(레지스터는 kw_emu_console.h). 인터럽트가 없어 클래스 코어가 폴링한다. 읽기는
+ * 한 틱마다 확인하고 쓰기는 기다리지 않는다. 회선 설정은 의미가 없어 한 바이트가 그대로 한 바이트로 유지되는 설정이면 모두
+ * 받는다. */
 #include "serial/kw_emu_console.h"
 #include <kw/dtcfg/kw_emu_console.h>
 

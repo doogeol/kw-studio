@@ -23,6 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TOOL = [sys.executable, '-B', os.path.join(ROOT, 'scripts', 'kwdtgen.py')]
 WARN = ('-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef -ffreestanding -fno-common -fdata-sections -Os').split()
 LIMIT = 60          # seconds for one command; each needs less than one
+                    # 명령 하나의 제한 시간(초)이다. 각각 1초가 채 안 걸린다.
 
 
 def run(cmd):
@@ -90,11 +91,13 @@ def compile_generated(out, include, cc, flags, drivers=(), root=ROOT):
         waiting = [d['name'] for d in json.load(f)['devices'] if d['loadable']]
     source = os.path.join(out, 'devicetree_generated.c')
     # The headers of drivers reach kw_arch_cpu.h of the architecture that is compiled for, and that a kw_soc.h: any will do.
+    # 드라이버 헤더가 대상 아키텍처의 kw_arch_cpu.h를 포함하고 그 파일이 kw_soc.h를 포함한다. 어느 kw_soc.h든 된다.
     words = ' '.join([cc, *flags])
     arch, soc = ('riscv', 'kwref_rv32') if 'riscv' in words else ('arm', 'kwref_arm') if '-mcpu=cortex' in words else ('sim', 'sim')
     dirs = [out, include, *(os.path.join(root, d) for d in ('include', 'arch/%s/include' % arch, 'soc/' + soc, 'drivers')), *drivers]
     base = [cc, *WARN, *flags, *('-I' + d for d in dirs), '-include', 'kw/kw_config.h', '-DKW_CFG_NUM_CORES=1']
     if arch == 'arm':                                   # no macro of the compiler tells a Cortex-M7 from a Cortex-M4
+                                                        # 컴파일러 매크로로는 Cortex-M7과 Cortex-M4를 구분할 수 없다.
         cpu = re.search(r'-mcpu=cortex-(\w+)', words).group(1).upper().replace('PLUS', 'P')
         base.append('-DKW_CPU_KIND=KW_CPU_KIND_C%s%s' % (cpu, 'F' if '-mfloat-abi=hard' in words else ''))
     for value in (1, 0):

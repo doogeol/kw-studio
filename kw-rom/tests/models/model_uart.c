@@ -5,7 +5,13 @@
  * second one that arrives before the first was read overwrites it. The transmitter takes one byte beside the one it is sending.
  * Whoever writes divider or control while a byte is being sent spoils that byte: a failure.
  * Sender: gives the next 512 bytes of its file for each '?' and nothing unasked (contract 3.3). After 'E' and the
- * reject code it starts again from the beginning of the file. */
+ * reject code it starts again from the beginning of the file.
+ * 호스트 테스트에서 drivers/serial/xuart.c의 PLACEHOLDER UART와 반대쪽 복구 스트림 송신자를 모델링한다. UART 레지스터는 0x00
+ * 데이터, 0x04 상태(비트 0 바이트 수신, 1 송신 여유, 2 송신기 유휴), 0x08 제어, 0x0C 분주기다. ROM은 FIFO 깊이를 모르므로 두
+ * FIFO를 가능한 한 작게 둔다. 수신기는 한 바이트만 보관한다. 첫 바이트를 읽기 전에 두 번째가 도착하면 덮어쓴다. 송신기는
+ * 보내는 바이트 외에 한 바이트를 더 받는다. 전송 중에 분주기나 제어 레지스터에 쓰면 해당 바이트가 손상돼 실패한다. 송신자는
+ * '?'마다 파일의 다음 512바이트를 보내며 요청이 없으면 보내지 않는다(규약 3.3). 'E'와 거부 코드 뒤에는 파일 처음부터 다시
+ * 시작한다. */
 #include "harness.h"
 
 #define NEVER UINT64_MAX
@@ -15,7 +21,8 @@ static uint32_t div_reg, ctrl, held, pos, block_end;
 static int full, code_follows, paused;
 static uint64_t tx_done, next_rx;
 
-static uint64_t byte_time(void)                 /* 10 bits; the reference UART divides the reset clock by the divider */
+static uint64_t byte_time(void)                 /* 10 bits; the reference UART divides the reset clock by the divider
+                                                 * 10비트다. 참조 UART는 리셋 클럭을 분주기 값으로 나눈다. */
 {
     return 10u * (uint64_t)KW_DT_UART0_DIV;
 }
@@ -24,13 +31,13 @@ void uart_model_reset(void)
 {
     div_reg = ctrl = pos = block_end = 0;
     full = uart.stale;
-    held = 0x4B;                                /* could be the first byte of an image */
+    held = 0x4B;                                /* could be the first byte of an image / 이미지의 첫 바이트일 수 있다 */
     code_follows = paused = 0;
     tx_done = 0;
     next_rx = NEVER;
 }
 
-static uint64_t gap_before(uint32_t at)         /* once in a start */
+static uint64_t gap_before(uint32_t at)         /* once in a start / 한 번 부팅할 때 한 번 */
 {
     if (paused || !uart.gap_ms || at != uart.gap_at)
         return 0;
@@ -62,12 +69,14 @@ static void sender_hears(uint32_t c)
     }
 }
 
-void uart_end(void)                             /* an image may set up the UART at once and would cut the byte off */
+void uart_end(void)                             /* an image may set up the UART at once and would cut the byte off
+                                                 * 이미지가 즉시 UART를 설정하면 이 바이트의 전송이 끊긴다 */
 {
     CHECK(now >= tx_done, "the last byte is still on the line at the jump");
 }
 
-static int room(void)                           /* the byte being sent, and no other one behind it */
+static int room(void)                           /* the byte being sent, and no other one behind it
+                                                 * 전송 중인 바이트 하나뿐이며 뒤에 다른 바이트가 없다 */
 {
     return !uart.tx_dead && now + byte_time() >= tx_done;
 }
@@ -95,7 +104,8 @@ void uart_wr(uint32_t off, uint32_t size, uint32_t v)
         CHECK(div_reg, "the UART is switched on without a divider");
         ctrl = v;
     } else if (off == 0x00) {
-        CHECK(!uart.tx_dead, "UART byte %02x written to a transmitter that is not ready", v);   /* serial.h: it is dropped */
+        CHECK(!uart.tx_dead, "UART byte %02x written to a transmitter that is not ready", v);   /* serial.h: it is dropped
+             * serial.h에 따라 버린다 */
         CHECK(ctrl & 1u, "UART byte %02x written to a UART that is off", v);
         CHECK(uart.tx_dead || room(), "UART byte %02x written while the transmitter has no room", v);
         if (uart.tx_dead)
@@ -103,7 +113,7 @@ void uart_wr(uint32_t off, uint32_t size, uint32_t v)
         tx_done = (now > tx_done ? now : tx_done) + byte_time();
         if (run.answer_len < sizeof(run.answer) - 1)
             run.answer[run.answer_len++] = (char)v;
-        else                                    /* keep the end of a long dialogue */
+        else                                    /* keep the end of a long dialogue / 긴 대화의 끝부분을 유지한다 */
             run.answer[sizeof(run.answer) - 2] = (char)v;
         sender_hears(v & 0xFFu);
     } else {

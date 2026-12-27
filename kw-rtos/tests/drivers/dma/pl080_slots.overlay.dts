@@ -1,6 +1,6 @@
 /*
  * A chip derived from the one of pl080.overlay.dts, whose devices use the channels 0 to 3 only.
- */
+ * pl080.overlay.dts의 칩에서 파생됐다. 장치가 채널 0~3만 쓴다. */
 &dmatest0 {
 	dmas = <&dma0 3 0>, <&dma0 1 3>;
 };

@@ -1,9 +1,11 @@
-/* Machine lines: see kw/mline.h. */
+/* Machine lines: see kw/mline.h.
+ * 기계 판독용 행은 kw/mline.h를 참조한다. */
 #include <kw/mline.h>
 #include <kw/crc.h>
 
-#define END_ROOM 7u                 /* "*hhhh\n" and the NUL */
-#define STR_ROOM 5u                 /* what one more character of a string may need: an escape, the quote and the mark */
+#define END_ROOM 7u                 /* "*hhhh\n" and the NUL / "*hhhh\n"과 NUL */
+#define STR_ROOM 5u                 /* what one more character of a string may need: an escape, the quote and the mark
+                                     * 문자열에 한 글자를 더 넣을 때 필요할 수 있는 이스케이프, 따옴표와 표시 */
 #define HEX(n)   ("0123456789abcdef"[(n) & 0xFu])
 
 static void put(struct kw_mline *m, char c)
@@ -43,7 +45,8 @@ void kw_mline_word(struct kw_mline *m, const char *word)
 
 void kw_mline_str(struct kw_mline *m, const char *s, uint32_t max)
 {
-    if (m->len > KW_MLINE_MAX - END_ROOM - 4u) {    /* not even ,""~ fits: no half a field, which a reader would refuse */
+    if (m->len > KW_MLINE_MAX - END_ROOM - 4u) {    /* not even ,""~ fits: no half a field, which a reader would refuse
+                                                     * ,""~조차 들어가지 않는다. 읽는 쪽이 거부할 불완전한 필드는 쓰지 않는다. */
         m->cut = 1;
         return;
     }

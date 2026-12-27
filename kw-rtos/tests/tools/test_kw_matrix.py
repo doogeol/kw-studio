@@ -58,6 +58,7 @@ class Matrix(SmallTree):
     def test_every_version_with_every_board(self):
         rows = self.rows(self.compiler('old', '10.3.1'), self.compiler('new', '15.3.1') + '/bin')
         self.assertEqual(sorted(rows), [(v, b) for v in ('10.3.1', '15.3.1') for b in ('base', 'child', 'other')])       # not: riscy, sim
+            # riscy와 sim은 제외한다.
         for row in rows.values():
             self.assertEqual((row['state'], row['tests'], row['warnings']), ('PASS', None, 0))
         with open(rows['10.3.1', 'base']['log'], encoding='utf-8') as f:
@@ -76,9 +77,11 @@ class Matrix(SmallTree):
         self.assertEqual({key: row['state'] for key, row in rows.items() if row['state'] == 'PASS'}, dict.fromkeys(
             (('12.3.1', 'base'), ('12.3.1', 'other')), 'PASS'))
         row = rows['12.3.1', 'child']                                       # a warning is a failure, and its tests do not run
+            # 경고가 나면 실패로 보고 해당 테스트를 실행하지 않는다.
         self.assertEqual((row['warnings'], row['detail'], row['tests']), (1, 'b.c:1:1: warning: a new one', None))
         self.assertEqual(rows['14.3.1', 'base']['detail'], 'b.c:1:1: error: a bad one')
         row = rows['15.3.1', 'base']                                        # the second target runs after the first has failed
+            # 첫 대상이 실패해도 두 번째 대상은 실행한다.
         self.assertEqual((row['tests'], row['failed']), (10, 4))
         self.assertIn('(Failed)', row['detail'])
 

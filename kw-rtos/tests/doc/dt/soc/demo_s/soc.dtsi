@@ -2,10 +2,11 @@
 #include <demo/soc.dtsi>
 
 &data_ram {
-	reg = <0x20000000 0x8000>;		/* half the data RAM */
+	reg = <0x20000000 0x8000>;		/* half the data RAM / 데이터 RAM은 절반이다. */
 };
 
-/* The UART has another address: delete the node, write it again under the same label. */
+/* The UART has another address: delete the node, write it again under the same label.
+ * UART 주소가 다르다. 노드를 지우고 같은 레이블로 다시 쓴다. */
 /delete-node/ &com0;
 
 &{/soc} {

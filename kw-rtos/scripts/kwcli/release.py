@@ -23,12 +23,16 @@ from . import boards, build, ident
 from .run import Context, Stop, capture
 
 COPIES = ('a', 'a-second-with-a-longer-name')       # the second build must not depend on the length of a path either
+                                                    # 두 번째 빌드도 경로 길이에 의존하면 안 된다.
 CATEGORIES = ('code', 'rodata', 'data', 'bss', 'stacks', 'noinit')
 SIGN_LIMIT = 600                                    # seconds for the program of --sign-cmd
+                                                    # --sign-cmd 프로그램의 제한 시간(초)
 SHOWN = 10                                          # changed files that a refusal names
+                                                    # 거부할 때 표시할 변경 파일
 
 
 # ---- the sources
+# 소스
 
 class Source:
     """A directory that goes into the release: the tree, the application or an extra root. folder: its name in a copy."""
@@ -58,6 +62,7 @@ class Source:
         if not self.changes:
             archive = os.path.join(os.path.dirname(target), f'.{self.folder}.tar')
             self.git('archive', '--format=tar', '-o', archive, self.commit)      # of the directory it runs in
+                # 실행 디렉터리 기준
             with tarfile.open(archive) as tar:
                 tar.extractall(target, filter='tar')
             os.unlink(archive)
@@ -65,6 +70,7 @@ class Source:
         for name in self.git('ls-files', '-z').split('\0'):
             here = os.path.join(self.path, name)
             if name and os.path.lexists(here) and not os.path.isdir(here):  # a removed file, a submodule
+                # 삭제한 파일 또는 서브모듈
                 os.makedirs(os.path.dirname(os.path.join(target, name)), exist_ok=True)
                 shutil.copy2(here, os.path.join(target, name), follow_symlinks=False)
 
@@ -105,6 +111,7 @@ class Copy:
         self.ctx = Context(at[ctx.root], at.get(ctx.app), [at[r] for r in ctx.roots], ctx.dry, ctx.quiet)
         if ctx.dry:
             self.ctx.need_app_support = lambda: None        # nothing is exported; the original was asked
+                                                            # 내보낸 내용이 없다. 원본을 요청했다.
 
     def kwbuild(self, a, names, targets):
         cmd = self.ctx.kwbuild('--boards', ','.join(names), '--require-all')
@@ -125,10 +132,12 @@ def surroundings(found, dirty, jobs):
     values = {'LC_ALL': 'C', 'TZ': 'UTC', 'SOURCE_DATE_EPOCH': str(max(s.epoch for s in found)),
               'KW_SOURCE_ID': found[0].commit, 'KW_SOURCE_FLAGS': str(ident.DIRTY if dirty else 0)}
     if jobs:                                        # for the programs that take the number from here
+                                                    # 여기서 번호를 가져가는 프로그램용
         values['CMAKE_BUILD_PARALLEL_LEVEL'] = str(jobs)
     before = {k: os.environ.get(k) for k in [*values, 'KW_APP']}
     os.environ.update(values)
     os.environ.pop('KW_APP', None)                  # it names the application itself, not its copy
+                                                    # 사본 대신 애플리케이션 자체를 가리킨다.
     try:
         yield values
     finally:
@@ -139,6 +148,7 @@ def surroundings(found, dirty, jobs):
 
 
 # ---- what a build left
+# 빌드 결과
 
 def read(path):
     try:
@@ -183,6 +193,7 @@ def first_line(cmd):
 def toolchain(compiler):
     proper, linker = (first_line([compiler, f'-print-prog-name={name}']) for name in ('cc1', 'ld'))
     proper = proper if os.path.isfile(proper) else shutil.which(proper) or compiler         # clang has no program of its own
+        # clang에는 자체 프로그램이 없다.
     return {'cc': first_line([compiler, '--version']), 'cc_sha256': hashlib.sha256(read(proper)).hexdigest(),
             'ld': first_line([linker, '--version']), 'cmake': re.sub(r'^\D*', '', first_line(['cmake', '--version'])),
             'python': '.'.join(map(str, sys.version_info[:3]))}
@@ -320,10 +331,12 @@ def check_paths(data, top):
 
 
 # ---- checks, signature, documents
+# 검사, 서명, 문서
 
 def host_tests(ctx, a, log):
     """Runs the host tests of the first copy. Returns "passed N of N"."""
     own = Context(ctx.root, None, ctx.roots, ctx.dry, ctx.quiet)            # an application has no host tests
+        # 애플리케이션에는 호스트 테스트가 없다.
     tree = own.configure('sim')
     jobs = ['-j', str(a.jobs)] if a.jobs else []
     status = own.run(['cmake', '--build', own.path(tree), '--target', 'check', *jobs], log=log)
@@ -425,6 +438,7 @@ def write_all(out, data):
 
 
 # ---- the command
+# 명령
 
 def check_arguments(ctx, a):
     """What can be refused without looking at the sources. Returns the boards."""
@@ -463,6 +477,7 @@ def release(ctx, a):
         ctx = Context(ctx.root, ctx.app, ctx.roots, True, ctx.quiet)
     with tempfile.TemporaryDirectory(prefix='kw-release-') as scratch, surroundings(found, dirty, a.jobs):
         top = os.path.realpath(scratch)             # the compiler replaces the path by which CMake knows a directory, not a link to it
+                                                    # 컴파일러는 디렉터리를 가리키는 링크가 아니라 CMake가 인식한 경로를 치환한다.
         copies = [Copy(ctx, found, os.path.join(top, name)) for name in COPIES[:1 if a.once else 2]]
         built = []
         for copy in copies:
@@ -494,6 +509,7 @@ def release(ctx, a):
                     'toolchain': tools, 'checks': checks, 'boards': table,
                     'files': {n: {'sha256': hashlib.sha256(d).hexdigest(), 'bytes': len(d)} for n, d in files.data.items()}}
         if len(found) > 1:                          # the application and the extra roots may have repositories of their own
+                                                    # 애플리케이션과 추가 루트가 자체 저장소를 가질 수 있다.
             manifest['more_sources'] = {s.folder: described(s, bool(s.changes)) for s in found[1:]}
         files.data['manifest.json'] = (json.dumps(manifest, sort_keys=True, indent=1, ensure_ascii=False) + '\n').encode()
         check_paths(files.data, top)

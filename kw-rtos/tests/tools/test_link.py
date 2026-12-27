@@ -173,6 +173,7 @@ class Model(unittest.TestCase):
                 self.assertTrue(any(b'command not found' in x for x in items if isinstance(x, bytes)))
         before = device.now()
         self.assertEqual((device.read(5.0), device.now()), (b'', before + 5.0))         # its own time, which passes at once
+            # 자체 시간이 즉시 흐른다.
 
     def test_clean_transfer(self):
         device, host, end = self.transfer()
@@ -191,6 +192,7 @@ class Model(unittest.TestCase):
                         direction = host.device.up if way == 'to_host' else host.device.down
                         self.assertEqual(direction.count[name], 1)
                         if end is None:                 # the command itself or the last line was hit: nobody repeats those
+                                                        # 명령 자체나 마지막 줄이 영향을 받았다. 이 둘은 다시 보내지 않는다.
                             self.assertTrue(way == 'to_host' or place < 14, (way, place))
                         elif device.received:
                             self.assertEqual((device.received, end), (self.DATA, [600, 0, 0]))
@@ -205,6 +207,7 @@ class Model(unittest.TestCase):
             if end == [600, 0, 0]:
                 self.assertEqual(device.received, self.DATA)
         self.assertGreater(done, 25)                      # the command or the last line is lost now and then
+                                                          # 가끔 명령이나 마지막 줄이 유실된다.
 
     def test_same_seed_same_run(self):
         faults = Faults(lose=0.01, garbage=0.3)
@@ -220,6 +223,7 @@ class Model(unittest.TestCase):
         end = mline.lines(text)[-1]
         self.assertEqual((end.type, end.number(0), end.number(2)), ('X', 0, devmodel.ETIMEOUT & 0xFFFFFFFF))
         self.assertEqual(device.requests, 8 * 4)                                # blocks of 100, 64, 32 and 16 bytes
+            # 100, 64, 32, 16바이트 블록
 
 
 if __name__ == '__main__':

@@ -50,6 +50,7 @@ def qemu(machine, firmware, serial):
 def on_qemu(machine, firmware):
     text, status = on_host(*qemu(machine, firmware, 'none'))
     lines = text.splitlines(keepends=True)              # QEMU speaks first: a warning about the network chip without a net
+                                                        # QEMU가 먼저 네트워크에 연결되지 않은 네트워크 칩에 관한 경고를 출력한다.
     return ''.join(line for line in lines if not line.startswith('qemu-system-arm: warning:')), status
 
 

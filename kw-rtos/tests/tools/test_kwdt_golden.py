@@ -16,7 +16,9 @@ import dt_run
 
 GOLDEN = os.path.join(HERE, 'golden', 'ref_m3_firmware')
 OF_IMAGE = 'kw/dtcfg/clk_reg.h'                   # the header of a driver with a table: this image has its own, with the size
+                                                  # 테이블이 있는 드라이버 헤더다. 이 이미지에는 크기를 포함한 자체 헤더가 있다.
 FROM_BINDINGS = ('kw/class.h', 'kw/dtcfg/dw_mshc.h', 'kw/dtcfg/xspmi.h')      # with and without a data area for modules
+    # 모듈용 데이터 영역이 있는 경우와 없는 경우
 
 
 def made():

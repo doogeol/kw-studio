@@ -1,5 +1,7 @@
 /* Sorting: insertion sort, recursive quicksort, heap sort and a stable insertion sort of structures,
- * each checked for order and summarised by a position-dependent checksum. */
+ * each checked for order and summarised by a position-dependent checksum.
+ * 삽입 정렬, 재귀 퀵 정렬, 힙 정렬, 구조체의 안정 삽입 정렬이다. 각각 순서를 확인하고 위치에 따라 달라지는 체크섬으로
+ * 요약한다. */
 #include "out.h"
 
 #define MAXN (QUICK ? 200 : 1200)
@@ -42,7 +44,7 @@ static NOINLINE void quicksort(uint32_t *v, int lo, int hi)
                 v[j--] = t;
             }
         }
-        if (j - lo < hi - i) {              /* recurse into the smaller part */
+        if (j - lo < hi - i) {              /* recurse into the smaller part / 더 작은 부분에 재귀 호출한다. */
             quicksort(v, lo, j);
             lo = i;
         } else {
@@ -81,7 +83,8 @@ static NOINLINE void heap_sort(uint16_t *v, int n)
     }
 }
 
-static NOINLINE void sort_records(struct record *v, int n)     /* stable: equal keys keep their order */
+static NOINLINE void sort_records(struct record *v, int n)     /* stable: equal keys keep their order
+                                                                * 안정 정렬이므로 키가 같으면 기존 순서를 유지한다. */
 {
     for (int i = 1; i < n; i++) {
         struct record x = v[i];
@@ -92,7 +95,8 @@ static NOINLINE void sort_records(struct record *v, int n)     /* stable: equal 
     }
 }
 
-static NOINLINE int find(const uint32_t *v, int n, uint32_t x)     /* binary search: index or -1 */
+static NOINLINE int find(const uint32_t *v, int n, uint32_t x)     /* binary search: index or -1
+     * 이진 탐색은 인덱스 또는 -1을 반환한다. */
 {
     int lo = 0, hi = n - 1;
     while (lo <= hi) {

@@ -1,6 +1,6 @@
 /*
  * A clock controller whose driver arrives at run time.
- */
+ * 실행 중에 드라이버가 로드되는 클록 컨트롤러 */
 &bus {
 	mod0: mod0 {
 		compatible = "kw,sim-clkmod";

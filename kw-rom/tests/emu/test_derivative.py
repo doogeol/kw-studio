@@ -51,11 +51,13 @@ def revision(b):
     expect('names of the functions', sorted(a), sorted(z))
     differ = sorted(f for f in a if a[f] != z[f])
     allowed = {'rom_main', 'rom_boot_pair'}                         # they contain the ROM version
+        # ROM 버전을 담고 있다
     if errata:
         if not set(differ) - allowed:
             raise AssertionError('no code differs although %s is set' % ', '.join(errata))
         twice = [re.fullmatch(r'KW_DT_(\w+)_ERRATUM_RESET_TWICE', n) for n in errata]
         allowed |= {m[1].lower() + '_init' for m in twice if m}     # the function init of the driver that has it
+            # 해당 드라이버의 init 함수
     if set(differ) - allowed:
         raise AssertionError('code of %s differs' % ', '.join(set(differ) - allowed))
     return 'ROM version %d, base %d; errata: %s; code that differs: %s' % (
@@ -79,6 +81,7 @@ def functions(b, elf):
             result[name].append(re.sub(r'@ \(.*', '', text))
     return {name: [re.sub(r'\.word\s+0x0000[0-9a-f]{4}$', '.word <ROM>', t) for t in body]
             for name, body in result.items()}                       # literals that point into the ROM
+                # ROM 안을 가리키는 리터럴
 
 
 def derived(b):
@@ -96,6 +99,7 @@ def derived(b):
     if new.KW_DT_CODE_RAM_SIZE >= old.KW_DT_CODE_RAM_SIZE:
         return 'identity'
     high = base.make.bl1(5, confirmed=True, ids=ids)                # loads behind the end of the smaller code RAM
+        # 더 작은 코드 RAM의 끝을 지나 로드한다
     for bench, reject in ((base, 1), (b, 0x18)):
         rig = bench.rig()
         rig.install(b.medium, 1, high)

@@ -1,6 +1,6 @@
 /*
  * The DW MSHC with an eMMC device. An overlay of boards/sim/board.dts.
- */
+ * eMMC 장치를 연결한 DW MSHC다. boards/sim/board.dts에 적용하는 오버레이다. */
 / {
 	aliases {
 		mmc0 = &emmc;

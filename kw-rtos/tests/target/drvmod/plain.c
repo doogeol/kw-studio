@@ -2,7 +2,9 @@
  * says what the exit code is:
  *   sum <number>...   the sum of the numbers
  *   stack             the address of a local variable
- *   twice             how often the program has done this since it was loaded: 1, for .bss is new each time */
+ *   twice             how often the program has done this since it was loaded: 1, for .bss is new each time
+ * main()과 인수, C 라이브러리, 모든 종류의 데이터를 쓰며 커널 헤더가 없는 일반 C 프로그램이다. 첫 인수가 종료 코드를 정한다.
+ * sum <숫자>...는 숫자의 합, stack은 지역 변수 주소, twice는 로드 후 실행한 횟수다. .bss가 매번 새로 생기므로 횟수는 1이다. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>

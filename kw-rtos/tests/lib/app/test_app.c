@@ -1,4 +1,5 @@
-/* The applications of a firmware: start, arguments, exit codes, and kw_app_exit() from a thread that is none. */
+/* The applications of a firmware: start, arguments, exit codes, and kw_app_exit() from a thread that is none.
+ * 펌웨어 앱의 시작, 인수, 종료 코드와 앱이 아닌 스레드에서의 kw_app_exit() 호출을 검사한다. */
 #include <kw/app.h>
 #include <kw/drivers/serial.h>
 #include "kw_test.h"
@@ -52,11 +53,12 @@ static void test_apps(void)
     CHECK(kw_apps_start() == 3);
     CHECK(result_of("fifteen-letters") == 42);
     CHECK(seen_argc == 1u && seen_name == 1u && seen_end == 1u);
-    CHECK(result_of("hello") == 1);                         /* this board has no console */
+    CHECK(result_of("hello") == 1);                         /* this board has no console / 이 보드에는 콘솔이 없다. */
     CHECK(kw_console_dev() == NULL && kw_printf("%d\n", 1) == KW_ENODEV);
     CHECK(kw_app_result("second") == KW_APP_RUNNING);
     CHECK(kw_sem_give(&second_go) == KW_OK && result_of("second") == -1);
-    CHECK(kw_app_result("fifteen-letters") == 42);          /* the end of the other two has changed nothing */
+    CHECK(kw_app_result("fifteen-letters") == 42);          /* the end of the other two has changed nothing
+                                                             * 다른 둘이 끝나도 달라진 것은 없다. */
 }
 
 KW_TESTS_BEGIN

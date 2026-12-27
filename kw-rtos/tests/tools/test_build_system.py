@@ -26,7 +26,9 @@ MAKE, NINJA = 'Unix Makefiles', 'Ninja'
 GENERATORS = [g for g, tool in ((MAKE, 'make'), (NINJA, 'ninja')) if shutil.which(tool)]
 JOBS = '2'
 LIMIT = 600                             # seconds for one command; the longest needs about 15
+                                        # 명령 하나의 제한 시간(초)이다. 가장 긴 명령은 약 15초 걸린다.
 # Flags of the shell or of a surrounding make must not reach the builds of this test.
+# 셸이나 상위 make의 플래그가 이 테스트의 빌드에 전달되면 안 된다.
 DROP = ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'GNUMAKEFLAGS', 'CFLAGS', 'ASMFLAGS', 'LDFLAGS', 'VERBOSE',
         'CMAKE_TOOLCHAIN_FILE', 'CMAKE_GENERATOR', 'CMAKE_BUILD_PARALLEL_LEVEL', 'CMAKE_EXPORT_COMPILE_COMMANDS')
 LAYOUT, MAIN_C = 'tests/target/layout/CMakeLists.txt', 'tests/target/layout/main.c'
@@ -36,6 +38,7 @@ class Result:
     def __init__(self, status, text):
         self.status, self.text = status, text
         self.flat = ' '.join(text.split())          # CMake breaks its messages over lines
+                                                    # CMake는 메시지를 여러 줄로 나눈다.
 
     def count(self, words):
         return self.text.count(words)
@@ -73,7 +76,9 @@ class BuildSystem:
     """What the classes below share. They are combined with unittest.TestCase once per generator, at the end."""
     generator = MAKE
     boards = ()                                     # those with a shared tree
+                                                    # 트리를 공유하는 경우
     builds = True                                   # False: the cases only configure, time stamps do not matter
+                                                    # False이면 구성만 하므로 타임스탬프가 중요하지 않다.
 
     @classmethod
     def setUpClass(cls):
@@ -82,11 +87,13 @@ class BuildSystem:
         cls.top = os.path.realpath(cls.scratch.name)
         cls.src = os.path.join(cls.top, 'src')
         # Without the image `paths`, whose limits do not hold for a changed option: the counts below are those of the others.
+        # 옵션을 바꾸면 한도가 맞지 않는 paths 이미지를 뺀다. 아래 개수는 나머지 이미지 기준이다.
         shutil.copytree(ROOT, cls.src, ignore=lambda folder, names: [
             n for n in names if n in ('__pycache__', '.git') or (n == 'build' and folder == ROOT)
             or (n == 'paths' and folder == os.path.join(ROOT, 'tests', 'target'))])
         cls.fresh = 0
         cls.clean = {}                              # board -> CMakeCache.txt of the first configure run
+                                                    # 보드별 최초 구성 때의 CMakeCache.txt
         for board in cls.boards:
             r = run(['cmake', '-S', cls.src, '-B', cls.at(board), '-G', cls.generator, f'-DKW_BOARD={board}'])
             if r.status:
@@ -94,6 +101,7 @@ class BuildSystem:
             cls.clean[board] = cls.read(board, 'CMakeCache.txt')
 
     # ---- steps
+    # ---- 단계
 
     @classmethod
     def at(cls, *names):
@@ -162,6 +170,7 @@ class BuildSystem:
             time.sleep(1.02 - time.time() % 1)
 
     # ---- checks
+    # ---- 검사
 
     def expect(self, r, status, *patterns):
         """status 0, or 1 for any failure; every pattern in the output with its white space reduced to blanks."""
@@ -209,10 +218,12 @@ class ConfigureRefused(BuildSystem):
             with self.subTest(args):
                 self.refuse(pattern, board, *args)
         self.expect(self.configure('emu_m0'), 0, 'board emu_m0')        # none of the refusals broke the tree
+            # 거부된 경우에도 트리는 손상되지 않았다.
 
     def test_priority_that_the_chip_cannot_hold(self):
         self.refuse('implements only the upper', 'ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x10')
         self.refuse('more urgent than the level the kernel masks', 'ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x60')     # the board has lines of priority 2: 0x40
+            # 보드에 우선순위 2인 라인이 있다. 값은 0x40이다.
         for good in ('0x20', '0x40'):
             self.expect(self.configure('ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=' + good), 0)
 
@@ -283,6 +294,7 @@ class ConfigureRefused(BuildSystem):
                 self.expect(self.cmake(tree, f'-DKW_BOARD={board}', f'-DKW_EXTRA_ROOTS={far}'), 0, 'CPU cortex-m4f ')
                 self.expect(self.cmake(tree, '-DKW_CPU=cortex-m4'), 1, 'KW_CPU=cortex-m4f, which cannot change')
                 self.expect(self.cmake(tree), 0, 'CPU cortex-m4f ')             # that choice is forgotten
+                    # 해당 선택을 잊는다.
                 with self.edit('boards/ref_m4f/board.cmake', swap=turned):
                     for _ in range(3):
                         self.expect(self.cmake(tree), 1, 'KW_CPU=cortex-m4f, which cannot change any more. Use another '
@@ -359,6 +371,7 @@ class ConfigureRefused(BuildSystem):
         for name, mode in (('x_fail.c01', 'fail'), ('x_timeout.c01', 'timeout')):
             self.assertEqual(commands[name][commands[name].index('--expect') + 1], mode)
         # the negative controls of the tree itself are the areas <area>_control
+        # 트리 자체의 음성 대조군은 <area>_control 영역이다.
         self.assertEqual([n for n, c in commands.items() if '--expect' in c and not n.split('.')[0].endswith('_control')],
                          ['x_fail.c01', 'x_timeout.c01'])
         self.assertTrue(all('--expect' in c for n, c in commands.items() if n.split('.')[0].endswith('_control')))
@@ -384,6 +397,7 @@ class ConfigureAccepted(BuildSystem):
                 self.expect(r, 0, f'chk_o2_up: {option} pinned to {pinned}, command line value {value} not applied',
                             f'chk_min: {option} pinned to {pinned}')
         images = self.at('emu_m0', 'images')            # the second case: one notice for every one-core set
+                                                        # 두 번째 사례에서는 단일 코어 구성마다 알림이 하나씩 나온다.
         one_core = [s for s in os.listdir(images)
                     if re.search(r'define KW_CFG_NUM_CORES 1 ', self.read(images, s, 'kw_autoconf.h'))]
         self.assertGreater(len(one_core), 2)
@@ -421,6 +435,7 @@ class ConfigureAccepted(BuildSystem):
 
     def test_words_of_cmake_c_flags(self):
         for _ in range(2):                              # a second configure run must not add them again
+                                                        # 두 번째 구성 때 다시 추가하면 안 된다.
             self.expect(self.configure('ref_m3', '-DCMAKE_C_FLAGS=-DEXTRA=1 -fstack-usage',
                                        '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'), 0)
             self.expect(self.cmake(self.at('ref_m3')), 0)
@@ -445,6 +460,7 @@ class ConfigureAccepted(BuildSystem):
         names = []
         for board in sorted(os.listdir(os.path.join(self.src, 'boards'))):
             if 'KW_BOARD_BASE' not in self.read('src/boards', board, 'board.cmake'):    # derived boards have none
+                # 파생 보드에는 없다.
                 name = 'host' if board == 'sim' else board
                 names += [name, name + '-make']
                 for twin, generator in ((name, NINJA), (name + '-make', MAKE)):
@@ -542,6 +558,7 @@ class BuildRefused(BuildSystem):
         with self.edit('boards/emu_m0/budgets.conf', 'layout load=400\n'):
             self.attempt(1, over)
             self.attempt(1, over)                       # and again at the next build
+                                                        # 다음 빌드 때 다시 처리한다.
         self.attempt(0)
 
     def test_mistakes_that_link_time_optimisation_could_hide(self):
@@ -593,10 +610,12 @@ class BuildRefused(BuildSystem):
                     (reset, 'ldr   r1, =__kw_data_end', 'ldr   r1, =__kw_data_start'),
                     (reset, '    bne   kw_arch_park\n', ''),
                     (reset, '    bne   1b\n    ldr   r3, =KW_BOOT_GO', '    ldr   r3, =KW_BOOT_GO'))),        # answers although nobody asked
+                        # 요청하지 않았는데도 응답한다.
                 ('emu_m0p', 'layout', 'layout', ((reset, vtor, '    dsb\n'),)),
                 ('emu_m0p', 'kern_app_2', 'kern_app_2_direct', (
                     (start, vtor, '    dsb\n'),
                     (start, '    adds  r2, r0, #1\n', '    movs  r2, #1\n'),                                 # every core on the stack of core 0
+                        # 모든 코어가 코어 0의 스택을 쓴다.
                     (reset, '    ldr   r2, [r1, #8]\n', '    ldr   r2, [r1, #4]\n'))),
                 ('emu_m3', 'kern_app_2', 'kern_app_2_direct', (
                     (start, vtor, '    dsb\n'),
@@ -628,6 +647,7 @@ class BuildRefused(BuildSystem):
         with self.edit('samples/smp_demo/main.c', float_code, call):
             self.attempt(1, 'floating-point instruction in an image that never enables the FPU', target='smp_demo', tree='fpu')
             self.attempt(0, target='smp_demo_lto', tree='fpu')          # its KW_CFG_FPU is 1
+                # 해당 KW_CFG_FPU 값은 1이다.
 
 
 class Rebuilt(BuildSystem):
@@ -645,6 +665,7 @@ class Rebuilt(BuildSystem):
                 if entry.is_dir() and entry.name not in kept:
                     shutil.rmtree(entry.path)
         os.remove(os.path.join(cls.src, 'tests/doc/exports.cmake'))         # these images take modules
+            # 이 이미지들은 모듈을 받는다.
 
     def again(self, name, **want):
         with self.subTest(name):
@@ -674,13 +695,17 @@ class Rebuilt(BuildSystem):
         self.expect(self.cmake(self.at('t'), '-DKW_BOARD=emu_m0_s', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'), 0)
         everything = self.compiled('t')
         images, one = self.compiled('t', '(?!chk_)'), self.compiled('t', 'layout(?!_)')     # chk_: compiled only (tests/build)
+            # chk_는 컴파일만 한다(tests/build).
         string_c = sum(e['file'].endswith('lib/libc/string.c') for e in json.loads(self.read('t/compile_commands.json')))
         self.assertTrue(0 < one < images < everything)
         names = set(re.findall(r'/((?!chk_)[^/]+)[.]normal[.]dir/', self.read('t/compile_commands.json')))
         self.assertLessEqual({'layout', 'layout_lto', 'smp_demo', 'smp_demo_lto', 'kern_app_1', 'native'}, names)
         n = len(names)                              # images, each with the five assembly sources of arch/arm
+                                                    # 각 이미지에 arch/arm의 어셈블리 소스 다섯 개가 있다.
         # The probe of the porting contract (tests/port), one C and one assembly file, is compiled for its image and once
         # more ahead of everything else. The first of the two is among the C files of `compiled`, the second is not.
+        # 포팅 규약의 프로브(tests/port)는 C 파일 하나와 어셈블리 파일 하나다. 해당 이미지용으로 컴파일하고 전체 빌드에 앞서 한 번
+        # 더 컴파일한다. 첫 번째 파일은 compiled의 C 파일에 포함되며 두 번째는 제외된다.
         self.assertIn('port_conf', names)
         asm = 5 * n + 2
         gates, every = {'size': 2, 'lint': 2}, {'script': n, 'link': n, 'size': n, 'lint': n}
@@ -689,6 +714,7 @@ class Rebuilt(BuildSystem):
         self.configure_again()
         self.again('configured again')
         # Assembly has one dependency list per file and directory, not per set: those of layout_lto, too, and so two links.
+        # 어셈블리는 구성별이 아니라 파일과 디렉터리별로 의존성 목록을 둔다. layout_lto의 목록까지 있어 두 번 링크한다.
         self.configure_again('-Dlayout_KW_CFG_LOCK_STATS=1')
         self.again('one option of one image', C=one, asm=10, script=1, link=2, **gates)
         self.configure_again('-Dlayout_KW_CFG_HANDLER_STACK_SIZE=768')
@@ -747,6 +773,7 @@ class Derived(BuildSystem):
         self.assertEqual(tree_hash(self.src), before, 'a build changed the source tree')
 
         config = ' '.join(self.read('mine/images/smp_demo/kw_autoconf.h').split())       # every value names its file
+            # 각 값이 해당 파일을 가리킨다.
         self.assertRegex(config, r'NUM_CORES 2 /\* board mine in [^ ]*/boards/mine/board\.cmake \*/')
         self.assertRegex(config, r'PRIO_LEVELS 8 /\* board ref_m3 in boards/ref_m3/board\.cmake \*/')
         self.assertRegex(config, r'SWLOCK /\* soc kwref_arm in soc/kwref_arm/soc\.cmake')
@@ -755,14 +782,17 @@ class Derived(BuildSystem):
         self.assertRegex(limits['load']['where'], r'/boards/mine/budgets\.conf:1$')
         self.assertRegex(limits['ram']['where'], r'^boards/ref_m3/budgets\.conf:\d+$')
         # the architecture sees the header of the derivative (0x104 = 260)
+        # 아키텍처에서 파생 대상의 헤더를 본다(0x104 = 260).
         self.assertIn('#260', self.function(os.path.join(tree, 'images/smp_demo/smp_demo.elf'), 'kw_arch_irq_disable'))
 
         # a change in the base reaches the derivative
+        # 기반의 변경이 파생 대상에 반영된다.
         with self.edit('boards/ref_m3/board.cmake', swap=[('KW_CFG_NUM_CORES=2', 'KW_CFG_NUM_CORES=2 KW_CFG_SHELL_LINE=72')]):
             self.expect(self.build(tree, 'smp_demo'), 0, 'Building C')
             self.assertRegex(self.read('mine/images/smp_demo/kw_autoconf.h'), r'SHELL_LINE +72 +/\* board ref_m3 in')
             with self.edit_budget('boards/ref_m3/budgets.conf', 'smp_demo load=100\n'):
                 self.expect(self.build(tree, 'smp_demo'), 0)                # the derivative has a line of its own
+                    # 파생 대상은 자체 행이 있다.
                 self.tick()
                 os.remove(budgets)
                 self.expect(self.build(tree, 'smp_demo'), 1, r'budget 100 .*src/boards/ref_m3/budgets\.conf')
@@ -797,13 +827,16 @@ class Derived(BuildSystem):
             self.assertRegex(config, r'KW_CFG_ATOMIC_BACKEND KW_ATOMIC_NATIVE /\* soc c1 in ')
             self.assertRegex(config, r'uses pins\.h: [^ ]*/boards/b1/pins\.h')
             self.assertIn('#260', self.function(elf, 'kw_arch_irq_disable'))            # 0x104, from c1
+                # c1에서 온 0x104
             self.assertIn('#81', self.function(elf, 'kw_led'))
             with open(self.at(image, 'smp_demo.bin'), 'rb') as f:
                 binary = f.read()
             self.assertIn(b'extra1/soc/c2/soc_release.c', binary)
             self.assertNotIn(self.top.encode(), binary)                 # no directory of the build machine
+                # 빌드 머신의 디렉터리가 없다.
 
             # a header that the derived board gets later
+            # 나중에 파생 보드에 추가되는 헤더
             everything = self.compiled('b2', 'smp_demo(?=[.])')
             self.put(os.path.join(far, 'boards/b2/pins.h'), '#define LED 0x52\n')
             r = self.build(tree, 'smp_demo')
@@ -812,6 +845,7 @@ class Derived(BuildSystem):
             self.assertIn('#82', self.function(elf, 'kw_led'))
 
             # a header below the directory of the chip; files that nothing includes
+            # 칩 디렉터리 아래의 헤더와 어디에서도 포함하지 않는 파일들
             self.put(os.path.join(far, 'soc/c1/clk/clk.h'), '#define CLK 0x11\n')
             self.put(os.path.join(far, 'soc/c2/soc_release.c'), '#include <clk/clk.h>\n' + soc.replace('= 1u << core;', '= CLK + 0u * core;'))
             self.put(os.path.join(far, 'boards/b2/board.c'), board)
@@ -827,6 +861,7 @@ class Derived(BuildSystem):
             self.assertEqual(r.count('Building C object'), 0)
 
             # a quoted include is refused at the next build, without a configure run by hand
+            # 따옴표로 감싼 include는 수동으로 다시 구성하지 않아도 다음 빌드에서 거부된다.
             self.put(os.path.join(far, 'boards/b1/board.c'), '#include "pins.h"\n')
             self.expect(self.build(tree, 'smp_demo'), 1, r'boards/b1/board\.c:1: write #include <pins\.h>: a quoted include finds')
 
@@ -874,6 +909,7 @@ class Derived(BuildSystem):
         self.expect(self.cmake(tree, '-DKW_BOARD=ref_m3_r2', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'), 0)
         self.expect(self.build(tree, *targets), 0)
         everything = self.compiled('r2', '(smp_demo|modhost)(?=[.])') + 1       # and the export table of modhost
+            # modhost의 내보내기 테이블도 포함한다.
         self.assertGreater(everything, 20)
         with_erratum = self.function(elf, 'kw_arm_ipi_isr')
         with open(header, encoding='utf-8') as f:

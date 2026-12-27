@@ -1,15 +1,23 @@
 # The only place that knows CPU flags: one row per CPU kind of include/kw/cpu_kind.h.
+# CPU 플래그는 여기에서만 관리한다. include/kw/cpu_kind.h의 CPU 종류마다 한 행이다.
 #
 # kw_cpu_select(<kind>)   before project(): sets KW_ARCH, KW_TOOLCHAIN, KW_CPU_FLAGS, KW_CPU_COMPATIBLE,
 #                         KW_CPU_MULTILIB, KW_CPU_ISA, KW_CPU_ATTRS, KW_CPU_MACROS
 # kw_cpu_check()          after project(): the compiler must select the multilib directory of the row
 #                         and predefine its macros
+# project() 전에 kw_cpu_select(<kind>)로 KW_ARCH, KW_TOOLCHAIN, KW_CPU_FLAGS, KW_CPU_COMPATIBLE, KW_CPU_MULTILIB, KW_CPU_ISA,
+# KW_CPU_ATTRS, KW_CPU_MACROS를 설정한다. project() 뒤에 kw_cpu_check()로 컴파일러가 해당 행의 multilib 디렉터리를 선택하고
+# 매크로를 미리 정의했는지 검사한다.
 #
 # COMPATIBLE: the core as the devicetree names it (kw_dts_generate() compares it with /cpus).
 # ISA: instruction set for scripts/kwlint.py (v6m, v7m, v7m-fp, none).
 # ATTRS: ARM build attributes, <tag>=<value>, or !<tag> for "must be absent" (6 Tag_CPU_arch,
 #        7 Tag_CPU_arch_profile, 9 Tag_THUMB_ISA_use, 10 Tag_FP_arch, 27 Tag_ABI_HardFP_use, 28 Tag_ABI_VFP_args).
 # MACROS: <name> = defined, <name>=<value>, !<name> = not defined.
+# COMPATIBLE은 devicetree에 적힌 코어 이름이다(kw_dts_generate()가 /cpus와 비교). ISA는 scripts/kwlint.py용 명령 집합이다(v6m,
+# v7m, v7m-fp, none). ATTRS는 ARM 빌드 속성으로 <tag>=<value> 또는 반드시 없어야 하는 경우 !<tag>로 쓴다(6 Tag_CPU_arch, 7
+# Tag_CPU_arch_profile, 9 Tag_THUMB_ISA_use, 10 Tag_FP_arch, 27 Tag_ABI_HardFP_use, 28 Tag_ABI_VFP_args). MACROS에서 <name>은
+# 정의됨, <name>=<value>는 값 지정, !<name>은 정의되지 않음을 뜻한다.
 macro(kw_cpu_row kind)
   list(APPEND kw_cpu_kinds ${kind})
   if("${kind}" STREQUAL "${KW_CPU}")
@@ -31,6 +39,7 @@ macro(kw_cpu_select kind)
   unset(KW_ARCH)
   kw_cpu_row(host          ARCH sim   TOOLCHAIN host          ISA none
              FLAGS -pthread -D_DEFAULT_SOURCE)     # with -std=c11 glibc hides the POSIX functions otherwise
+                                                   # 이렇게 하지 않으면 -std=c11에서 glibc가 POSIX 함수를 숨긴다.
   kw_cpu_row(cortex-m0     ARCH arm   TOOLCHAIN arm-none-eabi COMPATIBLE arm,cortex-m0 ISA v6m    MULTILIB thumb/v6-m/nofp
              FLAGS -mcpu=cortex-m0 -mthumb                    ATTRS 6=12 7=77 9=1 !10
              MACROS __ARM_ARCH_6M__ __SOFTFP__ !__ARM_FP)
@@ -56,18 +65,22 @@ macro(kw_cpu_select kind)
              FLAGS -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16     ATTRS 6=13 7=77 9=2 10=8 !27 28=1
              MACROS __ARM_ARCH_7EM__ __ARM_FP=14 __ARM_PCS_VFP)
   kw_cpu_row(rv32imc       ARCH riscv TOOLCHAIN riscv COMPATIBLE riscv ISA none            # MULTILIB: not verified, no compiler here
+      # MULTILIB는 이곳에 컴파일러가 없어 검증하지 못했다.
              FLAGS -march=rv32imc_zicsr_zifencei -mabi=ilp32
              MACROS __riscv __riscv_xlen=32 __riscv_compressed !__riscv_atomic)
   if(NOT DEFINED KW_ARCH)
     message(FATAL_ERROR "No CPU kind '${kind}'. cmake/kw_cpu.cmake knows: ${kw_cpu_kinds}")
   endif()
   if(KW_FRONT_END_ONLY)                            # the host clang as a parser (cmake/toolchain/riscv.cmake)
+                                                   # 호스트 clang을 파서로 쓴다(cmake/toolchain/riscv.cmake).
     list(PREPEND KW_CPU_FLAGS --target=riscv32-unknown-elf)
   endif()
 endmacro()
 
 # The oldest arm-none-eabi-gcc that this tree is built and tested with (doc/BUILD.md). The same number stands in cmake/module.cmake,
 # which works without this file, and in scripts/kwcli/doctor.py; tests/tools/test_kw_doctor.py compares them.
+# 이 트리를 빌드하고 테스트한 arm-none-eabi-gcc의 가장 오래된 버전이다(doc/BUILD.md). 이 파일 없이 동작하는 cmake/module.cmake와
+# scripts/kwcli/doctor.py에도 같은 번호가 있다. tests/tools/test_kw_doctor.py가 비교한다.
 set(KW_GCC_OLDEST 10.3)
 
 function(kw_cpu_check)

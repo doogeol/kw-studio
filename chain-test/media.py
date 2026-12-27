@@ -22,6 +22,7 @@ class Store:
     def __init__(self, world, area, size, fill):
         self.world, self.area, self.size, self.fill, self.blocks = world, area, size, fill, {}
         self.lost = set()                                # blocks that cannot be read until somebody writes them [4.4]
+                                                         # 다시 쓸 때까지 읽을 수 없는 블록 [4.4]
 
     def read(self, offset, size):
         out = bytearray()
@@ -46,6 +47,7 @@ class Store:
 
 
 # ---- eMMC -------------------------------------------------------------------------------------------------------------------------
+# eMMC 매체
 
 OUT_OF_RANGE, MISALIGN, BLOCK_LEN_ERROR = 1 << 31, 1 << 30, 1 << 29
 ECC_FAILED = 1 << 21
@@ -62,7 +64,9 @@ class Emmc:
     """
 
     POWER_UP_CLOCKS = 74                                 # clocks before the first command
+                                                         # 첫 명령 전 클록 수
     INIT_CLOCKS = 2000                                   # CMD1 answers "busy" for so long after CMD0
+                                                         # CMD0 후 이 시간 동안 CMD1에 "busy"로 응답한다.
     WRITE_CLOCKS = 400
     SWITCH_CLOCKS = 100
 
@@ -72,24 +76,31 @@ class Emmc:
                       "user": Store(world, "user", user_size, fill)}
         self.present = True
         self.mute = None                                 # the device executes this command, but its answer is always lost
+                                                         # 장치는 이 명령을 실행하지만 응답은 항상 유실된다.
         self.log = []                                    # (stage, index, argument, card clock in Hz)
+                                                         # (단계, 인덱스, 인자, Hz 단위 카드 클록)
         self.reads = []                                  # (stage, area, byte offset) of every block that was sent
+                                                         # 보낸 블록마다 (단계, 영역, 바이트 오프셋)을 기록한다.
         self.power_cycle()
 
     def power_cycle(self):
         self.clocks = self.busy_until = 0                # card clocks since power-on
+                                                         # 전원을 켠 뒤의 카드 클록 수
         self.hz, self.since = 0, self.world.now
         self.first_command = True
         self.cid = 0x15010000_6B775F65_6D6D1012_3456C501   # any value
+                                                           # 아무 값이나 가능하다.
         self._reset()
 
     def _reset(self):
         """CMD0: everything a software reset puts back. A cell that is being programmed is not stopped by it."""
         self.state, self.rca, self.errors, self.count, self.transfer = "idle", 1, 0, None, None
         self.modes = {179: 0, 183: 0, 185: 0}            # PARTITION_CONFIG access bits, BUS_WIDTH, HS_TIMING
+                                                         # PARTITION_CONFIG의 접근 비트, BUS_WIDTH, HS_TIMING
         self.ready_at = max(self.clocks, self.busy_until) + self.INIT_CLOCKS
 
     # -- time
+    # 시간
 
     def clock(self, hz):
         """The host drives the card clock with `hz` from now on; 0 = stopped."""
@@ -114,6 +125,7 @@ class Emmc:
         return self.clocks < self.busy_until
 
     # -- commands
+    # 명령
 
     def command(self, index, arg):
         """One command. Returns None (no answer), ("R1", index, status), ("R3", 0x3F, ocr) or ("R2", 0x3F, 128-bit register)."""
@@ -161,6 +173,7 @@ class Emmc:
             return "R3", 0x3F, window
         if self.sector and arg and not arg & 0x40000000:
             self.present = False                         # inactive state: only a power cycle ends it
+                                                         # 비활성 상태는 전원을 껐다 켜야 끝난다.
             self.world.violation(f"CMD1 {arg:08X} does not allow sector addressing")
             return None
         if arg:
@@ -190,6 +203,7 @@ class Emmc:
         old = self.modes.get(index)
         new = {0: old, 1: (old or 0) | value, 2: (old or 0) & ~value, 3: value}[access]
         if old is None or index == 179 and new & 7 > 2:  # only the bytes a loader has a reason to touch
+                                                         # 로더가 접근할 이유가 있는 바이트만 다룬다.
             self.errors |= SWITCH_ERROR
         else:
             self.modes[index] = new
@@ -198,6 +212,7 @@ class Emmc:
 
     def _cmd7(self, arg):
         if arg >> 16 != self.rca:                        # deselect: no answer
+                                                         # 선택을 해제하면 응답하지 않는다.
             if self.state in ("tran", "data"):
                 self.state = "stby"
             return None
@@ -275,6 +290,7 @@ class Emmc:
         return answer
 
     # -- data
+    # 데이터
 
     def read_block(self):
         """The next block the device sends, or None."""
@@ -286,6 +302,7 @@ class Emmc:
             return None
         if fixed is None and offset // BLOCK in area.lost:
             self.errors |= ECC_FAILED                    # it stays in the state data, as behind the end of an area
+                                                         # 영역 끝을 넘었을 때처럼 data 상태에 머문다.
             return None
         if fixed is None:
             self.reads.append((self.world.stage, area.area, offset))
@@ -320,6 +337,7 @@ class Emmc:
             self.state = "prg"
 
     # -- what the test does behind the back of the chip
+    # 칩이 모르게 테스트가 하는 일
 
     def leave_writing(self, area, offset, data, clocks):
         """The state in which a firmware leaves the device when a reset hits it in the middle of a write: other partition, other bus
@@ -337,9 +355,11 @@ class Emmc:
         self.modes = {179: 0, 183: 2, 185: 1}
         self.transfer, self.hz, self.first_command = [self.areas[area], offset, None, None], 0, False
         self.busy_until = self.clocks + 1000             # the block in flight; the level of DAT0 stays as long as no clock runs
+                                                         # 전송 중인 블록이다. 클록이 동작하지 않는 동안 DAT0 레벨은 유지된다.
 
 
 # ---- SPI NOR ----------------------------------------------------------------------------------------------------------------------
+# SPI NOR 매체
 
 class Nor:
     """A 25-series SPI NOR: 256-byte pages, 4 KiB sectors (0x20), ECC over units of 16 bytes [2.5], status registers 1 to 3.
@@ -351,21 +371,28 @@ class Nor:
 
     PAGE, SECTOR, UNIT = 256, 4096, 16
     RESET_US, PROGRAM_US, ERASE_US = 30, 50, 400          # shorter than real parts: long enough to notice who does not wait
+                                                          # 실제 부품보다 짧지만 대기하지 않는 코드를 발견할 수 있을 만큼 길다.
     QE = 2
     PROGRAMS = {0x02: (3, 0, 1, 1), 0x32: (3, 0, 1, 4)}
     #        bytes of address, bytes between address and data; lines of these two phases, lines of the data
+    # 주소 바이트 수와 주소와 데이터 사이의 바이트 수, 이 두 단계의 신호선 수와 데이터 신호선 수
     READS = {0x03: (3, 0, 1, 1), 0x0B: (3, 1, 1, 1), 0x5A: (3, 1, 1, 1), 0x6B: (3, 1, 1, 4), 0xEB: (3, 3, 4, 4)}
     REGISTERS = {0x05: 0, 0x35: 1, 0x15: 2}
     KNOWN = {0xAB, 0xB9, 0x66, 0x99, 0x06, 0x04, 0x9F, 0x20, 0xFF, *PROGRAMS, *READS, *REGISTERS}     # FF ends a continuous read
+        # FF로 연속 읽기를 끝낸다.
 
     def __init__(self, world, size=0x100000, ident=(0xEF, 0x40, 0x14)):
         self.world, self.SIZE, self.ident, self.store = world, size, tuple(ident), Store(world, "nor", size, 0xFF)
         self.status = [0, self.QE, 0]
         words = [0xFFF120E5, size * 8 - 1] + [0xFFFFFFFF] * 7           # 5A: header, pointer to the basic table, the basic table
+            # 5A의 헤더, 기본 테이블 포인터, 기본 테이블
         self.parameters = b"SFDP\x06\x01\x00\xFF" + b"\x00\x06\x01\x09\x10\x00\x00\xFF"
         self.parameters += b"".join(word.to_bytes(4, "little") for word in words)
         self.present, self.frames, self.reads = True, [], []    # frames: (stage, first byte, address); reads: (stage, "nor", offset)
+                                                                # 프레임은 (단계, 첫 바이트, 주소), 읽기는 (단계, "nor",
+                                                                # 오프셋)이다.
         self.programmed = set()                          # 16-byte units that were programmed since their last erase
+                                                         # 마지막으로 지운 뒤 프로그램한 16바이트 단위 영역
         self.power_cycle()
 
     def power_cycle(self):
@@ -398,6 +425,7 @@ class Nor:
             self.frames.append([self.world.stage, out, None])
             self.ignored = self.sleeping and out != 0xAB or self.busy and out != 0x05
             if self.busy and out not in (0x05, 0xAB, 0x66, 0x99):   # these three are how the ROM finds a busy part [3.2]
+                # ROM은 이 세 가지로 작업 중인 부품을 찾는다 [3.2].
                 self.world.violation(f"NOR command {out:02X} while the device is busy")
             elif self.sleeping and out != 0xAB:
                 self.world.violation(f"NOR command {out:02X} in deep power-down")
@@ -440,6 +468,7 @@ class Nor:
                 self.address += 1
                 return (self.parameters[self.address - 1:self.address] or b"\xFF")[0]
             if not self._ahead:                          # the array is read one block at a time, for speed
+                                                         # 속도를 위해 배열은 한 번에 한 블록씩 읽는다.
                 size = BLOCK - self.address % BLOCK
                 self._ahead = self.store.read(self.address % self.SIZE, size)
                 self.address += size
@@ -499,6 +528,7 @@ class Nor:
 
 
 # ---- the other end of the UART ----------------------------------------------------------------------------------------------------
+# UART의 반대편
 
 class Sender:
     """Contract 3.3: waits for each `?`, then sends exactly the next 512 bytes of the file. Never sends unasked.
@@ -513,6 +543,7 @@ class Sender:
         self.files, self.asked, self.answers, self.queue, self.output = [], 0, [], bytearray(), bytearray()
         self.console, self._error, self.paced = False, False, False
         self.on_ask = None                               # called for a `?` that nobody answers with a block
+                                                         # 아무도 블록으로 응답하지 않은 `?`에 대해 호출한다.
 
     def offer(self, data):
         """Send this file next. It has whole blocks (contract 2.1)."""

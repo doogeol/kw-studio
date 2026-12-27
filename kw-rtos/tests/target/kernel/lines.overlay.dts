@@ -1,5 +1,7 @@
 /* Three lines of hardware without a driver, one of each priority above that of the inter-processor interrupt: hstack.c
- * serves them in kw_soc_irq(). Nothing answers at the addresses. */
+ * serves them in kw_soc_irq(). Nothing answers at the addresses.
+ * 드라이버 없는 하드웨어 라인 세 개다. 프로세서 간 인터럽트보다 높은 우선순위마다 하나씩 두고 hstack.c의 kw_soc_irq()가
+ * 처리한다. 해당 주소에는 응답하는 것이 없다. */
 / {
 	soc {
 		line0: timer@40010000 {

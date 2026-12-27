@@ -18,6 +18,7 @@ import kwelf                                                                    
 
 ROUNDS = 3
 WORDS = (b'walrus', b'marmot', b'pangolin', b'quokka')                          # one of each text
+    # 각 텍스트가 하나씩 있다.
 ELF, DT = '', ''
 
 
@@ -55,6 +56,7 @@ class Log(unittest.TestCase):
         for e in records[1:]:
             if e['level'] in ('inf', 'wrn'):
                 self.assertIn(f'core {e["core"]},', e['text'])          # the core of the record is the one that says so
+                    # 레코드에 기록된 코어가 해당 메시지를 출력한 코어다.
         return records
 
     def test_text_is_not_in_the_image(self):

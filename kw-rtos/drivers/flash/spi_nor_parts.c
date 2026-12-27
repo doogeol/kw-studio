@@ -1,4 +1,5 @@
-/* SPI NOR flash: the parts that the driver knows, and the arithmetic of protected ranges (spi_nor_parts.h). */
+/* SPI NOR flash: the parts that the driver knows, and the arithmetic of protected ranges (spi_nor_parts.h).
+ * 드라이버가 아는 SPI NOR 플래시 부품과 보호 범위 계산(spi_nor_parts.h) */
 #include <stddef.h>
 #include <string.h>
 #include "flash/spi_nor_parts.h"
@@ -6,7 +7,11 @@
 /* What the families stand for: WB Winbond JV and JW; GDE, GDH, GDL, GD16 GigaDevice E, H, LQ and the 2 MiB chip; P16 the
  * small Puya P25Q, P32 P25Q32H and 128H, P32S with a failure bit, P32D ordering option "D" (31h invalid, 01h with two
  * bytes; its configuration register is read by 45h, so no individual locks), PY PY25Q; MXF and MX35 Macronix with 68h and
- * an OTP area of 2 x 512 and 1 x 512 bytes, MX32 and MX64 the same two without 68h, MXR MX25R. */
+ * an OTP area of 2 x 512 and 1 x 512 bytes, MX32 and MX64 the same two without 68h, MXR MX25R.
+ * 제품군별 의미. WB는 Winbond JV와 JW다. GDE, GDH, GDL, GD16은 각각 GigaDevice E, H, LQ, 2 MiB 칩이다. P16은 소형 Puya P25Q,
+ * P32는 P25Q32H와 128H, P32S는 실패 비트가 있는 제품, P32D는 주문 옵션 "D"다(31h 무효, 01h에 2바이트 사용, 설정 레지스터를
+ * 45h로 읽으므로 개별 잠금 없음). PY는 PY25Q다. MXF와 MX35는 68h가 있고 OTP 영역이 각각 2 x 512바이트와 1 x 512바이트인
+ * Macronix 칩이다. MX32와 MX64는 각각 같은 구성에서 68h가 빠진 제품이고 MXR은 MX25R이다. */
 enum { F_WB, F_GDE, F_GDH, F_GDL, F_GD16, F_P16, F_P32, F_P32S, F_P32D, F_PY, F_MXF, F_MX35, F_MX32, F_MX64, F_MXR };
 
 #define A_VOL   (NOR_P_A | NOR_P_VOL)
@@ -17,7 +22,8 @@ enum { F_WB, F_GDE, F_GDH, F_GDL, F_GD16, F_P16, F_P32, F_P32S, F_P32D, F_PY, F_
 #define P_FAST  (2u | NOR_M_PAGE | NOR_M_FASTCE)
 
 /*               sr                                    prot                 units      seal       sec          sec2  misc
- *               guard                 t_w t_pp t_4k t_64k mhz mhz4 */
+ *               guard                 t_w t_pp t_4k t_64k mhz mhz4
+ * 필드 순서 sr prot units seal sec sec2 misc guard t_w t_pp t_4k t_64k mhz mhz4 */
 static const struct spi_nor_family families[] = {
     [F_WB]   = { NOR_QE_31H | NOR_R3_11H,              A_VOL,               NOR_U_WPS, NOR_L_SRL, REGS(3, 8),  0x31, 1u,
                  { 0x83, 0xBF, 0x1F }, 15, 3, 40, 20, 104, 104 },
@@ -85,12 +91,14 @@ static const struct spi_nor_part parts[] = {
     { { 0xC2, 0x28, 0x17 }, KW_NOR_MX25R6435F,  F_MXR,  0 },
 };
 
-/* A board that defines nor_parts.c replaces them. */
+/* A board that defines nor_parts.c replaces them.
+ * 보드에 nor_parts.c가 있으면 그 정의로 대체한다. */
 __attribute__((weak)) const struct spi_nor_part kw_board_nor_parts[1] = { { { 0, 0, 0 }, 0, 0, 0 } };
 __attribute__((weak)) const uint32_t kw_board_nor_nparts = 0u;
 __attribute__((weak)) const struct spi_nor_family kw_board_nor_families[1] = { { .sr = 0 } };
 
-/* ---- look-up -------------------------------------------------------------------------------------- */
+/* ---- look-up --------------------------------------------------------------------------------------
+ * 항목 조회 */
 static const struct spi_nor_part *find_in(const struct spi_nor_part *p, uint32_t n, const uint8_t id[3], uint32_t part)
 {
     for (; n != 0u; n--, p++)
@@ -112,7 +120,8 @@ const struct spi_nor_family *spi_nor_family_of(const struct spi_nor_part *p)
     return (p->family & NOR_FAMILY_BOARD) != 0u ? &kw_board_nor_families[p->family & ~NOR_FAMILY_BOARD] : &families[p->family];
 }
 
-/* ---- protected ranges ----------------------------------------------------------------------------- */
+/* ---- protected ranges -----------------------------------------------------------------------------
+ * 보호 범위 */
 void spi_nor_bp_range(uint32_t size, uint32_t rule_b, uint32_t code, uint32_t r[2])
 {
     uint32_t n = code & 15u, len, lo, hi;
@@ -126,7 +135,8 @@ void spi_nor_bp_range(uint32_t size, uint32_t rule_b, uint32_t code, uint32_t r[
     } else if ((code & NOR_C_4K) != 0u) {
         len = 0x1000u << (n - 1u);
         if (len > 0x8000u)
-            len = n == 6u && size <= 0x200000u ? size : 0x8000u;    /* n = 6 is "all" on chips of 2 MiB and less */
+            len = n == 6u && size <= 0x200000u ? size : 0x8000u;    /* n = 6 is "all" on chips of 2 MiB and less
+                 * 2 MiB 이하 칩에서 n = 6은 전체를 뜻한다. */
     } else {
         len = size >> 6;
         if (len < 0x10000u)
@@ -165,7 +175,8 @@ int spi_nor_bp_find(uint32_t size, uint32_t rule_b, uint32_t bottom, const uint3
         if (rule_b != 0u ? (code & 0x70u) != bottom : (code & 8u) != 0u)
             continue;
         if (rule_b == 0u && (code & (NOR_C_4K | 15u)) == (NOR_C_4K | 6u))
-            continue;                               /* W25Q does not list it, and PY25Q32HB contradicts itself there */
+            continue;                               /* W25Q does not list it, and PY25Q32HB contradicts itself there
+                                                     * W25Q에는 해당 항목이 없고 PY25Q32HB에서는 설명이 서로 맞지 않는다. */
         spi_nor_bp_range(size, rule_b, code, r);
         if (r[0] == want[0] && r[1] == want[1]) {
             got[0] = r[0];

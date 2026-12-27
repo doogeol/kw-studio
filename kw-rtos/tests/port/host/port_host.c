@@ -1,4 +1,5 @@
-/* See port_host.h. A reset ends the thread of the image and starts it again; the kernel and the devices stay. */
+/* See port_host.h. A reset ends the thread of the image and starts it again; the kernel and the devices stay.
+ * port_host.h를 본다. 리셋하면 이미지의 스레드를 종료하고 다시 시작한다. 커널과 장치는 유지된다. */
 #include "port_host.h"
 #include <kw/crc.h>
 #include "kw_test.h"
@@ -23,7 +24,8 @@ int kw_boot_request(uint32_t set, uint32_t clear)
     return KW_OK;
 }
 
-/* The caller is the thread of an item, which host_run() ends. */
+/* The caller is the thread of an item, which host_run() ends.
+ * 호출자는 항목의 스레드다. host_run()이 이 스레드를 끝낸다. */
 void kw_arch_reset(void)
 {
     asked = 1;
@@ -32,7 +34,8 @@ void kw_arch_reset(void)
         (void)kw_thread_sleep(KW_FOREVER);
 }
 
-/* Takes a line apart as a tool on the other side of the wire would. */
+/* Takes a line apart as a tool on the other side of the wire would.
+ * 통신선 반대편의 도구처럼 한 줄을 분석한다. */
 int port_write(const char *text, uint32_t len)
 {
     char line[KW_THREAD_NAME_LEN + 160], result[8];
@@ -83,7 +86,8 @@ void host_run(int keep_ram, uint32_t most, int (*watchdog)(void))
 
     memset(&host, 0, sizeof host);
     bits_now = bits_next = 0;
-    (void)kw_thread_sleep(2);                   /* the simulated cores take their lines from the first tick on */
+    (void)kw_thread_sleep(2);                   /* the simulated cores take their lines from the first tick on
+                                                 * 가상 코어는 첫 틱부터 해당 라인의 인터럽트를 받는다. */
     for (;;) {
         kw_sem_init(&stopped, 0, 1);
         asked = bitten = 0;

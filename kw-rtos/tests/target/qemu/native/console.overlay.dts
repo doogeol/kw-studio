@@ -1,4 +1,5 @@
-/* The first UART is the console: its text is the output of QEMU. */
+/* The first UART is the console: its text is the output of QEMU.
+ * 첫 UART가 콘솔이며 그 텍스트가 QEMU 출력이다. */
 / {
 	chosen { stdout-path = &uart0; };
 };

@@ -1,4 +1,5 @@
 # Names in check-inventory.tsv and what they are called today: builds, ctest names and cases. Everything else kept its name.
+# check-inventory.tsv에 있는 빌드, ctest 이름과 사례의 과거 이름과 현재 이름이다. 나머지는 이름이 그대로다.
 m0-dw	ref_m0
 m0-sdhci	ref_m0_h
 rev	ref_m0_r2

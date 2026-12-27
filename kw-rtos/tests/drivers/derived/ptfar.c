@@ -1,4 +1,5 @@
-/* Driver of the far port of test_drv_derived.c. Its operation returns 200 + the number of the port. */
+/* Driver of the far port of test_drv_derived.c. Its operation returns 200 + the number of the port.
+ * test_drv_derived.c의 먼 포트용 드라이버다. 연산 결과는 200 + 포트 번호다. */
 #include "../core/regtest.h"
 #include <kw/dtcfg/ptfar.h>
 #include "ports.h"

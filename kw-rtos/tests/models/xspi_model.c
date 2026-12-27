@@ -1,5 +1,6 @@
 /* Behavioural model of the MODEL SPI controller (xspi_model.h). It depends only on kw_sim_model.h, the register file and the
- * description of the registers. */
+ * description of the registers.
+ * 가상 SPI 컨트롤러(xspi_model.h)의 동작 모델이다. kw_sim_model.h와 레지스터 파일, 레지스터 설명에만 의존한다. */
 #include <string.h>
 #include <kw/reg.h>
 #include "xspi_model.h"
@@ -58,8 +59,10 @@ static uint8_t take(struct xspi_fifo *f)
     return v;
 }
 
-/* ---- the wire ---- */
-/* Eight bits on the lines in force; the byte that came in. */
+/* ---- the wire ----
+ * 신호선 */
+/* Eight bits on the lines in force; the byte that came in.
+ * 현재 사용 중인 라인에서 여덟 비트를 전송하고 들어온 바이트를 반환한다. */
 static uint8_t wire(struct xspi_model *m, uint8_t tx)
 {
     uint32_t ctrl = reg(m, CTRL), sel = (ctrl & CTRL_LINES) >> 12, lines = 1u << sel, in = (ctrl & CTRL_DIROUT) == 0u;
@@ -78,7 +81,8 @@ static uint8_t wire(struct xspi_model *m, uint8_t tx)
     return (uint8_t)rx;
 }
 
-/* Puts the next byte on the wire; from: when the wire became free. */
+/* Puts the next byte on the wire; from: when the wire became free.
+ * 다음 바이트를 신호선에 올린다. from은 신호선이 비게 된 시각이다. */
 static void start(struct xspi_model *m, uint64_t from)
 {
     if (m->busy || m->tx.n == 0u || (reg(m, CTRL) & CTRL_EN) == 0u)
@@ -88,7 +92,8 @@ static void start(struct xspi_model *m, uint64_t from)
     m->done_at = from + (8000000u >> ((reg(m, CTRL) & CTRL_LINES) >> 12)) / sck(m);
 }
 
-/* Ends the bytes whose time has come, at most `most` of them. */
+/* Ends the bytes whose time has come, at most `most` of them.
+ * 종료 시각에 도달한 바이트를 최대 most개까지 완료한다. */
 static void run(struct xspi_model *m, uint32_t most)
 {
     uint64_t now = m->env->now_us(m->env->host);
@@ -109,7 +114,8 @@ static void run(struct xspi_model *m, uint32_t most)
     }
 }
 
-/* ---- what follows from the state: the status, the request lines ---- */
+/* ---- what follows from the state: the status, the request lines ----
+ * 현재 상태에 따라 상태 레지스터와 요청 라인 갱신 */
 static void request(struct xspi_model *m, uint32_t side, int level)
 {
     if (m->req[side] != 0u)
@@ -127,7 +133,8 @@ static void update(struct xspi_model *m)
     request(m, 1, en != 0u && (cfg & FIFOCFG_TXDMAEN) != 0u && m->depth - m->tx.n >= (cfg >> 8 & 0x3Fu));
 }
 
-/* ---- registers ---- */
+/* ---- registers ----
+ * 레지스터 */
 static uint32_t by_dma(const struct xspi_model *m) { return reg(m, FIFOCFG) & (FIFOCFG_RXDMAEN | FIFOCFG_TXDMAEN); }
 
 static uint32_t on_read(struct kw_regfile *f, uint32_t off, uint32_t val)
@@ -149,7 +156,7 @@ static void write_ctrl(struct xspi_model *m, uint32_t old, uint32_t now)
     uint32_t change = old ^ now, sel = (now & CTRL_LINES) >> 12;
     struct spi_slave *s = m->slave[(old & CTRL_CS) >> 8];
 
-    if ((now & CTRL_EN) == 0u) {                            /* everything stops at once */
+    if ((now & CTRL_EN) == 0u) {                            /* everything stops at once / 모두 즉시 멈춘다. */
         if ((now & CTRL_CSON) != 0u)
             bad(m, "xspi: chip select without EN", old, now);
         m->busy = 0;
@@ -216,8 +223,10 @@ static void on_write(struct kw_regfile *f, uint32_t off, uint32_t old, uint32_t 
     }
 }
 
-/* ---- accesses and time ---- */
-/* The CPU takes 32 bits of DATA, a DMA controller one byte. */
+/* ---- accesses and time ----
+ * 접근과 시간 */
+/* The CPU takes 32 bits of DATA, a DMA controller one byte.
+ * CPU는 DATA에서 32비트를 가져가고 DMA 컨트롤러는 한 바이트를 가져간다. */
 static uint32_t data_width(struct xspi_model *m, uint32_t off, uint32_t width, uint32_t enable)
 {
     if (off == DATA && width != 1u && (reg(m, FIFOCFG) & enable) != 0u)
@@ -267,7 +276,7 @@ static void fault(struct xspi_model *m, uint8_t mode)
     struct spi_slave *s = selected(m);
 
     if (s != NULL && (reg(m, CTRL) & CTRL_CSON) != 0u)
-        s->select(s, 0, 0u, 0u);        /* the pin is pulled up on the board */
+        s->select(s, 0, 0u, 0u);        /* the pin is pulled up on the board / 보드에서 이 핀을 풀업한다. */
     m->regs.mode = mode;
     request(m, 0, 0);
     request(m, 1, 0);

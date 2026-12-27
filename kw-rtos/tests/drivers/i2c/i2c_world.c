@@ -1,4 +1,5 @@
-/* The simulated bus of the tests of class i2c, see i2c_world.h. */
+/* The simulated bus of the tests of class i2c, see i2c_world.h.
+ * i2c 클래스 테스트의 시뮬레이션 버스다. i2c_world.h를 참조한다. */
 #include "i2c_world.h"
 
 struct xi2c_model hw;
@@ -44,7 +45,8 @@ void world_fresh(void)
     xi2c_model_log_clear(&hw);
 }
 
-/* ---- the other controller --------------------------------------------------------------------------------- */
+/* ---- the other controller ---------------------------------------------------------------------------------
+ * 상대 컨트롤러 */
 void other_begin(enum xi2c_model_ext what, uint32_t arg) { xi2c_model_ext_begin(&hw, what, arg); }
 
 int other_wait(void)
@@ -73,10 +75,11 @@ void other_stop(void)
 
     CHECK(other(XI2C_EXT_STOP, 0) == 0);
     while (kw_sim_irq_level(KW_DT_I2C0_IRQ) && left-- != 0u)
-        world_step();                           /* the driver has taken the STOP, too */
+        world_step();                           /* the driver has taken the STOP, too / 드라이버가 STOP도 처리했다. */
 }
 
-/* ---- a target ------------------------------------------------------------------------------------------------ */
+/* ---- a target ------------------------------------------------------------------------------------------------
+ * 타깃 */
 #if KW_CFG_I2C_TARGET
 static int recorder_event(void *arg, uint32_t event, struct kw_i2c_txn *x)
 {
@@ -123,7 +126,8 @@ void recorder_init(struct recorder *r, uint32_t addr)
 }
 #endif
 
-/* ---- i2c1: a controller that has nothing but the mandatory operations ------------------------------------------- */
+/* ---- i2c1: a controller that has nothing but the mandatory operations -------------------------------------------
+ * i2c1은 필수 연산만 있는 컨트롤러다. */
 #if KW_CFG_DRIVER_MODULES
 struct i2cbasic_data { struct kw_i2c_bus bus; };
 _Static_assert(sizeof(struct i2cbasic_data) <= KW_DT_DATA_WORDS_I2CBASIC * sizeof(uintptr_t), "raise data-words in i2cbasic.json");

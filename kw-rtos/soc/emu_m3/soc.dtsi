@@ -1,8 +1,10 @@
-/* emu_m0 with Cortex-M3 cores. Only the differences. */
+/* emu_m0 with Cortex-M3 cores. Only the differences.
+ * Cortex-M3 코어를 쓰는 emu_m0이다. 차이만 적었다. */
 #define EMU_CPU "arm,cortex-m3"
 #include <emu_m0/soc.dtsi>
 
 &nvic {
 	compatible = "arm,v7m-nvic";
-	arm,num-irq-priority-bits = <3>;	/* the fewest that the architecture allows; prio_bits of scripts/kwemu */
+	arm,num-irq-priority-bits = <3>;	/* the fewest that the architecture allows; prio_bits of scripts/kwemu
+                                                 * 아키텍처가 허용하는 최솟값이다. scripts/kwemu의 prio_bits에 해당한다. */
 };

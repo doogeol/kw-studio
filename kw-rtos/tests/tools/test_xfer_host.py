@@ -39,6 +39,7 @@ def kw(device, *words):
 
 
 # ---- kw send
+# ---- kw send 명령
 
 class Send(tooltest.ToolTest):
     def setUp(self):
@@ -85,9 +86,11 @@ class Send(tooltest.ToolTest):
                         if end == (600, 0):
                             self.assertEqual(bytes(device.received), DATA)
                         elif way == 'to_device':        # only the command line itself is sent once
+                                                        # 명령행 자체만 한 번 보낸다.
                             self.assertTrue(place < 16, (place, end))
                         else:
                             self.assertIsNone(end)      # the last line
+                                                        # 마지막 줄
 
     def test_mixtures(self):
         done = 0
@@ -99,6 +102,7 @@ class Send(tooltest.ToolTest):
                 self.assertEqual(bytes(device.received), DATA)
                 done += 1
         self.assertGreater(done, 600)                   # a command line or a last line is hit now and then
+                                                        # 명령행이나 마지막 줄이 가끔 영향을 받는다.
 
     def test_device_gives_up(self):
         """A line that loses a tenth of all bytes behind the command."""
@@ -106,6 +110,7 @@ class Send(tooltest.ToolTest):
         broken = FaultyLink(device, 1)
 
         def hold(text):                                 # the first line that the command prints
+                                                        # 명령이 출력하는 첫 줄
             broken.down.faults = Faults(lose=0.1)
         with self.assertRaisesRegex(run.Stop, r'refused after \d+ of 600 bytes: KW_ETIMEOUT') as e:
             xfer.judge(run.Context(tooltest.ROOT), broken, 600, *xfer.transfer(broken, 'take 600', DATA, hold))
@@ -234,6 +239,7 @@ class Chatty:
 
     def read(self, seconds):
         if self.clock > 1000:                           # hours for a tool that waits for ever
+                                                        # 무한정 기다리는 도구라면 몇 시간 걸린다.
             raise AssertionError('no limit')
         data, self.pending = self.pending, b''
         if data:
@@ -246,6 +252,7 @@ class Chatty:
 
 
 # ---- kw update
+# ---- kw update 명령
 
 CHIP = 0x4B01
 
@@ -337,6 +344,7 @@ class Updater(DeviceModel):
             return (yield from self.trial(int(rest[0]), int(rest[1])))
         if what == 'confirm':
             for n in self.bl1, self.fw:                 # what runs: a confirmed image is confirmed again, which is ok, too
+                                                        # 실행 중인 이미지가 이미 확정된 경우 다시 확정해도 괜찮다.
                 if n:
                     self.slots[n][1] = 'confirmed'
             return self.ok()
@@ -354,6 +362,7 @@ class Updater(DeviceModel):
             self.received.clear()
             return 0
         self.received.clear()                           # by hand: the bytes as they come
+                                                        # 수동으로 도착하는 바이트를 그대로 쓴다.
         while len(self.received) < self.size:
             c = yield 3
             if c is None:
@@ -419,6 +428,7 @@ class Update(tooltest.ToolTest):
             self.assertEqual(device.said[1:], ['update status'[7:]])
             self.assertEqual(device.fw, 3)
         for device, data in (Updater(bl1=0), image(11, 'B')), (Updater(), image(4, 'L', kind=1)):       # the ROM waits for the request
+            # ROM이 요청을 기다린다.
             self.run_it(device, data, text='nothing starts it by itself')
 
     def test_older_updater(self):
@@ -436,6 +446,7 @@ class Update(tooltest.ToolTest):
         device = Updater(boot='none')
         self.run_it(device, image(11, 'B'), '--trial', '60', '--confirm', out='slot 4, confirmed')
         device = Updater(boot='none')                   # the build id is enough
+                                                        # 빌드 ID만 있으면 된다.
         self.run_it(device, image(11, 'B'), '--trial', '60', out='on trial')
 
     def test_same_id_in_an_unrelated_trial(self):
@@ -510,6 +521,7 @@ class Update(tooltest.ToolTest):
         self.run_it(device, image(5, 'l', kind=1), '--trial', '9', '--confirm', '--mirror', status=1, text='the trial came back')
         self.assertEqual(device.said[-1], 'trial 2 9')
         device = Updater(bl1=0)                         # the first loader of a device that the ROM starts directly
+                                                        # ROM이 직접 시작하는 장치의 첫 로더
         device.slots[2][1:3] = 'empty', 0
         device.slots[1][1:3] = 'confirmed', 2
         self.run_it(device, image(5, 'l', kind=1), '--trial', '9', out='version 5 runs from slot 1 on trial')
@@ -542,6 +554,7 @@ class Update(tooltest.ToolTest):
         self.run_it(device, image(11, 'B', board=3), status=1, text='board 0x0002 is not in the list')
         self.assertEqual(device.puts, [])
         for boot in 'none', 'no_board':                 # the device decides
+                                                        # 장치가 결정한다.
             device = Updater(built_for=3, boot=boot)
             self.run_it(device, image(11, 'B', board=3))
             self.assertTrue(self.sent)
@@ -571,6 +584,7 @@ class Update(tooltest.ToolTest):
 
 
 # ---- the real device side
+# ---- 실제 장치 쪽
 
 class Program(tooltest.ToolTest):
     def device(self):
@@ -596,6 +610,7 @@ class Program(tooltest.ToolTest):
             text = []
 
             def spoil(line):                            # from here on: everything before is sent once
+                                                        # 여기부터 적용한다. 앞선 내용은 모두 한 번씩 보낸다.
                 text.append(line)
                 broken.up.faults = Faults(lose_unit=0.03, double_unit=0.1, inside=0.1)
                 broken.down.faults = Faults(lose=0.0005, flip=0.0005, lose_unit=0.05, double_unit=0.1, late=0.05, garbage=0.2)
@@ -603,6 +618,7 @@ class Program(tooltest.ToolTest):
                 with mock.patch.object(xfer, 'SILENCE', 5):
                     end = xfer.transfer(broken, 'sum 3000', DATA * 5, spoil)
             except run.Stop:                            # the last line got lost: only then
+                                                        # 마지막 줄이 유실된 경우에만 처리한다.
                 end = None
             hits += sum(broken.down.count.values())
             self.assertIn(end, ((3000, 0), None))

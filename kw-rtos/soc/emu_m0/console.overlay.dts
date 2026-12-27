@@ -1,5 +1,7 @@
 /* The console of the simulator as a serial device and as the console of the firmware: for an image of an emu_ board that has a
- * shell, a log or kw_printf(). DT_OVERLAYS of kw_add_image() takes it. */
+ * shell, a log or kw_printf(). DT_OVERLAYS of kw_add_image() takes it.
+ * 시뮬레이터 콘솔을 직렬 장치이자 펌웨어 콘솔로 쓴다. 셸, 로그 또는 kw_printf()가 있는 emu_ 보드 이미지용이다.
+ * kw_add_image()의 DT_OVERLAYS에 넘긴다. */
 &emu_console {
 	status = "okay";
 };

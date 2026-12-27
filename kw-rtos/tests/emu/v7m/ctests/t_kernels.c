@@ -1,4 +1,5 @@
-/* Small numeric kernels: fixed-point filter and matrix, CRC-32 by bits, XTEA, a decimal conversion. */
+/* Small numeric kernels: fixed-point filter and matrix, CRC-32 by bits, XTEA, a decimal conversion.
+ * 작은 수치 연산 코드다. 고정소수점 필터와 행렬, 비트 단위 CRC-32, XTEA, 10진수 변환을 다룬다. */
 #include "out.h"
 
 static NOINLINE uint32_t crc32(const uint8_t *p, size_t n)

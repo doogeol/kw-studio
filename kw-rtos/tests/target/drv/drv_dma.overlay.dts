@@ -1,4 +1,5 @@
-/* The data of both flash chips by DMA, from 128 bytes on: the image drv_dma. Behind drv.overlay.dts. */
+/* The data of both flash chips by DMA, from 128 bytes on: the image drv_dma. Behind drv.overlay.dts.
+ * drv_dma 이미지는 두 플래시 칩 모두 128바이트부터 DMA로 데이터를 전송한다. drv.overlay.dts 뒤에 적용한다. */
 &spi0 {
 	dmas = <&dma0 0 4>, <&dma0 1 5>;
 	dma-names = "rx", "tx";

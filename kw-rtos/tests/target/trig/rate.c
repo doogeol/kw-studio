@@ -2,16 +2,22 @@
  * thread that is more urgent than all others; 10 attached jobs; and a thread in the background that posts and takes back single
  * jobs up to ten seconds ahead. tests/emu/run_trig.py rate raises the line of the source and measures. Everything has to
  * happen in every one of 1000 frames, in its frame, and nothing may be reported as missed.
- * The CPU has 6 MHz here, so a frame has 25000 cycles: a chip with 100 MHz has 416666. */
+ * The CPU has 6 MHz here, so a frame has 25000 cycles: a chip with 100 MHz has 416666.
+ * 240 Hz 디스플레이 예제다. 상시 목록에는 ISR 단계 함수 3개, 소프트 단계 함수 5개, 작업 항목 하나와 우선순위가 가장 높은
+ * 스레드가 있다. 작업 10개를 연결하고 백그라운드 스레드가 최대 10초 뒤의 일회성 작업을 등록하고 회수한다.
+ * tests/emu/run_trig.py rate가 발생원 라인에 인터럽트를 발생시키고 측정한다. 1000개 프레임 모두에서 각 작업이 제 프레임에
+ * 실행돼야 하며 누락으로 보고되는 것이 없어야 한다. 여기서는 CPU가 6 MHz라 프레임당 25000사이클이고 100 MHz 칩에서는
+ * 416666사이클이다. */
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 #include <kw/kw_trig.h>
 
 #define FRAMES 1000u
 #define PERIOD (KW_CFG_CPU_HZ / 240u)
-#define FAR    40u                      /* single jobs at a time */
+#define FAR    40u                      /* single jobs at a time / 한 번에 다루는 일회성 작업 수 */
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, ready, frames, reports, high_runs, work_runs, posted, once_runs, taken_back, isr_max, soft_end_max;
 
 static kw_trig_t trig;
@@ -21,7 +27,7 @@ static kw_work_t work;
 static kw_workq_t wq;
 static kw_thread_t t_main, t_high, t_back;
 static uint32_t s_main[192], s_high[160], s_back[192], s_wq[160];
-static uint32_t last[18];               /* of each function: the frame of its last run */
+static uint32_t last[18];               /* of each function: the frame of its last run / 함수별 마지막 실행 프레임 */
 static volatile uint32_t sink, over;
 
 FATAL_ENDS_THE_RUN
@@ -46,7 +52,8 @@ static void burn(uint32_t rounds)
         sink = sink + 1u;
 }
 
-/* arg: number of the function. Once in every frame, in time. */
+/* arg: number of the function. Once in every frame, in time.
+ * arg는 함수 번호다. 매 프레임 제때 한 번씩 실행한다. */
 static void every(const kw_trig_ctx_t *c, uint32_t i, uint32_t rounds)
 {
     MUST(c->trig == &trig && c->late == 0u && c->frame == kw_trig_frame(&trig) && c->frame == last[i] + 1u);
@@ -57,7 +64,8 @@ static void every(const kw_trig_ctx_t *c, uint32_t i, uint32_t rounds)
 static void fn_isr(const kw_trig_ctx_t *c, void *arg) { every(c, (uint32_t)(uintptr_t)arg, 10); }
 static void fn_soft(const kw_trig_ctx_t *c, void *arg) { every(c, (uint32_t)(uintptr_t)arg, 20); }
 
-/* A single job: arg is its number. */
+/* A single job: arg is its number.
+ * 일회성 작업이며 arg는 그 번호다. */
 static void fn_once(const kw_trig_ctx_t *c, void *arg)
 {
     uint32_t i = (uint32_t)(uintptr_t)arg;
@@ -66,7 +74,8 @@ static void fn_once(const kw_trig_ctx_t *c, void *arg)
     once_runs++;
 }
 
-/* Woken in the ISR stage: the frame is done when it runs. */
+/* Woken in the ISR stage: the frame is done when it runs.
+ * ISR 단계에서 깨어나지만 실행할 때는 프레임이 끝난 상태다. */
 static void high_main(void *arg)
 {
     uint32_t got;
@@ -110,7 +119,8 @@ static const kw_trig_set_t set = { ent, 5, 5, 0 };
 
 static volatile uint32_t enough;
 
-/* Posts single jobs for frames anywhere in the next ten seconds, most of them near, and takes some back. */
+/* Posts single jobs for frames anywhere in the next ten seconds, most of them near, and takes some back.
+ * 앞으로 10초 안의 임의 프레임에 일회성 작업을 주로 가까운 시점으로 등록하고 일부는 회수한다. */
 static void back_main(void *arg)
 {
     uint32_t x = 1, i, n, from;
@@ -130,7 +140,8 @@ static void back_main(void *arg)
             e.mode = (x >> 30 & 1u) != 0u ? KW_TRIG_SOFT : KW_TRIG_ISR;
             kw_trig_job_init(&far[n], &e, 0, 0);
             far_due[n] = kw_trig_frame(&trig) + 2u + ((x >> 28 & 3u) == 0u ? (x >> 4) % 2390u : (x >> 4) % 10u);
-            /* A frame has 16 seats for each stage, 5 of them for the attached jobs. */
+            /* A frame has 16 seats for each stage, 5 of them for the attached jobs.
+             * 프레임의 각 단계에 16자리가 있고 그중 5자리는 연결된 작업용이다. */
             MUST(kw_trig_post(&trig, &far[n], far_due[n], NULL) == KW_OK);
             posted++;
         }
@@ -157,8 +168,11 @@ static void run(void *arg)
     MUST(kw_trig_wait(&trig, FRAMES, 6u * KW_CFG_TICK_HZ) == KW_OK);
     kw_arch_irq_disable(KW_DT_SOURCE_IRQ);
     kw_arch_irq_sync(KW_DT_SOURCE_IRQ);
-    (void)kw_thread_sleep(3);                   /* the work item and the thread of the last frame */
-    enough = 1;                                 /* else the count below could fall between a call of that thread and its count */
+    (void)kw_thread_sleep(3);                   /* the work item and the thread of the last frame
+                                                 * 마지막 프레임의 작업 항목과 스레드 */
+    enough = 1;                                 /* else the count below could fall between a call of that thread and its count
+                                                 * 그렇지 않으면 해당 스레드의 호출과 횟수 집계 사이에 아래 집계가 끼어들 수
+                                                 * 있다 */
     MUST(kw_thread_join(&t_back, KW_CFG_TICK_HZ) == KW_OK);
     frames = kw_trig_frame(&trig);
     isr_max = trig.stats.isr_max;

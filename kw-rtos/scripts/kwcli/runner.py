@@ -60,6 +60,7 @@ def command(ctx, kind, a):
         raise Stop(f'board {board.name} has no runner for this: set KW_RUNNER_{kind} in its board.cmake '
                    '(doc/BUILD.md, "kw")')
     if words > 1 or '${' in template:               # a CMake list or variable: what CMake makes of it is not known here
+                                                    # CMake 목록 또는 변수다. CMake가 어떻게 해석할지 여기서는 알 수 없다.
         raise Stop(f'{file}: write KW_RUNNER_{kind} as one string in quotes, without ${{...}}', 1)
     simulator = kind == 'RUN' and template == BUILT_IN
     if simulator and not os.path.exists(os.path.join(ctx.root, 'scripts', 'kwemu', '__main__.py')):

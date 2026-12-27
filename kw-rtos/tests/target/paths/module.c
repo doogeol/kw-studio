@@ -1,4 +1,5 @@
-/* Some calls of paths.c from a loadable program. */
+/* Some calls of paths.c from a loadable program.
+ * 로드 가능한 프로그램에서 paths.c의 일부 호출을 실행한다. */
 #include <kw/kw.h>
 #include <kw/device.h>
 #include <kw/drivers/dma.h>
@@ -35,7 +36,9 @@ static const struct path rows[] = {
 };
 
 /* Behind the measurements: what a program can find by dev->api and dev->drv does nothing for it (kw/drivers/dma.h, kw/drivers/spi.h),
- * neither with good addresses nor with a register of the SPI controller nor on the flash itself. 0, or what was not refused. */
+ * neither with good addresses nor with a register of the SPI controller nor on the flash itself. 0, or what was not refused.
+ * 측정 후 프로그램이 dev->api와 dev->drv로 찾은 함수가 아무 작업도 하지 않는지 확인한다(kw/drivers/dma.h, kw/drivers/spi.h).
+ * 올바른 주소, SPI 컨트롤러 레지스터, 플래시 자체 모두 마찬가지다. 0 또는 거부되지 않은 항목을 반환한다. */
 static int jump(uint32_t closed)
 {
     const struct kw_device *dma = kw_dev_find("dma0");
@@ -70,6 +73,7 @@ int main(int argc, char **argv)
         return 1;
     path_at_end(jump);
     path_add(rows, sizeof(rows) / sizeof(rows[0]));
-    (void)kw_sem_take(&never, KW_FOREVER);      /* the rows are in this module: it stays */
+    (void)kw_sem_take(&never, KW_FOREVER);      /* the rows are in this module: it stays
+                                                 * 행이 이 모듈 안에 있으므로 모듈을 유지한다 */
     return 0;
 }

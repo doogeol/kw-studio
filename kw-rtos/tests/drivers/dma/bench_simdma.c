@@ -1,4 +1,5 @@
-/* The bench of the synthetic DMA controller. See dma_bench.h. */
+/* The bench of the synthetic DMA controller. See dma_bench.h.
+ * 가상 DMA 컨트롤러 테스트 환경. dma_bench.h 참고 */
 #include <kw/device.h>
 #include "devicetree_generated.h"
 #include "dma_bench.h"
@@ -6,14 +7,17 @@
 #include "simdma.h"
 #include "simdma_model.h"
 
-#define REQ_LEVELS 8u           /* request r of the controller has the levels REQ_LEVELS + 2 r and + 1 */
-#define DEV_REQ    3u           /* as in simdma.overlay.dts */
+#define REQ_LEVELS 8u           /* request r of the controller has the levels REQ_LEVELS + 2 r and + 1
+                                 * 컨트롤러 요청 r의 레벨은 REQ_LEVELS + 2 r과 거기에 1을 더한 값이다. */
+#define DEV_REQ    3u           /* as in simdma.overlay.dts / simdma.overlay.dts와 같다. */
 #define DEV_TX_REQ 4u
 
 static struct simdma_model model;
 
 /* Builds of the hardware. 0: 8 channels, 64-bit bus, bursts up to 16 units. 1, a derived chip: 4 channels, so without the one
- * for copies, a 32-bit bus and 8 bytes per burst. */
+ * for copies, a 32-bit bus and 8 bytes per burst.
+ * 하드웨어 구성 0은 채널 8개, 64비트 버스, 최대 16단위 버스트다. 파생 칩인 1은 채널이 4개여서 복사용 채널이 없고 32비트 버스에
+ * 버스트당 8바이트다. */
 static const struct { uint32_t nchan, bursts, burst_bytes, bus64; } builds[2] = {
     { 8u, 0x1Fu, 64u, 1u },
     { 4u, 0x05u, 8u, 0u },
@@ -40,7 +44,8 @@ void dma_bench_reset(uint32_t variant)
 
 void dma_bench_run(void)
 {
-    uint32_t limit = 100000u;                   /* a ring between two memories never ends */
+    uint32_t limit = 100000u;                   /* a ring between two memories never ends
+                                                 * 두 메모리 사이의 링 전송은 끝나지 않는다. */
     uint64_t before;
 
     simdma_budget(&model, ~0u);

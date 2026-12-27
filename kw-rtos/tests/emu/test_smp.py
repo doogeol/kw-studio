@@ -101,6 +101,8 @@ def test_race(group, out):
             group.equal(reason, 'idle', f"race, {ncores} cores, {name}: all cores finish and sleep")
             # In lockstep every core loads the counter in the same step, adds in the next and stores in the
             # third: all cores store the same value, so each round counts once instead of ncores times.
+            # 모든 코어가 보조를 맞춰 같은 단계에 카운터를 읽고 다음 단계에 더하며 세 번째에 저장한다. 같은 값을 저장하므로 매번
+            # ncores번 대신 한 번만 증가한다.
             group.equal(counter, LOOPS, f"race, {ncores} cores, {name}: updates are lost, {LOOPS} of "
                         f"{ncores * LOOPS} increments survive")
             group.check(all(cpu.cycles == machine.steps for cpu in machine.cores),
@@ -319,6 +321,7 @@ ticks: .space 12
     cores[2].halted = True
     group.equal(machine.run(100, until=elf.symbol("enable")), 'until', "private SCS: core 0 reaches the enable")
     enabled = machine.steps + 1                     # the step in which cores 0 and 1 enable their SysTick
+                                                    # 코어 0과 1이 각각 SysTick을 켜는 단계
     machine.run(enabled + 50 * 60 + 25 - machine.steps)
     ticks = [machine.read32(elf.symbol("ticks") + 4 * i) for i in range(3)]
     group.equal(ticks, [60, (50 * 60 + 25) // 70, 0], "private SCS: SysTick periods of 50 and 70 clocks, core 2 halted")
@@ -449,6 +452,7 @@ def test_run_paths(group, out):
 
     def to_address(machine):
         for _ in range(10000):                      # every arrival takes at least one step
+                                                    # 한 번 도착할 때마다 적어도 한 단계가 걸린다.
             if machine.run(10000, until=machine.elfs[0].symbol("loop")) != 'until':
                 return
         raise RuntimeError("run(until=...) does not leave the address")

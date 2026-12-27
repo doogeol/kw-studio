@@ -10,7 +10,14 @@
  *   Several calls that belong together are not. Between the erase and the write of the recorder the place of the newest record
  *   holds 0xFF, and `newest` changes a moment after the flash does. That is a matter of the program: log_lock.
  *
- * Which chip it is and where its controller lies stands in the devicetree of the board. */
+ * Which chip it is and where its controller lies stands in the devicetree of the board.
+ * 두 스레드가 플래시 칩 하나와 콘솔 하나를 함께 쓸 때 드라이버와 프로그램이 각각 어떤 순서를 보장해야 하는지 보여 준다. 기록
+ * 스레드는 1초에 10번씩 "nor-data" 파티션에 32바이트 레코드를 쓰며 섹터에 진입할 때 지운다. 보고 스레드는 1초에 3번씩 최신
+ * 레코드를 다시 읽고 출력한다. 둘 다 콘솔에 출력한다. 개별 호출은 통째로 처리된다. kw_part_read(), kw_part_write(),
+ * kw_printf()가 직접 드라이버 락을 잡으므로 누가 작업을 시작했든 작업 중인 칩에서 읽지 않으며 출력 행도 섞이지 않는다. 따라서
+ * 한 번의 호출에는 스레드별 락도, 다른 사용자를 알 필요도 없다. 여러 호출을 묶을 때는 다르다. 기록 스레드가 지우고 다시 쓰기
+ * 전에는 최신 레코드 자리에 0xFF가 있고 `newest`는 플래시보다 조금 늦게 바뀐다. 프로그램이 log_lock으로 해결할 부분이다. 칩
+ * 종류와 컨트롤러 위치는 보드의 devicetree에 있다. */
 #include "devicetree_generated.h"
 #include <kw/console.h>
 #include <kw/device.h>
@@ -20,20 +27,24 @@
 #include <kw/storage.h>
 
 #ifdef KW_DT_PART_NOR_DATA_DEVICE
-#define WORDS   8u                              /* of a record: its number, six values, the sum of the seven */
+#define WORDS   8u                              /* of a record: its number, six values, the sum of the seven
+                                                 * 레코드는 번호 하나, 값 6개와 이 7개의 합으로 구성된다. */
 #define BYTES   (4u * WORDS)
-#define SECTORS 2u                              /* that the log uses, in turn: the record before is there until the next sector ends */
+#define SECTORS 2u                              /* that the log uses, in turn: the record before is there until the next sector ends
+                                                 * 로그가 번갈아 쓰는 영역이다. 이전 레코드는 다음 섹터가 끝날 때까지 남는다. */
 
-static kw_mutex_t log_lock;                     /* the order of erase, write and newest */
-static uint32_t newest;                         /* place of the last record that was written whole: offset in the partition */
-static uint32_t sector;                         /* bytes in an erase block */
+static kw_mutex_t log_lock;                     /* the order of erase, write and newest / 지우기, 쓰기, newest 갱신의 순서 */
+static uint32_t newest;                         /* place of the last record that was written whole: offset in the partition
+                                                 * 마지막으로 온전히 쓴 레코드의 위치로 파티션 안의 오프셋이다. */
+static uint32_t sector;                         /* bytes in an erase block / 지우기 블록의 바이트 수 */
 static uint32_t recorder_stack[1024 / 4] __attribute__((aligned(KW_ARCH_STACK_BASE_ALIGN)));
 static uint32_t reporter_stack[1024 / 4] __attribute__((aligned(KW_ARCH_STACK_BASE_ALIGN)));
 static kw_thread_t recorder_t, reporter_t;
 
-/* For a debugger, and for a board without a console. */
+/* For a debugger, and for a board without a console.
+ * 디버거와 콘솔이 없는 보드용이다. */
 KW_USED volatile uint32_t two_users_written, two_users_reported;
-KW_USED volatile int two_users_error;           /* the first error, or KW_OK */
+KW_USED volatile int two_users_error;           /* the first error, or KW_OK / 첫 오류 또는 KW_OK */
 
 static uint32_t sum(const uint32_t *record)
 {
@@ -58,7 +69,8 @@ static int record(uint32_t number)
     if (r != KW_OK)
         return r;
     if (place % sector == 0u)
-        r = kw_part_erase(part, place, sector); /* tens of milliseconds; the thread sleeps, others use the chip meanwhile */
+        r = kw_part_erase(part, place, sector); /* tens of milliseconds; the thread sleeps, others use the chip meanwhile
+                                                 * 수십 밀리초가 걸려 스레드가 잠든다. 그동안 다른 스레드가 칩을 쓴다. */
     if (r == KW_OK)
         r = kw_part_write(part, place, words, BYTES);
     if (r == KW_OK) {
@@ -79,9 +91,10 @@ static int report(void)
     if (r != KW_OK)
         return r;
     r = two_users_written == 0u ? KW_EAGAIN : kw_part_read(&kw_partitions[KW_PART_NOR_DATA], newest, words, BYTES);
-    (void)kw_mutex_unlock(&log_lock);           /* printing takes long: not with the lock */
+    (void)kw_mutex_unlock(&log_lock);           /* printing takes long: not with the lock
+                                                 * 출력은 오래 걸리므로 락을 놓고 한다. */
     if (r == KW_EAGAIN)
-        return KW_OK;                           /* nothing yet */
+        return KW_OK;                           /* nothing yet / 아직 없다. */
     if (r == KW_OK && words[WORDS - 1u] != sum(words))
         r = KW_EIO;
     if (r == KW_OK) {
@@ -105,8 +118,10 @@ static void recorder(void *arg)
     int r;
 
     (void)arg;
-    (void)kw_dev_init(1);                       /* the devices that are not there since kw_dev_init(0) */
-    r = kw_part_geometry(&kw_partitions[KW_PART_NOR_DATA], &g);     /* KW_ENODEV: no chip is fitted */
+    (void)kw_dev_init(1);                       /* the devices that are not there since kw_dev_init(0)
+                                                 * kw_dev_init(0) 때부터 준비된 장치 외의 장치 */
+    r = kw_part_geometry(&kw_partitions[KW_PART_NOR_DATA], &g);     /* KW_ENODEV: no chip is fitted
+         * KW_ENODEV는 칩이 장착되지 않았다는 뜻이다. */
     if (r == KW_OK && g.count < SECTORS * g.erase_units)
         r = KW_ENOSPC;
     sector = g.erase_units;
@@ -133,7 +148,7 @@ static void reporter(void *arg)
 int main(void)
 {
     kw_kernel_init();
-    (void)kw_dev_init(0);                       /* the console, and what it needs */
+    (void)kw_dev_init(0);                       /* the console, and what it needs / 콘솔과 그 동작에 필요한 항목 */
     kw_console_puts("kw-rtos two_users\n");
 #ifdef KW_DT_PART_NOR_DATA_DEVICE
     kw_mutex_init(&log_lock);
@@ -143,9 +158,10 @@ int main(void)
                          KW_AFFINITY_ANY) != KW_OK)
         kw_fatal_hook(2, NULL);
 #else
-    kw_console_puts("the board has no partition \"nor-data\"\n");      /* a derived board may have removed it */
+    kw_console_puts("the board has no partition \"nor-data\"\n");      /* a derived board may have removed it
+         * 파생 보드가 제거했을 수도 있다. */
 #endif
-    (void)kw_arch_start_secondaries();          /* a core that does not answer is left out */
-    kw_kernel_start();                          /* never returns */
+    (void)kw_arch_start_secondaries();          /* a core that does not answer is left out / 응답하지 않는 코어는 제외한다. */
+    kw_kernel_start();                          /* never returns / 반환하지 않는다 */
     return 0;
 }

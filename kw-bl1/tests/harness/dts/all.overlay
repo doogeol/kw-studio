@@ -2,7 +2,11 @@
  * that its driver is compiled. The cycle counts grow with the clock: a millisecond stays about 900 polls.
  *
  * No device has an address or a number it has on a chip of this project: a driver that uses one of those instead of the numbers
- * of its device object fails in these tests. The eMMC host is in emmc_dw.overlay or emmc_sdhci.overlay. */
+ * of its device object fails in these tests. The eMMC host is in emmc_dw.overlay or emmc_sdhci.overlay.
+ * BL1 옵션을 모두 시험하는 호스트 테스트용 보드다. BL1이 쓸 수 있는 모든 장치를 갖췄다. PLL에 목표값을 주어 드라이버가
+ * 컴파일되도록 한다. 클록이 높아지면 사이클 수도 늘어 1밀리초당 약 900회의 폴링을 유지한다. 모든 장치의 주소와 수치를
+ * 프로젝트의 칩과 다르게 잡았다. 드라이버가 장치 객체의 수치 대신 칩의 값을 쓰면 이 테스트에서 실패한다. eMMC 호스트는
+ * emmc_dw.overlay 또는 emmc_sdhci.overlay에 있다. */
 /delete-node/ &clkc;
 /delete-node/ &spi0;
 /delete-node/ &uart0;
@@ -15,13 +19,13 @@
     spi0: spi@48020000 {
         compatible = "kw,placeholder-spi";
         reg = <0x48020000 0x1000>;
-        kw,divider = <5>;                       /* 48 MHz / (2 * 6) = 4 MHz */
+        kw,divider = <5>;                       /* 48 MHz / (2 * 6) = 4 MHz / 클록은 48 MHz / (2 * 6) = 4 MHz다. */
         nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; };
     };
     uart0: serial@48030000 {
         compatible = "kw,placeholder-uart";
         reg = <0x48030000 0x1000>;
-        kw,divider = <417>;                     /* 115200 baud from 48 MHz */
+        kw,divider = <417>;                     /* 115200 baud from 48 MHz / 48 MHz에서 115200 baud를 얻는다. */
     };
 };
 / {

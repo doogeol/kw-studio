@@ -1,4 +1,5 @@
-/* SHA-256 (FIPS 180-4) of a few messages; the digests are printed in hex. */
+/* SHA-256 (FIPS 180-4) of a few messages; the digests are printed in hex.
+ * 메시지 몇 개의 SHA-256(FIPS 180-4) 다이제스트를 16진수로 출력한다. */
 #include "out.h"
 
 static const uint32_t K[64] = {
@@ -89,7 +90,8 @@ static void digest_of(const char *name, const uint8_t *p, size_t n, size_t piece
     struct sha256 ctx;
     uint8_t digest[32];
     sha256_init(&ctx);
-    for (size_t done = 0; done < n; done += piece)      /* fed in pieces to exercise the buffering */
+    for (size_t done = 0; done < n; done += piece)      /* fed in pieces to exercise the buffering
+                                                         * 버퍼 동작을 시험하려고 나눠서 입력한다. */
         sha256_update(&ctx, p + done, n - done < piece ? n - done : piece);
     sha256_final(&ctx, digest);
     out_str(name);
@@ -107,9 +109,11 @@ int test_main(void)
     for (size_t i = 0; i < sizeof(message); i++)
         message[i] = (uint8_t)(rnd(&seed) >> 7);
     digest_of("sha256('')", message, 0, 1);
-    /* ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad */
+    /* ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad
+     * 기댓값 ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad */
     digest_of("sha256('abc')", (const uint8_t *)"abc", 3, 64);
-    /* 248d6a61 d20638b8 e5c02693 0c3e6039 a33ce459 64ff2167 f6ecedd4 19db06c1 */
+    /* 248d6a61 d20638b8 e5c02693 0c3e6039 a33ce459 64ff2167 f6ecedd4 19db06c1
+     * 기댓값 248d6a61 d20638b8 e5c02693 0c3e6039 a33ce459 64ff2167 f6ecedd4 19db06c1 */
     digest_of("sha256(56 bytes)", (const uint8_t *)"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56, 7);
     digest_of("sha256(random)", message, sizeof(message), 61);
     digest_of("sha256(random, 1 short)", message, sizeof(message) - 1, 64);

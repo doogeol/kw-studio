@@ -1,4 +1,5 @@
-/* PLACEHOLDER derived board "ref_m3_n": ref_m3 without eMMC, the slots are in SPI NOR. */
+/* PLACEHOLDER derived board "ref_m3_n": ref_m3 without eMMC, the slots are in SPI NOR.
+ * 가상 파생 보드 "ref_m3_n"은 ref_m3에서 eMMC를 뺀 구성이다. slot은 SPI NOR에 있다. */
 #include <ref_m3/board.dts>
 
 / {

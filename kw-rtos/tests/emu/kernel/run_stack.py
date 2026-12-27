@@ -50,10 +50,12 @@ class Follower:
             active.clear()
             return
         while active and active[-1][0] != number and sp >= active[-1][1]:       # that one has ended
+            # 해당 실행은 끝났다.
             active.pop()
         if not active or active[-1][0] != number:
             active.append((number, sp, pc))
         elif pc == active[-1][2] and sp < active[-1][1]:                        # entered again, over the frame of another one
+            # 다른 프레임 위에 다시 진입했다.
             active[-1] = (number, sp, pc)
         used = active[-1][1] - sp
         if used > self.deepest.get(number, -1):
@@ -81,6 +83,8 @@ def main():
         rnd, top = random.Random(seed), m.fw.symbol('kw_arch_hstack') + image.options['HANDLER_STACK_SIZE']
 
         def pend(m=m, rnd=rnd):                         # all lines, close enough together to nest, then time for the threads
+                                                        # 중첩되도록 모든 라인을 짧은 간격으로 발생시킨 뒤 스레드가 실행될 시간을
+                                                        # 준다.
             for number in lines:
                 m.at(m.steps + rnd.randrange(1, 400), lambda number=number: m.cores[0].set_pending(number - 16))
             m.at(m.steps + rnd.randrange(16000, 32000), pend)
@@ -109,6 +113,7 @@ def main():
         by_level[priority[number]] = max(used, by_level.get(priority[number], 0))
     whole = sum(by_level.values()) + (len(by_level) - 1) * (FRAME + PAD)
     # The rule of drivers/core/kw_irq.c counts one level of device lines with the kernel, and more of them one by one.
+    # drivers/core/kw_irq.c의 규칙은 장치 라인 한 단계를 커널과 함께 세고 추가 단계는 하나씩 따로 센다.
     line = max(deepest[n] for n in lines)
     kernel = whole - (len(lines) - 1) * (FRAME + PAD) - sum(deepest[n] for n in lines) + line
     result = {names[n]: used for n, used in deepest.items() if n not in lines}

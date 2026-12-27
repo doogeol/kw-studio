@@ -1,4 +1,5 @@
-/* Driver of "kw,sim-dmaclk": see bindings/clock/dmaclk.json and dmaclk.h. */
+/* Driver of "kw,sim-dmaclk": see bindings/clock/dmaclk.json and dmaclk.h.
+ * "kw,sim-dmaclk" 드라이버. bindings/clock/dmaclk.json과 dmaclk.h 참고 */
 #include <kw/drivers/clock.h>
 #include "dmaclk.h"
 

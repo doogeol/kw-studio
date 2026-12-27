@@ -4,12 +4,13 @@
 / {
     kw,chip-id = <0x4B74>;
     kw,rom-version = <0x7F74>;
-    kw,cpu-accept = <0x00000030>;       /* CPU kinds 4 and 5: Cortex-M4 without and with use of the FPU */
+    kw,cpu-accept = <0x00000030>;       /* CPU kinds 4 and 5: Cortex-M4 without and with use of the FPU
+                                         * CPU 종류 4와 5는 각각 FPU를 사용하지 않는 Cortex-M4와 사용하는 Cortex-M4다 */
 };
 &cpu0 { compatible = "arm,cortex-m4"; };
 &cpu1 { compatible = "arm,cortex-m4"; };
 &emmc0 {
     compatible = "snps,dwcmshc-sdhci";
     /delete-property/ kw,fifo-offset;
-    kw,power-byte = <0x0F>;             /* 3.3 V on */
+    kw,power-byte = <0x0F>;             /* 3.3 V on / 3.3 V 켜기 */
 };

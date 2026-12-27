@@ -36,6 +36,8 @@ from collections import namedtuple
 S = namedtuple('S', 'owner nest nwait linked queue klock mlock prio count threads bit')
 # owner, klock, mlock: thread + 1, 0 = none. queue: mask of threads; a lower number is more urgent. threads: (pc, operation,
 # depth) each. bit: "somebody waits" of the algorithm "word".
+# owner, klock, mlock은 스레드 번호 + 1이고 0이면 없다. queue는 스레드 마스크로 번호가 작을수록 우선순위가 높다. threads에는 각각
+# (pc, 연산, 깊이)가 있다. bit는 "word" 알고리즘의 "대기자 있음" 비트다.
 FOREVER, TIMED, TRY, MASKED = 'forever', 'timed', 'try', 'masked'
 OUT, DEAD, BLOCKED = 'out', 'dead', 'blocked'
 
@@ -55,18 +57,27 @@ def put(t, i, v):
 class Mutex:
     """The mutex of the kernel. A step function returns the list of (state, new thread state)."""
     looks = False               # both calls look at the number of waiters, too: see "present"
+                                # 두 호출 모두 대기자 수도 확인한다. "present"를 본다.
     count_late = False          # defect: the number of owned mutexes changes behind the unmask
+                                # 결함으로 마스킹을 해제한 뒤에야 소유한 mutex 수가 바뀐다.
     no_boost = False            # defect: a waiter does not lend its priority
+                                # 결함으로 대기자의 우선순위가 전달되지 않는다.
     keeps_boost = False         # defect: a waiter that gives up leaves the boost, until it runs or for ever
+                                # 대기자가 포기해도 실행될 때까지 또는 영구히 우선순위 상향이 남는 결함이다.
     dead_boost = False          # defect: a waiter that is ended leaves the boost
+                                # 종료된 대기자 때문에 우선순위 상향이 남는 결함이다.
     keeps_link = False          # defect: the mutex stays linked when the last waiter gives up
+                                # 마지막 대기자가 포기해도 mutex 연결이 남는 결함이다.
     forgets_link = False        # defect: unlock does not see that somebody waits
+                                # 잠금을 풀 때 대기자가 있는지 알아차리지 못하는 결함이다.
     leaves_open = False         # defect: the mutex is free between the owner and the waiter it wakes
+                                # 소유자에서 깨운 대기자로 넘어가는 사이에 mutex가 비는 결함이다.
 
     def __init__(self, threads):
         self.n = threads
 
     # ---- parts of the kernel ------------------------------------------------------------------------------------------
+    # ---- 커널의 각 부분
     def update(self, s, t):
         """kw_prio_update()"""
         p = t
@@ -95,6 +106,7 @@ class Mutex:
         return self.update(s, t)
 
     # ---- the steps of a thread ----------------------------------------------------------------------------------------
+    # ---- 스레드의 실행 단계
     def masked(self, thread):
         pc, op, _ = thread
         return pc not in (OUT, DEAD, BLOCKED, 'own', 's0', 'v0', 'w0', 'late') or op == MASKED
@@ -104,6 +116,7 @@ class Mutex:
         if pc == OUT:
             return [(s, ('f0', kind, 0)) for kind in (FOREVER, TIMED, TRY, MASKED)] + [(s, ('u0', '', 0))]
         out = [(s, ('u0', '', depth))]                          # own
+                                                                # 소유(own)
         return out + [(s, ('f0', FOREVER, depth))] if depth < 2 else out
 
     def lock(self, s, i, thread):
@@ -119,6 +132,7 @@ class Mutex:
                 return [(s, ('fr', op, 0))]
             return [(s, ('f2', op, depth))]
         if s.owner == 0:                                        # f2
+                                                                # f2 단계
             return [(self.own(s, i), ('fr', 'own', 1))]
         if op == TRY:
             return [(s, ('fr', OUT, 0))]
@@ -148,12 +162,14 @@ class Mutex:
             if s.owner == 0:
                 return [(self.own(s, i), ('x0', 'own', 1))]
             if op in (TRY, MASKED):                             # KW_EAGAIN, KW_EISR
+                                                                # KW_EAGAIN 또는 KW_EISR
                 return [(s, ('x0', OUT, 0))]
             s = s._replace(queue=s.queue | 1 << i, linked=1)
             return [(s if self.no_boost else self.update(s, s.owner - 1), ('s4', op, 0))]
         if pc == 's4':
             return [(s._replace(mlock=0), ('s5', op, 0))]
         return [(s._replace(klock=0), (BLOCKED, op, 0))]        # s5
+                                                                # s5 단계
 
     def wake(self, s, i, thread):
         """The end of kw_wait_finish(), behind kw_wait_commit()"""
@@ -161,6 +177,7 @@ class Mutex:
         if pc == 'w0':
             return [] if s.klock else [(s._replace(klock=i + 1), ('w1', result, 0))]
         return [(s._replace(nwait=s.nwait - 1), ('kr', 'own', 1) if result == 'ok' else ('kr', OUT, 0))]     # w1
+            # w1 단계
 
     def unlock(self, s, i, thread):
         """kw_mutex_unlock() and mutex_unlock_slow()"""
@@ -186,6 +203,7 @@ class Mutex:
         if pc == 'v2':
             return [] if s.mlock else [(s._replace(mlock=me), ('v3', op, depth))]
         return [(self.release(s, i), ('x0', OUT, 0))]           # v3
+                                                                # v3 단계
 
     def end(self, s, i, thread):
         """kw_slow_leave(), kw_unlock()"""
@@ -205,6 +223,7 @@ class Mutex:
                  **{k: 'unlock' for k in ('u0', 'u1', 'u2', 'v0', 'v1', 'v2', 'v3')})
 
     # ---- everything that may happen next ------------------------------------------------------------------------------
+    # ---- 다음에 일어날 수 있는 모든 경우
     def successors(self, s, cores):
         masked = [self.masked(t) for t in s.threads]
         for i, thread in enumerate(s.threads):
@@ -213,9 +232,11 @@ class Mutex:
             for after, own in getattr(self, self.STEPS[thread[0]])(s, i, thread):
                 yield after._replace(threads=put(after.threads, i, own))
         if s.klock or sum(masked) >= cores:                     # the tick and kw_thread_scan_range() need a core and the lock
+                                                                # 틱과 kw_thread_scan_range()는 코어와 잠금이 필요하다.
             return
         for i, (pc, op, _) in enumerate(s.threads):
             if pc == BLOCKED and s.mlock:                       # both need the object lock, too
+                                                                # 둘 다 객체 잠금도 필요하다.
                 continue
             if pc == BLOCKED and op == TIMED:
                 yield self.left(s, i, not self.keeps_boost)._replace(threads=put(s.threads, i, ('w0', TIMED, 0)))
@@ -238,6 +259,7 @@ class Mutex:
         return s._replace(threads=put(s.threads, i, (DEAD, '', 0)))
 
     # ---- the properties -----------------------------------------------------------------------------------------------
+    # ---- 검증할 속성
     def check(self, s):
         if s.queue and not s.mlock and (not s.owner or s.threads[s.owner - 1][0] == DEAD or s.queue >> (s.owner - 1) & 1):
             raise Wrong('owner')
@@ -271,14 +293,17 @@ class Word(Mutex):
     """lock: compare-and-swap 0 -> owner; unlock: owner -> 0, which fails when the bit is set. Whoever waits sets the bit
     under the kernel lock; from then on only its holder changes the word."""
     no_bit = False              # defect: whoever waits does not set the bit
+                                # 대기자가 비트를 설정하지 않는 결함이다.
 
     def lock(self, s, i, thread):
         pc, op, depth = thread
         if pc == 'f0':
             return [(s, ('f1', op, depth))]
         if s.owner == i + 1:                                    # f1: only the owner itself can have put this value there
+                                                                # f1에서 이 값을 쓸 수 있는 주체는 소유자 자신뿐이다.
             return [(s._replace(nest=s.nest + 1), ('own', '', depth + 1))]
         if s.owner == 0:                                        # the compare-and-swap succeeds
+                                                                # 비교 후 교환에 성공한다.
             return [(self.own(s, i), ('own', '', 1))]
         return [(s, (OUT, '', 0) if op == TRY else ('s0', op, 0))]
 
@@ -287,6 +312,7 @@ class Word(Mutex):
         if pc == 's0':
             return [] if s.klock else [(s._replace(klock=i + 1), ('s1', op, 0))]
         if pc == 's1':                                          # one compare-and-swap: take it, or set the bit
+                                                                # 비교 후 교환 한 번으로 획득하거나 비트를 설정한다.
             if s.owner == 0:
                 return [(self.own(s, i), ('kr', 'own', 1))]
             if op == MASKED:
@@ -335,6 +361,7 @@ def variant(base, **changes):
 ALGORITHMS = {
     'present': Present, 'short': Mutex, 'word': Word,
     # what must be found, on the way that the kernel goes
+    # 커널이 거치는 경로에서 반드시 찾아야 하는 것
     'late-count': variant(Mutex, count_late=True), 'no-boost': variant(Mutex, no_boost=True),
     'keeps-boost': variant(Mutex, keeps_boost=True), 'dead-boost': variant(Mutex, dead_boost=True),
     'keeps-link': variant(Mutex, keeps_link=True),
@@ -372,6 +399,7 @@ def explore(algorithm, threads, cores, most=3_000_000, show=False):
             return len(states), 'too many states'
         at += 1
     good = [k for k, s in enumerate(states) if m.quiet(s)]      # backwards from every state at rest
+                                                                # 정지한 각 상태에서 거꾸로 추적한다.
     seen = set(good)
     while good:
         for k in before[good.pop()]:

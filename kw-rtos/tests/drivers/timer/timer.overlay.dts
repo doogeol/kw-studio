@@ -1,8 +1,8 @@
 /*
  * Devices of the timer tests: an overlay of boards/sim/board.dts.
- */
+ * 타이머 테스트 장치다. boards/sim/board.dts의 오버레이다. */
 / {
-	kw,placeholder;			/* the devices are models of invented hardware */
+	kw,placeholder;			/* the devices are models of invented hardware / 가상의 하드웨어를 모델링한 장치들이다. */
 
 	osc: clock-2000000 {
 		compatible = "fixed-clock";
@@ -20,14 +20,15 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		clock@1 {			/* gate of tm0 */
+		clock@1 {			/* gate of tm0 / tm0의 게이트 */
 			reg = <1>;
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <1>;
 		};
 	};
 
-	tm0: timer@2000 {			/* 1 MHz: one count per microsecond of the virtual time */
+	tm0: timer@2000 {			/* 1 MHz: one count per microsecond of the virtual time
+                                                 * 1 MHz이므로 가상 시간 1마이크로초당 한 카운트다. */
 		compatible = "kw,placeholder-timer";
 		reg = <0x2000 0x20>;
 		interrupts = <4 1>;

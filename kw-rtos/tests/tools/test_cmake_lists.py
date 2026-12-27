@@ -19,6 +19,7 @@ file(WRITE ${{CMAKE_BINARY_DIR}}/seen.txt "${{seen}}")
 add_custom_target(nothing ALL)
 '''
 # Leaves a variable behind and reports what it finds of the one before.
+# 변수 하나를 남기고 앞선 변수에서 확인한 내용을 보고한다.
 SEE = 'set_property(GLOBAL APPEND PROPERTY SEEN "%s:${common}:${CMAKE_CURRENT_SOURCE_DIR}")\nset(common %s)\n'
 
 
@@ -37,9 +38,12 @@ class Lists(ToolTest):
         self.write('src/a.cmake', SEE % ('a', 'a'))
         self.write('src/shared.inc', 'message(FATAL_ERROR "only for those that include it")\n')
         self.assertEqual(self.configure(), ['a::', 'b::'])      # sorted, each in its directory, without the variable of the other
+                                                                # 정렬된 순서로 각기 자기 디렉터리에서 처리하며 다른 쪽 변수는
+                                                                # 없다.
         self.write('src/c.cmake', 'include(${CMAKE_CURRENT_SOURCE_DIR}/d.inc)\n' + SEE % ('c', 'c'))
         self.write('src/d.inc', 'set(common of_d)\n')
         dt_run.must(['cmake', '--build', self.path('build')])   # a new file is found without a configure run by hand
+                                                                # 수동으로 다시 구성하지 않아도 새 파일을 찾는다.
         self.assertEqual(self.seen(), ['a::', 'b::', 'c:of_d:'])
 
     def test_no_file(self):

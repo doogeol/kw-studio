@@ -25,11 +25,13 @@ from v7m.world import harness  # noqa: E402
 MODULES = ('test_cases', 'test_encodings', 'test_programs', 'test_asm', 'test_faults', 'test_returns', 'test_priority', 'test_mpu',
            'test_exclusive', 'test_compiled')
 SHOWN = 8                                           # failures printed per group
+                                                    # 그룹별로 출력할 실패 건수
 MEMORY_LIMIT = 2 << 30
 
 
 def watch():
     unit = 1 if sys.platform == 'darwin' else 1024  # of ru_maxrss
+                                                    # ru_maxrss의 값
     while True:
         time.sleep(1)
         if resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit > MEMORY_LIMIT:

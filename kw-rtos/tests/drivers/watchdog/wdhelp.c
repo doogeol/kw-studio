@@ -1,4 +1,5 @@
-/* The helper of the watchdog tests: see wdt_test.h. */
+/* The helper of the watchdog tests: see wdt_test.h.
+ * watchdog 테스트용 도우미다. wdt_test.h를 참고한다. */
 #include <string.h>
 #include "wdt_test.h"
 #include <kw/dtcfg/wdhelp.h>

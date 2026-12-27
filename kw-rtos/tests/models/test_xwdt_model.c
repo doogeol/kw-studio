@@ -1,4 +1,5 @@
-/* Self test of the model of the invented watchdog, on the simulated bus. */
+/* Self test of the model of the invented watchdog, on the simulated bus.
+ * 모의 버스에서 가상 watchdog 모델을 자체 테스트한다. */
 #include <stdio.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
@@ -26,7 +27,8 @@ static void reset(uint32_t stoppable, uint32_t boot_ms)
     CHECK(kw_sim_bus_map(&r) == 0);
 }
 
-/* 1 if the last action broke `n` rules; forgets them. */
+/* 1 if the last action broke `n` rules; forgets them.
+ * 마지막 동작이 n개 규칙을 어겼으면 1을 반환하고 위반 기록을 지운다. */
 static int broken(uint32_t n)
 {
     uint32_t seen = kw_sim_violations;
@@ -43,14 +45,15 @@ int main(void)
     wr(XWDT_CTRL, XWDT_CTRL_EN);
     kw_sim_time_advance(400000);
     CHECK(rd(XWDT_COUNT) == 600u);
-    wr(XWDT_LOAD, 250);                                         /* counts from the next feed on */
+    wr(XWDT_LOAD, 250);                                         /* counts from the next feed on / 다음 갱신부터 센다. */
     CHECK(rd(XWDT_COUNT) == 600u);
     wr(XWDT_FEED, XWDT_FEED_VALUE);
     CHECK(rd(XWDT_COUNT) == 2000u && broken(0));
-    wr(XWDT_CTRL, 0);                                           /* no key */
+    wr(XWDT_CTRL, 0);                                           /* no key / 키가 없다. */
     CHECK(broken(1) && rd(XWDT_CTRL) == XWDT_CTRL_EN);
     wr(XWDT_KEY, XWDT_KEY_VALUE);
-    wr(XWDT_FEED, XWDT_FEED_VALUE);                             /* something between the two writes */
+    wr(XWDT_FEED, XWDT_FEED_VALUE);                             /* something between the two writes
+                                                                 * 두 쓰기 사이에 다른 동작이 끼어든다. */
     wr(XWDT_CTRL, 0);
     CHECK(broken(1) && rd(XWDT_CTRL) == XWDT_CTRL_EN);
     wr(XWDT_KEY, XWDT_KEY_VALUE);
@@ -61,8 +64,10 @@ int main(void)
     wr(XWDT_LOAD, 0);
     CHECK(broken(3));
     wr(XWDT_LOAD, 0x1000);
-    CHECK(broken(2));                                           /* a reserved bit, and the value 0 that is left */
-    reset(0, 1001);                                             /* runs already, and nobody stops it */
+    CHECK(broken(2));                                           /* a reserved bit, and the value 0 that is left
+                                                                 * 예약 비트와 남은 값 0 */
+    reset(0, 1001);                                             /* runs already, and nobody stops it
+                                                                 * 이미 실행 중이며 아무도 정지시키지 않는다. */
     CHECK(rd(XWDT_LOAD) == 126u && rd(XWDT_COUNT) == 1008u);
     wr(XWDT_KEY, XWDT_KEY_VALUE);
     wr(XWDT_CTRL, 0);

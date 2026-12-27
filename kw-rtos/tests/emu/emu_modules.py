@@ -20,9 +20,13 @@ import samples                                                                  
 
 PAGE = 0x1000
 SCS = 0xE000E000                            # system control space; plain memory here
+                                            # 시스템 제어 공간이다. 여기서는 일반 메모리다.
 DATA, DATA_SIZE = 0x60000000, 0x40000       # memory of the test: 128 KB for samples.py, then the stack of the calls
+                                            # 테스트 메모리는 samples.py용 128 KB 뒤에 호출용 스택을 둔다.
 RETURN = 0x70000000                         # calls return to this address, and the emulator stops there
+                                            # 호출에서 이 주소로 돌아오면 에뮬레이터가 멈춘다.
 LIMIT = 400_000_000                         # instructions of one call
+                                            # 호출 한 번의 명령 수
 
 
 class Unicorn:
@@ -47,7 +51,9 @@ class Unicorn:
         for s in sections:
             self.uc.mem_write(s.addr, self.elf.contents(s) or bytes(s.size))
         self.uc.mem_write(RETURN, b'\xfe\xe7\x72\xb6\x70\x47')  # b . ; cpsid i ; bx lr
+                                                                # 명령 순서는 b . 다음 cpsid i, bx lr이다.
         self.run(RETURN + 2, RETURN, DATA + DATA_SIZE, RETURN | 1, ())      # as at main(): interrupts are masked
+            # main()에서처럼 인터럽트가 마스킹돼 있다.
 
     @staticmethod
     def pages(areas):

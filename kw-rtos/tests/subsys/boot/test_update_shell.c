@@ -1,5 +1,7 @@
 /* Host test of the shell commands boot and update: the real shell with its loop, the real updater, the medium of the other
- * update tests, and a sender at the other end of the line. The updater is compiled into this file for its variables. */
+ * update tests, and a sender at the other end of the line. The updater is compiled into this file for its variables.
+ * 셸 명령 boot와 update의 호스트 테스트다. 실제 셸과 실행 루프, 실제 업데이터, 다른 업데이트 테스트의 매체, 통신선 반대편의
+ * 송신기를 쓴다. 업데이터 변수에 접근할 수 있도록 이 파일에 함께 컴파일한다. */
 #include <stdlib.h>
 #include "update_world.h"
 #include "vectors.h"
@@ -15,7 +17,8 @@
 #define kw_part_sync  t_sync
 #include "../../../subsys/boot/kw_update.c"
 
-static jmp_buf out_of_it;                           /* a reset (1), or nothing left to type (2) */
+static jmp_buf out_of_it;                           /* a reset (1), or nothing left to type (2)
+                                                     * 리셋(1) 또는 더 입력할 내용 없음(2) */
 static uint8_t before[0x70000];
 
 void kw_arch_reset(void) { longjmp(out_of_it, 1); }
@@ -26,7 +29,8 @@ void kw_fatal_hook(int code, kw_thread_t *thread)
     exit(1);
 }
 
-/* ---- what the shell needs of the kernel, beside the stub ---- */
+/* ---- what the shell needs of the kernel, beside the stub ----
+ * 스텁 외에 셸이 커널에서 필요로 하는 기능 */
 static void (*shell_loop)(void *);
 int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *), void *arg, void *stack, uint32_t size, uint8_t prio,
                      uint32_t affinity)
@@ -42,19 +46,22 @@ int kw_thread_resume(kw_thread_t *t) { (void)t; return KW_EINVAL; }
 int kw_thread_set_priority(kw_thread_t *t, uint8_t prio) { (void)t; (void)prio; return KW_EINVAL; }
 int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity) { (void)t; (void)affinity; return KW_EINVAL; }
 uint32_t kw_thread_scan_range(uintptr_t lo, uintptr_t hi, uint32_t flags) { (void)lo; (void)hi; (void)flags; return 0; }
-int kw_mod_ref(const void *addr, int delta) { (void)addr; (void)delta; return KW_EINVAL; }      /* part of the firmware */
+int kw_mod_ref(const void *addr, int delta) { (void)addr; (void)delta; return KW_EINVAL; }      /* part of the firmware
+     * 펌웨어의 일부 */
 void kw_mod_reap(void) { }
 uint64_t kw_uptime_ms(void) { return 0; }
 void kw_busy_wait(uint32_t usec) { (void)usec; }
 int kw_core_get_info(uint32_t core, kw_core_info_t *info) { (void)core; (void)info; return KW_EINVAL; }
 
-/* ---- the line ---- */
+/* ---- the line ----
+ * 통신선 */
 static kw_shell_t sh;
 static uint8_t in[2u * FILE_MAX];
 static uint32_t in_len, in_at;
 static char out[8192];
 static uint32_t out_len;
-/* The sender. */
+/* The sender.
+ * 송신기. */
 static enum { NONE, GOOD, LOSES_A_BYTE, DOES_NOT_WAIT, DEVICE_FAILS } sender;
 static uint32_t prompts, served, silences, changed_at_prompt[4];
 
@@ -64,7 +71,8 @@ static void type(const void *data, uint32_t len)
     in_len += len;
 }
 /* The input is used up. A sender that waits sees the prompt now and sends that part of the file; never before the shell has
- * asked for it. */
+ * asked for it.
+ * 입력을 다 썼다. 대기 중인 송신기는 이때 프롬프트를 보고 해당 파일 부분을 보낸다. 셸이 요청하기 전에는 절대 보내지 않는다. */
 static void more(void)
 {
     const char *p = out;
@@ -96,7 +104,8 @@ static void more(void)
 static int line_getc(void *ctx, uint32_t timeout)
 {
     (void)ctx;
-    if (in_at == in_len && timeout != KW_MS(20))        /* that time is too short for the sender to answer in */
+    if (in_at == in_len && timeout != KW_MS(20))        /* that time is too short for the sender to answer in
+                                                         * 송신기가 응답하기에는 시간이 너무 짧다 */
         more();
     if (in_at < in_len)
         return in[in_at++];
@@ -106,8 +115,10 @@ static int line_getc(void *ctx, uint32_t timeout)
     CHECK(timeout == KW_MS(3000) || timeout == KW_MS(20));
     return -1;
 }
-/* The member `read` of a stream: from 1 to `len` bytes, each time another number. */
-static uint32_t longest, together;                  /* the most bytes asked for, and given, at once */
+/* The member `read` of a stream: from 1 to `len` bytes, each time another number.
+ * 스트림의 `read` 멤버로 1부터 `len`바이트까지 매번 다른 양을 읽는다. */
+static uint32_t longest, together;                  /* the most bytes asked for, and given, at once
+                                                     * 한 번에 요청한 최대 바이트 수와 전달한 최대 바이트 수 */
 static int line_read(void *ctx, void *buf, uint32_t len, uint32_t timeout)
 {
     uint8_t *to = buf;
@@ -133,7 +144,8 @@ static void line_putc(void *ctx, char c)
     out[out_len] = 0;
 }
 static const kw_shell_io_t io = { .getc = line_getc, .putc = line_putc };
-/* Types `text` as it is; returns when the shell waits for the next command: 2, or 1 if it has reset the chip. */
+/* Types `text` as it is; returns when the shell waits for the next command: 2, or 1 if it has reset the chip.
+ * `text`를 그대로 입력한다. 셸이 다음 명령을 기다리면 2를, 칩을 리셋했으면 1을 반환한다. */
 static int run(const char *text)
 {
     static int r;
@@ -147,10 +159,11 @@ static int run(const char *text)
     if (r == 0)
         shell_loop(&sh);
     if (r == 1)
-        kw_shell_init(&sh, &io);                    /* its variables after a reset */
+        kw_shell_init(&sh, &io);                    /* its variables after a reset / 리셋 후 변수 상태 */
     return r;
 }
-/* One command: what it printed is `want`, between the echo of the line and the next prompt. */
+/* One command: what it printed is `want`, between the echo of the line and the next prompt.
+ * 명령 하나를 실행한다. 입력 줄이 그대로 출력된 뒤부터 다음 프롬프트 전까지 출력된 내용은 `want`다. */
 static int says(const char *line, const char *want)
 {
     static char all[8192], given[128];
@@ -162,7 +175,8 @@ static int says(const char *line, const char *want)
     printf("  got  [%s]\n  want [%s]\n", out, all);
     return 0;
 }
-/* The last line before the prompt. */
+/* The last line before the prompt.
+ * 프롬프트 직전의 마지막 줄. */
 static int ends(const char *want)
 {
     static char all[256];
@@ -174,7 +188,8 @@ static int ends(const char *want)
     return 0;
 }
 
-/* ---- starts ---- */
+/* ---- starts ----
+ * 시동 */
 static void start(uint32_t reason, uint32_t slot)
 {
     CHECK(loaders(reason) == slot);
@@ -208,7 +223,8 @@ static const char *put_line(const char *type_, uint32_t size, const char *rest)
     return line;
 }
 
-/* ---- tests ---- */
+/* ---- tests ----
+ * 테스트 */
 static void test_upload(void)
 {
     static const char *const end[] = { "\r", "\n", "\r\n" };
@@ -225,13 +241,15 @@ static void test_upload(void)
         CHECK(strcmp(out, all) == 0);
         CHECK(state(4) == KW_UPD_PENDING && state(3) == KW_UPD_CONFIRMED && get_words(4) == TRIAL);
         CHECK(memcmp(raw(4), file, 128) == 0 && memcmp(raw(4) + 4096, file + 4096, file_len - 4096u) == 0);
-        /* Nothing was destroyed before the header was here, and the slot was empty before the rest was asked for. */
+        /* Nothing was destroyed before the header was here, and the slot was empty before the rest was asked for.
+         * 헤더가 도착하기 전에 무효화한 것은 없다. 나머지를 요청하기 전에 slot은 비어 있었다. */
         CHECK(changed_at_prompt[1] == 0u && changed_at_prompt[2] > 0u && changes(3) == 0u);
         CHECK(says("update status", "1 bl1 confirmed v3 1000 running\r\n2 bl1 confirmed v2 1000\r\n"
                                     "3 fw confirmed v10 1000 running\r\n4 fw pending v11 5000\r\n"));
     }
     image(1, 4, 700);
-    CHECK(run(put_line("bl1", file_len, "\r")) == 2 && strstr(out, "(-7)") != NULL && prompts == 0u);       /* one trial at a time */
+    CHECK(run(put_line("bl1", file_len, "\r")) == 2 && strstr(out, "(-7)") != NULL && prompts == 0u);       /* one trial at a time
+         * 한 번에 하나만 시험한다 */
     CHECK(says("update revoke 4", "ok\r\n"));
     CHECK(run(put_line("bl1", file_len, "\r")) == 2 && ends("ok") && state(2) == KW_UPD_PENDING);
 }
@@ -243,32 +261,37 @@ static void test_transfer_errors(void)
     sender = LOSES_A_BYTE;
     CHECK(run(put_line("fw", file_len, "\r")) == 2 && silences == 1u && ends("error: transfer timed out"));
     CHECK(state(4) == KW_UPD_EMPTY && state(3) == KW_UPD_CONFIRMED);
-    sender = GOOD;                                  /* that update is over: the next one works */
+    sender = GOOD;                                  /* that update is over: the next one works
+                                                     * 이전 업데이트가 끝나 다음 업데이트가 가능하다 */
     CHECK(run(put_line("fw", file_len, "\r")) == 2 && ends("ok") && state(4) == KW_UPD_PENDING);
 
-    fresh();                                        /* a file that is sent without waiting is dropped before the prompt */
+    fresh();                                        /* a file that is sent without waiting is dropped before the prompt
+                                                     * 기다리지 않고 보낸 파일은 프롬프트가 나오기 전에 버린다 */
     image(2, 11, 5000);
     memcpy(before, raw(4), room(4));
     sender = DOES_NOT_WAIT;
     CHECK(run(put_line("fw", file_len, "\r\n")) == 2 && silences == 1u && ends("error: transfer timed out"));
     CHECK(changes(0) == 0u && memcmp(before, raw(4), room(4)) == 0);
 
-    sender = GOOD;                                  /* the size is not that of the header: said before the rest is sent */
+    sender = GOOD;                                  /* the size is not that of the header: said before the rest is sent
+                                                     * 헤더와 크기가 다르면 나머지를 보내기 전에 알린다 */
     CHECK(run(put_line("fw", file_len + 512u, "\r")) == 2 && prompts == 1u && ends("error: invalid argument (-3)"));
     CHECK(state(4) == KW_UPD_EMPTY);
 
-    file[5000] ^= 1u;                               /* a wrong bit in the payload */
+    file[5000] ^= 1u;                               /* a wrong bit in the payload / 페이로드의 잘못된 비트 하나 */
     CHECK(run(put_line("fw", file_len, "\r")) == 2 && prompts == 2u && strstr(out, "(-13)") != NULL && state(4) == KW_UPD_EMPTY);
     file[5000] ^= 1u;
 
-    sender = DEVICE_FAILS;                          /* the rest of the file is no input for the shell, what follows is */
+    sender = DEVICE_FAILS;                          /* the rest of the file is no input for the shell, what follows is
+                                                     * 파일의 나머지는 셸 입력이 아니며 그 뒤부터 셸 입력이다 */
     CHECK(run(put_line("fw", file_len, "\r")) == 2 && prompts == 2u && strstr(out, "(-14)\r\nkw> boot\r\npath ") != NULL);
     kw_storage[0]->state->state = KW_DEV_READY;
-    CHECK(kw_update_begin(&(struct kw_update){ 0 }, 2, 0) == KW_OK);        /* nothing is open */
+    CHECK(kw_update_begin(&(struct kw_update){ 0 }, 2, 0) == KW_OK);        /* nothing is open / 열려 있는 것이 없다 */
     CHECK(says("update put fw 5120", "error: busy (-7)\r\n"));
 }
 
-/* The same transfers from a stream that gives what has arrived in one piece. */
+/* The same transfers from a stream that gives what has arrived in one piece.
+ * 도착한 내용을 한꺼번에 주는 스트림에서 같은 전송을 시험한다. */
 static void test_read_together(void)
 {
     longest = together = 0;
@@ -279,7 +302,8 @@ static void test_read_together(void)
     CHECK(longest == 32u && together == 32u);
 }
 
-/* Refused in step 1: the slot keeps every bit. */
+/* Refused in step 1: the slot keeps every bit.
+ * 1단계에서 거부하면 slot의 비트가 하나도 바뀌지 않는다. */
 static void refused(const char *type_, const char *text)
 {
     char line[96];
@@ -289,7 +313,8 @@ static void refused(const char *type_, const char *text)
     CHECK(run(line) == 2 && prompts == 1u && ends(text));
     CHECK(changes(0) == 0u && memcmp(before, raw(4), room(4)) == 0);
 }
-/* Two shells without io->getc(), which kw_shell_feed() drives. */
+/* Two shells without io->getc(), which kw_shell_feed() drives.
+ * io->getc() 없이 kw_shell_feed()로 구동하는 셸 두 개. */
 static void feed(kw_shell_t *to, const void *data, uint32_t len)
 {
     const char *p = data;
@@ -300,7 +325,8 @@ static void feed(kw_shell_t *to, const void *data, uint32_t len)
         kw_shell_feed(to, *p++);
 }
 /* An error of the device ends the update of the first shell, but not its transfer: what still arrives there belongs to nobody
- * else's image. */
+ * else's image.
+ * 장치 오류로 첫 번째 셸의 업데이트가 끝나도 전송은 계속된다. 그 셸에 계속 들어오는 데이터는 다른 이미지에 속하지 않는다. */
 static void test_two_shells(void)
 {
     static const kw_shell_io_t fed = { .putc = line_putc };
@@ -318,14 +344,15 @@ static void test_two_shells(void)
     feed(&a, file, 512);
     CHECK(strstr(out, ">") != NULL);
     feed(&b, line, len);
-    CHECK(strstr(out, "(-7)") != NULL);             /* the update is open */
+    CHECK(strstr(out, "(-7)") != NULL);             /* the update is open / 업데이트가 진행 중이다 */
     feed(&a, file + 512, 1024);
     kw_storage[0]->state->state = KW_DEV_FAILED;
     feed(&a, file + 1536, 4096);
     kw_storage[0]->state->state = KW_DEV_READY;
     ncalls = 0;
     feed(&b, line, len);
-    CHECK(strstr(out, "(-7)") != NULL && changes(0) == 0u);     /* it is over, and the bytes still come */
+    CHECK(strstr(out, "(-7)") != NULL && changes(0) == 0u);     /* it is over, and the bytes still come
+                                                                 * 업데이트가 끝나도 바이트가 계속 들어온다 */
     CHECK(run("update file fw a.img\r") == 2 && strstr(out, "ok\r\n") == NULL && changes(0) == 0u);
     feed(&a, file + 5632, file_len - 5632u);
     CHECK(strstr(out, "(-14)") != NULL && state(4) == KW_UPD_EMPTY);
@@ -353,7 +380,7 @@ static void test_refusals(void)
     snprintf(line, sizeof line, "%s", put_line("fw", file_len, " down\r"));
     CHECK(run(line) == 2 && ends("ok") && state(4) == KW_UPD_PENDING);
 
-    blank();                                        /* the running image is not confirmed */
+    blank();                                        /* the running image is not confirmed / 실행 중인 이미지가 확정되지 않았다 */
     place(3, 10, 0);
     start(KW_BOOT_RESET_PIN, 3);
     image(2, 11, 5000);
@@ -363,7 +390,8 @@ static void test_refusals(void)
     CHECK(run(put_line("fw", file_len, " force down\r")) == 2 && ends("ok") && state(4) == KW_UPD_PENDING);
 }
 
-/* The block of a vector, on the one core and at the clock of this set. */
+/* The block of a vector, on the one core and at the clock of this set.
+ * 이 구성의 코어 하나와 클록에 맞춘 벡터의 블록. */
 static void as_block(const uint8_t *vector)
 {
     struct kw_boot_info info;
@@ -393,7 +421,8 @@ static void test_boot(void)
     CHECK(run("boot\r") == 2 && strstr(out, "reset  watchdog\r\n") && strstr(out, "slot 1 started (0x01), confirmed\r\n") &&
           strstr(out, "slot 2 payload CRC (0x21)\r\n") && strstr(out, "slot 3 started (0x01), last resort\r\n") &&
           strstr(out, "slot 4 header CRC (0x13)\r\n"));
-    /* Every number that a block may have, and those that no stage of today writes. */
+    /* Every number that a block may have, and those that no stage of today writes.
+     * 블록에 올 수 있는 모든 숫자와 현재 어떤 단계에서도 쓰지 않는 숫자. */
     for (i = 0; i < 256u; i++) {
         static const char *const names[] = { "not examined", "started", "good, not needed", "read", "magic", "header version", "header CRC",
             "type", "required features", "CPU kind", "identity", "range", "ROM version", "BL1 version", "rollback", "read payload",
@@ -460,7 +489,8 @@ static void test_trial(void)
     CHECK(run("update status\r") == 2 && strstr(out, "\r\n4 fw tried v11 5000 running\r\n") != NULL);
     CHECK(says("update confirm", "ok\r\n") && state(4) == KW_UPD_CONFIRMED);
     CHECK(run("update revoke 4\r") == 2 && strstr(out, "(-5)") != NULL);
-    CHECK(says("update revoke 3", "ok\r\n") && state(3) == (NOR ? KW_UPD_INVALID : KW_UPD_EMPTY));     /* no erase */
+    CHECK(says("update revoke 3", "ok\r\n") && state(3) == (NOR ? KW_UPD_INVALID : KW_UPD_EMPTY));     /* no erase
+         * 지우지 않는다 */
     CHECK(says("update mirror", "ok\r\n"));
     CHECK(memcmp(raw(1), raw(2), 128) == 0 && state(2) == KW_UPD_CONFIRMED);
     CHECK(run("update status\r") == 2 && strstr(out, NOR ? "\r\n3 fw invalid v0 0\r\n" : "\r\n3 fw empty v0 0\r\n") != NULL);
@@ -471,7 +501,7 @@ static void test_trial(void)
 
 #if KW_CFG_FS
 static int (*good_read)(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size);
-static uint32_t reads_left = ~0u;                   /* so many reads of the disk are good */
+static uint32_t reads_left = ~0u;                   /* so many reads of the disk are good / 디스크 읽기가 이 횟수만큼 성공한다 */
 static int failing_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
 {
     if (reads_left == 0u)
@@ -491,7 +521,8 @@ static void test_file(void)
     CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK);
     good_read = disk.dev.read;
     disk.dev.read = failing_read;
-    CHECK(run("update file fw a.img\r") == 2 && strstr(out, "usage: ") != NULL);        /* none was given yet */
+    CHECK(run("update file fw a.img\r") == 2 && strstr(out, "usage: ") != NULL);        /* none was given yet
+         * 아직 전달한 것이 없다 */
     CHECK(kw_update_shell_init(&fs) == KW_EEXIST);
     fresh();
     image(2, 11, 5000);
@@ -507,7 +538,8 @@ static void test_file(void)
     CHECK(says("update file fw cpu.img", "refused: CPU kind (0x16)\r\nerror: not a valid module (-9)\r\n"));
     CHECK(changes(0) == 0u && memcmp(before, raw(4), room(4)) == 0);
     CHECK(run("update file fw short.img\r") == 2 && strstr(out, "(-3)") != NULL && state(4) == KW_UPD_EMPTY);
-    for (n = 37, r = 0; n < 5000u && r == 0; n += 37u) {   /* the disk fails behind n reads: never "a short file" */
+    for (n = 37, r = 0; n < 5000u && r == 0; n += 37u) {   /* the disk fails behind n reads: never "a short file"
+                                                            * n번 읽은 뒤 디스크 오류가 나면 "짧은 파일"로 보고하면 안 된다 */
         reads_left = n;
         CHECK(run("update file fw a.img\r") == 2);
         r = strstr(out, "ok\r\n") != NULL;
@@ -544,7 +576,8 @@ int main(void)
     CHECK(kw_update_shell_init(NULL) == KW_OK && kw_update_shell_init(NULL) == KW_EEXIST);
     kw_shell_init(&sh, &io);
     CHECK(kw_shell_start(&sh, before, 1024, 5) == KW_OK);
-    CHECK(run("update status\r") == 2 && strstr(out, "(-14)") != NULL);         /* before kw_update_init() */
+    CHECK(run("update status\r") == 2 && strstr(out, "(-14)") != NULL);         /* before kw_update_init()
+         * kw_update_init() 호출 전 */
     CHECK(run("update confirm\r") == 2 && strstr(out, "(-14)") != NULL);
     test_upload();
     test_transfer_errors();

@@ -1,4 +1,5 @@
-/* See busmaster_model.h. */
+/* See busmaster_model.h.
+ * busmaster_model.h를 참고한다. */
 #include <string.h>
 #include "busmaster_model.h"
 
@@ -27,7 +28,7 @@ static void on_write(struct kw_regfile *f, uint32_t off, uint32_t old, uint32_t 
 
     (void)old;
     if (off == BM_CTRL && (val & BM_CTRL_START) != 0u)
-        m->busy = 1;                    /* the transfer itself runs in tick() */
+        m->busy = 1;                    /* the transfer itself runs in tick() / 실제 전송은 tick()에서 진행된다. */
 }
 
 static uint32_t rd(void *model, uint32_t off, uint32_t width)

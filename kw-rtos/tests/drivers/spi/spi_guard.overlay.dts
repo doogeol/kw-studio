@@ -1,15 +1,16 @@
 /*
  * A flash on each controller of spi.overlay.dts, which stands before this file, with a free line beside it. spi1 has one that no
  * driver of this image serves: its line is closed all the same.
- */
+ * 이 파일 앞의 spi.overlay.dts에 있는 각 컨트롤러에 플래시 하나와 빈 라인 하나를 둔다. spi1의 플래시는 이 이미지에 담당
+ * 드라이버가 없지만 해당 라인은 똑같이 차단한다. */
 &spi0 {
-	num-cs = <4>;				/* lines 1 and 3 are free */
+	num-cs = <4>;				/* lines 1 and 3 are free / 라인 1과 3은 비어 있다. */
 
 	nor0: flash@0 {
 		compatible = "jedec,spi-nor";
 		reg = <0>;
 		spi-max-frequency = <25000000>;
-		kw,user-opcodes = <0x9F000000>;	/* for kw_flash_cmd() */
+		kw,user-opcodes = <0x9F000000>;	/* for kw_flash_cmd() / kw_flash_cmd()용 */
 	};
 
 	nor1: flash@2 {

@@ -3,6 +3,9 @@
 # on the way) are the measurement + 2 %, at least 4, on scripts/kwemu with the compiler above; the other three are exact.
 # Whoever changes a number writes the reason into the last column of the same line.
 # board	path	cycles	masked	bytes	jumps	locks	reads	why
+# tests/target/paths의 경로별 비용 한도를 test_paths.py에서 검사한다. 위 컴파일러와 scripts/kwemu로 잰 사이클 수, 최장 마스킹
+# 구간, 경로에 있는 모든 함수의 바이트 수에 2%(최소 4)를 더해 한도를 정한다. 나머지 세 항목은 정확히 일치해야 한다. 수치를 바꾸면
+# 같은 줄 마지막 열에 이유를 쓴다. 열 순서는 보드, 경로, 사이클, 마스킹, 바이트, 점프, 잠금, 읽기, 이유다.
 emu_m3_s	kw_irq_lock+unlock	13	6	20	0	1	0	first measurement
 emu_m3_s	kw_spin_lock+unlock	13	6	20	0	1	0	first measurement
 emu_m3_s	kw_thread_self	8	0	16	0	0	0	first measurement

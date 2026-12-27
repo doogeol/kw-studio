@@ -83,6 +83,7 @@ any:
         checks.equal((reason, rig.cpu.regs[4]), ('done', rig.sym(label)), f"return-address-{name}",
                      f"stacked PC of {name}: address of '{label}' (here = {rig.sym('here'):#x})")
     # B1.5.3: with bit 0 of a vector clear the handler is entered, and its first instruction takes the HardFault.
+    # B1.5.3에 따르면 벡터의 비트 0이 꺼져 있어도 핸들러에 진입하며 첫 명령에서 HardFault가 발생한다.
     rig = rig_for(out, "address_vector", f"""
 reset:
     WRITE NVIC_ISER, 1
@@ -158,6 +159,7 @@ nmi:{STATE}
                      f"{name} with an unusable process stack (EXC_RETURN, IPSR, ...)")
 
     # The main stack is broken; the HardFault handler first moves MSP to an emergency stack.
+    # 메인 스택이 손상돼 HardFault 핸들러가 먼저 MSP를 비상 스택으로 옮긴다.
     rig = rig_for(out, "derived_msp", f"""
 reset:
     WRITE NVIC_ISER, 1
@@ -179,6 +181,7 @@ hardfault:
                  "main stack overflow in an interrupt handler, HardFault handler with an emergency stack")
 
     # The case an RTOS cares for: a thread runs into the guard region below its stack.
+    # RTOS에서 중요한 경우다. 스레드가 자기 스택 아래의 가드 영역을 침범한다.
     rig = rig_for(out, "derived_guard", f"""
     .equ GUARD, 0x20001000          @ 256 bytes, no access; the stack of the thread is above
 reset:
@@ -207,6 +210,7 @@ survivor:
                  "PUSH into the MPU guard below the thread stack: the HardFault handler replaces the thread")
 
     # Table B1-7: STKERR on NMI entry locks up only if the priority before the NMI was that of HardFault.
+    # 표 B1-7에 따르면 NMI 진입 중 STKERR가 발생하면 NMI 전 우선순위가 HardFault와 같았을 때만 잠긴다.
     rig = rig_for(out, "derived_nmi", f"""
 reset:
     udf #0
@@ -238,6 +242,7 @@ hardfault:{STATE}
     EXIT
 """
     # The vector table ends early: with 'size' bytes of ROM at 0, the vectors from size / 4 on cannot be read.
+    # 벡터 테이블이 일찍 끝난다. 주소 0부터 ROM이 size바이트 있으면 size / 4번 벡터부터 읽을 수 없다.
     lockup = 'EmuError: lockup'
     for name, trigger, size, want in (("irq", "WRITE NVIC_ISPR, 1", 0x40, 'done'), ("systick", "WRITE ICSR, 1<<26", 0x3C, 'done'),
                                       ("pendsv", "WRITE ICSR, 1<<28", 0x38, 'done'), ("svc", "svc #0", 0x2C, 'done'),
@@ -267,6 +272,7 @@ hardfault:{STATE}
 def test_vector_without_mpu(checks, out):
     """B3.5.1 ValidateAddress(): a vector is read with the default memory map, whatever the MPU says about the table."""
     for ctrl in (1, 3):                           # HFNMIENA = 1: the MPU is on when the vector of HardFault is read, too
+                                                  # HFNMIENA = 1이면 HardFault 벡터를 읽을 때도 MPU가 켜져 있다.
         rig = rig_for(out, "vector_mpu", f"""
 reset:
     b 1f
@@ -471,6 +477,7 @@ hardfault:{STATE}
     EXIT
 """
     # The privileged thread runs without a fault: 'thread' and 'svcall' call each other until the steps are used up.
+    # 특권 스레드는 결함 없이 실행된다. 단계 수를 소진할 때까지 'thread'와 'svcall'이 서로 호출한다.
     for name, psp, control, end, want in (("push", '0x20001800', 3, 'done', [0xFFFFFFFD, 3, 0]),
                                           ("pop", '0x20003000', 3, 'done', [0x11, 0xFFFFFFFD, 3, 0]),
                                           ("privileged", '0x20001800', 2, 'max_steps', [0x11, 0x11])):
@@ -555,6 +562,7 @@ restore:                            @ without effect in unprivileged code
 """, {'svcall'} if ipsr else set(), unprivileged=True)
             reason, log = rig.run(20000), rig.log[0]
             for i, name in enumerate(registers):          # CONTROL comes last: afterwards the thread may be unprivileged
+                                                          # CONTROL은 마지막에 설정한다. 이후 스레드가 비특권 상태일 수 있다.
                 want = {'iepsr': ipsr, 'primask': 0, 'control': control, 'msp': msp, 'psp': psp}
                 if context == "unprivileged":
                     want.update(msp=0, psp=0)

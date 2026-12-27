@@ -1,4 +1,6 @@
-/* Two spare lines of the chip that scripts/kwemu imitates. Software pends both; nothing answers at the address. */
+/* Two spare lines of the chip that scripts/kwemu imitates. Software pends both; nothing answers at the address.
+ * scripts/kwemu가 모사하는 칩에서 쓰지 않는 라인 두 개다. 소프트웨어로 둘 다 대기 상태로 만든다. 해당 주소에서 응답하는 장치는
+ * 없다. */
 / {
 	soc {
 		vsync: timer@40010000 {

@@ -1,4 +1,5 @@
-/* The base board of test_serial_boards.c: one port, which is the console. */
+/* The base board of test_serial_boards.c: one port, which is the console.
+ * test_serial_boards.c의 기본 보드다. 유일한 포트가 콘솔이다. */
 / {
 	kw,placeholder;
 	aliases { uart0 = &uart0; };

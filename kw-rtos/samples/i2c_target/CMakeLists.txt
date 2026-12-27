@@ -1,4 +1,5 @@
 # I2C target with the examples of frames. For boards whose devicetree has an I2C controller with the alias i2c0.
+# 프레임 예제를 포함한 I2C 타깃이다. devicetree에 i2c0 별칭의 I2C 컨트롤러가 있는 보드용이다.
 set(has_i2c OFF)
 foreach(dir ${KW_BOARD_DIRS})
   if(EXISTS ${dir}/board.dts)

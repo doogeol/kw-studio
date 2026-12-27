@@ -13,6 +13,7 @@ SMP_FILES = ["smp_start.S"]
 
 
 # ---- random programs against the reference model --------------------------------------------------------------
+# ---- 무작위 프로그램을 참조 모델과 비교
 
 def random_program(rng, units=220):
     """Halfwords of an endless loop of arithmetic, accesses to shared memory, calls and branches.  r0-r3 hold data,
@@ -24,32 +25,43 @@ def random_program(rng, units=220):
         kind = rng.randrange(19)
         if kind == 0:
             unit = [rng.randrange(3) << 11 | rng.randrange(32) << 6 | low() << 3 | low()]          # shift by immediate
+                # 즉시값만큼 시프트한다.
         elif kind == 1:
             unit = [0x1800 | rng.randrange(4) << 9 | low() << 6 | low() << 3 | low()]              # ADDS / SUBS
+                # ADDS / SUBS 명령
         elif kind == 2:
             unit = [0x2000 | rng.randrange(4) << 11 | low() << 8 | rng.randrange(256)]             # imm8 forms
+                # imm8 형식
         elif kind in (3, 4):
             unit = [0x4000 | rng.randrange(16) << 6 | low() << 3 | low()]                          # data processing
+                # 데이터 처리
         elif kind == 5:
             d, m = data(), data()
             unit = [rng.choice((0x4400, 0x4600)) | (d & 8) << 4 | m << 3 | d & 7]                  # ADD, MOV high
+                # 상위 레지스터를 쓰는 ADD와 MOV
             if d > 7 or m > 7:
                 unit += [0x4500 | (d & 8) << 4 | m << 3 | d & 7]                                   # CMP high
+                    # 상위 레지스터를 쓰는 CMP
         elif kind in (6, 7, 8):                                                                    # immediate offset
+            # 즉시값 오프셋
             size, scale = rng.choice(((0x6000, 1), (0x7000, 4), (0x8000, 2)))
             unit = [size | rng.randrange(2) << 11 | rng.randrange(4) * scale << 6 | rng.randrange(4, 7) << 3 | low()]
         elif kind in (9, 10):
             unit = [0x5000 | rng.randrange(8) << 9 | 7 << 6 | rng.randrange(4, 7) << 3 | low()]    # register offset
+                # 레지스터 오프셋
         elif kind == 11:
             regs = rng.randrange(1, 16)
             unit = [0xB400 | rng.randrange(2) << 8 | regs]                                         # PUSH, use, POP
+                # PUSH로 저장한 뒤 사용하고 POP으로 복원한다.
             unit += [0x9800 | low() << 8, 0xB000 | unit[0] >> 8 & 1, 0xBC00 | regs]
             if not unit[0] & 0x100:
                 del unit[2]
             else:
                 unit[2], unit[3] = unit[3], unit[2]                                                # LR is on top
+                    # 맨 위에 LR이 있다.
         elif kind == 12:
             regs, n = rng.randrange(1, 16), rng.randrange(4, 7)                                    # STM / LDM, undo
+                # STM / LDM 실행 후 원상복구
             unit = [0xC000 | rng.randrange(2) << 11 | n << 8 | regs, 0x3800 | n << 8 | 4 * regs.bit_count()]
         elif kind == 13:
             unit = [rng.choice((0xB200, 0xB240, 0xB280, 0xB2C0, 0xBA00, 0xBA40, 0xBAC0)) | low() << 3 | low()]
@@ -57,10 +69,12 @@ def random_program(rng, units=220):
             unit = rng.choice(([0xBF00], [0xF3BF, 0x8F5F], [0xF3BF, 0x8F4F], [0xF3BF, 0x8F6F], [0xBF10], [0xBF40]))
         elif kind == 15:
             unit = [rng.choice((0x4800, 0xA000, 0xA800)) | low() << 8 | rng.randrange(16)]         # LDR literal, ADR
+                # 리터럴 LDR과 ADR
         elif kind == 16:
             unit = ['BL']
         else:
             unit = [('B', rng.randrange(14), rng.randrange(1, 5))]                                 # skip 1-4 units
+                # 1~4단위 건너뛴다.
         code.append(unit)
     size = [2 if unit == ['BL'] else len(unit) for unit in code]
     start = list(itertools.accumulate(size, initial=0))
@@ -74,7 +88,9 @@ def random_program(rng, units=220):
             unit = [0xD000 | cond << 8 | start[min(i + 1 + skip, len(code))] - start[i] - 2 & 0xFF]
         words += unit
     words += [0xE000 | -(start[-1] + 2) & 0x7FF, 0x3000 | rng.randrange(256), 0x4770]              # B start; leaf
+        # B start로 분기하는 말단 코드
     words += [rng.getrandbits(16) for _ in range(64 + len(words) % 2)]                             # literals
+        # 리터럴 목록
     return struct.pack(f"<{len(words)}H", *words), start
 
 
@@ -114,6 +130,7 @@ def test_random_programs(out, quick):
     group.note(f"{total} instructions compared")
 
     # Is the comparison sensitive to the order of the cores?  The model run in the order 3, 2, 1, 0 has to differ.
+    # 비교가 코어 순서에 민감한지 본다. 모델을 3, 2, 1, 0 순서로 실행하면 결과가 달라야 한다.
     differs = 0
     for seed in range(10):
         rng = random.Random(1000 + seed)
@@ -132,14 +149,17 @@ def test_random_programs(out, quick):
 
 
 # ---- interrupts between cores, private registers ----------------------------------------------------------------
+# ---- 코어 간 인터럽트와 코어별 레지스터
 
 def test_ipi_latency(out, quick):
     """An interrupt sent in step n is taken in step n by a core that comes later in the step, in step n + 1 by the others."""
     group = Group("IPI latency")
     image = struct.pack("<2I", RAM + 0x1000, 0x401) + struct.pack("<I", 0x301) * 46
     image += bytes(0x300 - len(image)) + struct.pack("<2H", 0x3601, 0x4770)       # handler: ADDS r6, #1; BX lr
+        # 핸들러는 ADDS r6, #1 뒤에 BX lr을 실행한다.
     image += bytes(0x400 - len(image)) + struct.pack("<H", 0xBF00) * 0x200
     image += struct.pack("<H", 0x6008) + struct.pack("<H", 0xBF00) * 0x200        # the sender: STR r0, [r1] in a NOP sled
+        # 송신자는 연속된 NOP 사이에서 STR r0, [r1]을 실행한다.
     send_at = 0x400 + 2 * 0x200
     for schedule, entry, own in (('lockstep', 0, 1), ('cycles', 16, 2)):
         for sender, target in itertools.product(range(4), repeat=2):
@@ -182,6 +202,7 @@ def test_private_registers(out, quick):
                 address = machine.read32(table + 4 * i)
                 if address == 0xE000ED9C:
                     wrote |= core + 1             # MPU_RBAR reads back with the region number
+                                                  # MPU_RBAR를 다시 읽으면 영역 번호도 나온다.
                 group.equal(saw, wrote, f"{schedule}: core {core}, register {address:#x} after all cores have written theirs")
             group.equal([machine.read32(elf.symbol("special") + 12 * core + 4 * i) for i in range(3)], [0, 0, 0],
                         f"{schedule}: core {core}: PSP, PRIMASK and IPSR are its own")
@@ -189,6 +210,7 @@ def test_private_registers(out, quick):
 
 
 # ---- all ways to drive a machine that sleeps most of the time ----------------------------------------------------
+# ---- 대부분의 시간을 잠든 상태로 보내는 머신의 모든 실행 방식
 
 SLEEPY = """
     .syntax unified
@@ -291,6 +313,7 @@ def test_drivers(out, quick):
         def state(machine):
             for cpu in machine.cores:
                 cpu._st_sync()                    # SysTick is evaluated lazily; bring it up to date before looking
+                                                  # SysTick은 필요할 때 계산하므로 확인 전에 최신 상태로 갱신한다.
             return [(common.core_state(cpu), cpu.cycles, cpu.steps, cpu.st_csr, cpu.st_cvr) for cpu in machine.cores], \
                 machine.steps, machine.read_bytes(RAM, 0x1000)
 
@@ -311,6 +334,7 @@ def test_drivers(out, quick):
                 machine.run(min(cuts.choice((1, 2, 5, 40, 333)), steps - machine.steps))
 
         def traced(machine):                      # has to end in the same step, also when that is before the budget is used up
+                                                  # 허용량을 다 쓰기 전이라도 같은 단계에서 끝나야 한다.
             machine.trace = lambda core, pc, text: None
             group.equal(machine.run(budget), reason, f"seed {seed}: the reason why run() ends with a trace hook")
 
@@ -339,6 +363,7 @@ def test_until(out, quick):
         return machine
     for schedule, ncores in itertools.product(('lockstep', 'cycles', 'random'), (1, 2, 4)):
         machine = boot(ncores, schedule, 5)       # ADDS r0, #1; NOP; NOP; B: every pass over the address adds one
+                                                  # ADDS r0, #1, NOP, NOP, B 순으로 실행해 주소를 지날 때마다 1씩 더한다.
         counts = [machine.run(1000, until=0x100) and machine.cores[0].regs[0] for _ in range(12)]
         group.equal(counts, list(range(1, 13)), f"{schedule}, {ncores} cores: each run() goes on past the address and "
                     "stops at the next arrival")
@@ -354,6 +379,7 @@ def test_until(out, quick):
                     "interleaving; first different instruction")
         states = []
         for until in (None, 0x104):               # without a trace hook the machine takes another loop
+                                                  # 추적 훅이 없으면 머신이 다른 루프를 돈다.
             machine = boot(ncores, schedule, 5)
             while machine.steps < 400:
                 machine.run(400 - machine.steps, until=until)

@@ -11,7 +11,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ker
 from kwrun import Image, Machine, cpu_of, devices                           # noqa: E402
 
 CONSOLE = 0x40000000                    # soc/emu_m0/kw_soc.h
+                                        # soc/emu_m0/kw_soc.h 참조
 NO_TABLE = 0xFFFFFF00                   # in VTOR before the start: shows who writes it
+                                        # 시작 전에 VTOR에 넣어 누가 쓰는지 확인한다.
 
 
 def main():
@@ -36,6 +38,7 @@ def main():
             for i, core in enumerate(m.cores):
                 core.vtor = NO_TABLE if vtor else core.vtor
                 core.msp = top - 8 * i                      # a core that does not set its own keeps this one
+                                                            # 자체 값을 설정하지 않는 코어는 이 값을 유지한다.
             why = m.run(200_000)
             good = why == 'exit' and m.exit_code == 0 and console.text == 'layout ok\n'
             for i, core in enumerate(m.cores):

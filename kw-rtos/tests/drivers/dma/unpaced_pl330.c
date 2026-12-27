@@ -4,7 +4,12 @@
  * does not, the suite cannot see that a driver chose the wrong form of the peripheral instructions.
  *
  * The area expects a failed check: the reads without a request. Whatever else goes wrong is no failure here, so that it
- * cannot pass for the one that is meant. */
+ * cannot pass for the one that is meant.
+ * DMA-330의 음성 대조군이다. devicetree(arm,pl330-periph-burst)와 사용자(버스트 크기 1) 모두 지정하지 않았는데 주변 장치가
+ * 버스트 요청만 보낸다. 그러면 첫 단위 뒤에는 요청에 맞춰 전송하지 않는다. DMAWFP single이 버스트 요청을 통과시키고 그 요청을
+ * 그대로 남기기 때문이다. 모델에는 빈 FIFO를 읽는 동작으로 나타나야 한다. 그렇지 않으면 드라이버가 주변 장치 명령어 형식을
+ * 잘못 골라도 테스트가 잡아내지 못한다. 이 영역은 요청 없이 읽어서 검사가 실패하기를 기대한다. 다른 오류를 의도한 실패로
+ * 오인하지 않도록 여기서는 다른 문제를 실패로 세지 않는다. */
 #include <stdio.h>
 #include <kw/dma_map.h>
 #include <kw/drivers/dma.h>
@@ -35,7 +40,8 @@ int main(void)
     if (kw_dma_request(&kw_dev_dma0, chan, dma_bench_caps.dev_req, NULL, NULL) != KW_OK ||
         kw_dma_map(buf, sizeof buf, KW_DMA_FROM_DEVICE, &x.dst) != KW_OK || kw_dma_start(&kw_dev_dma0, chan, &x) != KW_OK)
         return summary("the transfer has not started", 0u);
-    /* the same peripheral as it should be: 10 units arrive, 10 are taken */
+    /* the same peripheral as it should be: 10 units arrive, 10 are taken
+     * 같은 주변 장치가 정상 동작한다. 10단위가 도착하고 10단위를 가져간다. */
     dmadev_requests(&dma_bench_dev, 1, 0);
     (void)dmadev_feed(&dma_bench_dev, (const uint8_t[40]){ 1 }, 10u);
     dma_bench_run();

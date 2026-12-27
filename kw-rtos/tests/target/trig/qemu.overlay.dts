@@ -1,4 +1,5 @@
-/* The machines of QEMU: timer 0 counts for the test, and software pends its line as the source of the frames. */
+/* The machines of QEMU: timer 0 counts for the test, and software pends its line as the source of the frames.
+ * QEMU 장비에서는 타이머 0으로 테스트 시간을 세고 소프트웨어가 해당 라인에 요청을 걸어 프레임을 발생시킨다. */
 &timer0 { status = "okay"; };
 
 / {

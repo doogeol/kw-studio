@@ -1,4 +1,5 @@
-/* emu_m0 or emu_m3 with four cores. */
+/* emu_m0 or emu_m3 with four cores.
+ * 코어 4개인 emu_m0 또는 emu_m3. */
 / {
 	cpus {
 		cpu@2 { compatible = EMU_CPU; reg = <2>; };

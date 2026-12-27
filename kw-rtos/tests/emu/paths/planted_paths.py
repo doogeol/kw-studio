@@ -23,6 +23,7 @@ import drv_hw                                                                   
 SYNC, IRQ, SERIAL, SPI = 'kernel/kw_sync.c', 'drivers/core/kw_irq.c', 'drivers/serial/serial_core.c', 'drivers/spi/xspi.c'
 GIVE = 'int kw_sem_give(kw_sem_t *s)\n{\n'
 # what is wrong, image, file, text, text in its place, -, path, column
+# 잘못된 점, 이미지, 파일, 원문, 대체문, -, 경로, 열 순이다.
 DEFECTS = [
     ('a call goes through a pointer', 'paths', SYNC, GIVE,
      'static int give(kw_sem_t *s);\nstatic int (*volatile hook)(kw_sem_t *s) = give;\n'

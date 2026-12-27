@@ -1,4 +1,5 @@
-/* See mmc_fixture.h. */
+/* See mmc_fixture.h.
+ * mmc_fixture.h 참조 */
 #include "fake_mmc.h"
 #include "mmc_fixture.h"
 #include <kw/guard.h>
@@ -10,9 +11,11 @@ static uint32_t good_hz;
 
 uint64_t mmc_now_ms(void) { return kw_sim_time_us() / 1000u; }
 
-/* ---- faults ---- */
+/* ---- faults ----
+ * 오류 */
 static struct { uint8_t index; int kind; uint32_t skip, times; } fault;
-static uint32_t cycle_in;                               /* commands, the one with the loss of power included; 0: none */
+static uint32_t cycle_in;                               /* commands, the one with the loss of power included; 0: none
+                                                         * 전원이 끊긴 명령을 포함한 명령 수다. 0이면 없다. */
 
 static void hook(void *arg, struct emmc_card *c, uint8_t index, uint32_t cmd_arg)
 {
@@ -37,7 +40,8 @@ void mmc_fault_on(uint8_t index, int kind, uint32_t skip, uint32_t times)
     fault.times = times;
 }
 
-/* ---- the device and the chip ---- */
+/* ---- the device and the chip ----
+ * 장치와 칩 */
 static void new_card(void *arg)
 {
     emmc_card_fixture(&mmc_card, *(const char *)arg, pool, sizeof pool / EMMC_CHUNK_BYTES);
@@ -67,7 +71,8 @@ void mmc_forgive(void) { kw_sim_violations = mmc_card.violations = 0; }
 void mmc_guard_forget(void)
 {
 #if KW_CFG_STORAGE_GUARD > 1
-    extern struct kw_guard_trip kw_guard_record;        /* kw/guard.h declares it only for the latch */
+    extern struct kw_guard_trip kw_guard_record;        /* kw/guard.h declares it only for the latch
+                                                         * kw/guard.h에서는 래치가 있을 때만 선언한다. */
 
     memset(&kw_guard_record, 0, sizeof kw_guard_record);
 #endif
@@ -87,7 +92,8 @@ uint32_t mmc_host_irq(void)
 }
 
 /* Every command of the subsystem has to be one that the door lets through: a refusal here is a rule or a row that is missing there,
- * whatever became of the call. */
+ * whatever became of the call.
+ * 서브시스템의 모든 명령은 진입점에서 통과해야 한다. 여기서 거부되면 호출 결과와 관계없이 진입점에 규칙이나 행이 빠진 것이다. */
 static uint32_t door_refusals(void)
 {
     return MMC_RANGES || MMC_DOOR ? 0u : kw_guard_seen[KW_GUARD_MMC_OWNER] + kw_guard_seen[KW_GUARD_MMC_CMD] +
@@ -110,15 +116,17 @@ void mmc_power_on(char part)
     uint32_t i;
 
     CHECK(mmc_clean());
-    kw_guard_all_open = 1;                              /* the boot areas are closed for writing: test_emmc_guard.c */
+    kw_guard_all_open = 1;                              /* the boot areas are closed for writing: test_emmc_guard.c
+                                                         * 부팅 영역은 쓰기 금지다. test_emmc_guard.c를 참조한다. */
     if (mmc_host_irq() != 0u)
         kw_arch_irq_disable(mmc_host_irq());
-    if (H->f_max != 0u) {                               /* it was probed. A device that is still busy may not like its end */
+    if (H->f_max != 0u) {                               /* it was probed. A device that is still busy may not like its end
+                                                         * probe를 거쳤다. 아직 사용 중인 장치에서는 종료가 문제가 될 수 있다. */
         life_remove(HOST);
         CHECK(!mmc_hw_running() && kw_sim_dma_live() == 0u && H->lock.owner == NULL);
     }
     kw_sim_violations = 0;
-    mmc_guard_forget();                                 /* data RAM of the chip */
+    mmc_guard_forget();                                 /* data RAM of the chip / 칩의 데이터 RAM */
     kw_mmc_door_plain = 0;
     kw_mmc_door_refused = refused;
     cycle_in = 0;
@@ -186,7 +194,8 @@ int mmc_sound(void)
     return sound;
 }
 
-/* ---- log ---- */
+/* ---- log ----
+ * 로그 */
 #define TEXT (EMMC_LOG_MAX * 24u)
 
 static size_t put_bus(char *at, uint32_t hz, uint32_t width, uint32_t hs)
@@ -194,7 +203,8 @@ static size_t put_bus(char *at, uint32_t hz, uint32_t width, uint32_t hs)
     return (size_t)(hz == 0u ? snprintf(at, 24, "B0") : snprintf(at, 24, "B%u/%u/%u", hz, width, hs));
 }
 
-/* Leaves only real changes of the bus in a text of events. */
+/* Leaves only real changes of the bus in a text of events.
+ * 이벤트 텍스트에 실제 버스 변경만 남긴다. */
 static void changes(char *text)
 {
     char last[40], word[40];
@@ -213,7 +223,7 @@ static void changes(char *text)
                 continue;
             strcpy(last, word);
         }
-        memmove(text, word, strlen(word));      /* never longer than what was read */
+        memmove(text, word, strlen(word));      /* never longer than what was read / 읽은 내용보다 길어지지 않는다. */
         text += strlen(word);
         *text++ = ' ';
     }
@@ -246,7 +256,7 @@ int mmc_logged(const char *want)
         if (e->what == EMMC_EV_RST_N && !resets)
             continue;
         if (e->what == EMMC_EV_BUS && k < mmc_card.nlog && k < EMMC_LOG_MAX && mmc_card.log[k].what == EMMC_EV_BUS)
-            continue;                                   /* only what the next command meets */
+            continue;                                   /* only what the next command meets / 다음 명령에 적용되는 것만 */
         if (e->what == EMMC_EV_BUS)
             at += put_bus(text + at, e->hz, e->width, e->hs);
         else if (e->what < 64u)
@@ -274,7 +284,8 @@ uint32_t mmc_count(uint8_t command, uint32_t arg)
     return n;
 }
 
-/* ---- data ---- */
+/* ---- data ----
+ * 데이터 */
 static uint8_t byte_of(uint32_t seed, uint32_t block, uint32_t i)
 {
     uint32_t x = (seed + block) * 2654435761u ^ i * 40503u;
@@ -336,7 +347,8 @@ int mmc_holds(uint32_t area, uint32_t block, uint32_t blocks, uint32_t seed)
     return 1;
 }
 
-/* ---- running ---- */
+/* ---- running ----
+ * 실행 */
 void mmc_run(const struct kw_test *tests, unsigned n)
 {
     unsigned i;
@@ -414,7 +426,8 @@ int main(void)
 }
 #else
 const void *kw_mod_base(const void *addr);
-const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
+     * 모든 호출자가 펌웨어다. */
 
 void kw_test_boot(void)
 {

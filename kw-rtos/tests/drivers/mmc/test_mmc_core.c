@@ -1,5 +1,7 @@
 /* The core of class mmc on the stand-in of the kernel: the class part of a host, its lock in every context, and the calls that go
- * through the door into the table. Which commands the door lets through is tested in test_mmc_door.c. */
+ * through the door into the table. Which commands the door lets through is tested in test_mmc_door.c.
+ * 커널 대역에서 mmc 클래스 코어를 시험한다. 호스트의 클래스 부분, 모든 실행 문맥에서의 잠금, 진입점을 거쳐 표로 가는 호출을
+ * 확인한다. 통과시키는 명령의 종류는 test_mmc_door.c에서 시험한다. */
 #include <stdio.h>
 #include <string.h>
 #include "devicetree_generated.h"
@@ -20,8 +22,8 @@ void kw_test_fail(const char *file, int line, const char *condition)
 }
 
 #define HOST (&kw_dev_host0)
-static struct mmctest_data *d;             /* of host0 */
-static struct kw_device late;              /* made at run time */
+static struct mmctest_data *d;             /* of host0 / host0의 값 */
+static struct kw_device late;              /* made at run time / 실행 중에 만들었다. */
 static struct kw_mmc_ops without;
 
 static void start(void)
@@ -36,7 +38,8 @@ static void start(void)
     CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(HOST));
 }
 
-/* Leaves nothing at its start value but the locks. */
+/* Leaves nothing at its start value but the locks.
+ * 잠금 외에는 초기값으로 남겨 두지 않는다. */
 static void dirty(struct kw_mmc_host *h)
 {
     memset(&h->wait, 0xFF, sizeof h->wait);
@@ -67,7 +70,8 @@ static void test_class_part(void)
 }
 
 #if KW_CFG_MMC_DMA
-/* A controller whose DMA did not confirm a stop. */
+/* A controller whose DMA did not confirm a stop.
+ * DMA가 정지를 확인하지 않은 컨트롤러 */
 static uint32_t fatals;
 static int fatal_code;
 void kw_fatal_hook(int code, kw_thread_t *thread)
@@ -92,7 +96,8 @@ static void test_stuck_mark(void)
         kw_mmc_host_stuck(HOST, t[i].fenced, t[i].flags);
         CHECK(d->host.stuck == t[i].stuck && fatals == t[i].fatals && fatal_code == (t[i].fatals != 0u ? 7 : 0));
         dirty(&d->host);
-        kw_mmc_host_init(HOST);                 /* a new probe does not make the controller better */
+        kw_mmc_host_init(HOST);                 /* a new probe does not make the controller better
+                                                 * 다시 probe해도 컨트롤러가 나아지지 않는다. */
         CHECK(fresh(&d->host) && d->host.stuck == t[i].stuck);
     }
 }
@@ -104,7 +109,8 @@ static void test_lock_contexts(void)
     uint32_t key;
     int r;
 
-    /* Before the scheduler runs: refused, although nobody has the lock. */
+    /* Before the scheduler runs: refused, although nobody has the lock.
+     * 스케줄러 실행 전에는 아무도 잠금을 잡지 않았어도 거부한다. */
     start();
     kw_stub_reset();
     r = kw_mmc_host_lock(HOST);
@@ -139,7 +145,8 @@ static void test_table(void)
     CHECK(door_busy(HOST) == 1 && d->busy_asked == 1u);
     CHECK(d->requests == 1u && d->ios_calls == 1u && d->resets == 1u);
     CHECK(kw_dev_find("mmc0") == HOST && kw_dev_find_class("mmc0", KW_CLASS_MMC) == HOST);
-    /* A driver without the optional operation. */
+    /* A driver without the optional operation.
+     * 선택 연산이 없는 드라이버 */
     late = *HOST;
     without = *(const struct kw_mmc_ops *)HOST->api;
     without.hw_reset = NULL;
@@ -148,7 +155,8 @@ static void test_table(void)
     kw_mmc_test_host = NULL;
 }
 
-/* Who is not the owner of the lock, and what is no eMMC host. */
+/* Who is not the owner of the lock, and what is no eMMC host.
+ * 잠금 소유자가 아닌 호출자와 eMMC 호스트가 아닌 장치 */
 static void test_owner(void)
 {
     struct kw_mmc_req req = { .opcode = 13, .flags = KW_MMC_RSP_R1, .resp = { 7 } };
@@ -159,7 +167,8 @@ static void test_owner(void)
     CHECK(kw_mmc_owner_request(HOST, &req) == KW_EPERM && req.err == KW_MMC_ERR_HOST && req.resp[0] == 0u);
     CHECK(kw_mmc_owner_set_ios(HOST, &ios) == KW_EPERM && kw_mmc_owner_hw_reset(HOST) == KW_EPERM);
     CHECK(kw_mmc_host_lock(HOST) == KW_OK);
-    late = *HOST;                               /* it has the lock, and no row of the generated table */
+    late = *HOST;                               /* it has the lock, and no row of the generated table
+                                                 * 잠금은 잡고 있지만 생성된 표에는 행이 없다. */
     CHECK(kw_mmc_owner_request(&late, &req) == KW_EPERM && kw_mmc_owner_set_ios(&late, &ios) == KW_EPERM);
     CHECK(kw_mmc_owner_hw_reset(&late) == KW_EPERM && kw_mmc_owner_request(NULL, &req) == KW_EPERM);
     kw_guard_get(&t);

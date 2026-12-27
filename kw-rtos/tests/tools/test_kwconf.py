@@ -94,6 +94,7 @@ class Conf(ToolTest):
 
     def test_rules_of_the_architecture(self):
         m7 = ('-D__arm__=1', '-D__ARM_ARCH_7EM__=1', '-U__ARM_FP')      # a host compiler for Arm defines it, too
+            # Arm용 호스트 컴파일러도 정의한다.
         m4f = (*m7, '-D__ARM_FP=4')
         one = 'KW_CFG_NUM_CORES=1,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP'
         ipi = '#define KW_DT_IRQ_PRIO_BITS 3\n#define KW_DT_IRQ_PRIO_MIN 7\n#define KW_DT_IPI_IRQ_PRIO %d\n'
@@ -146,6 +147,7 @@ class Conf(ToolTest):
             self.assertIn(f'set(CFG_{name} "0")', self.text('a.cmake'))
         self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=2,KW_CFG_MODULES=1'), 0)
         self.assertIn('set(CFG_DRIVER_MODULES "0")', self.text('a.cmake'))      # programs alone need no loadable drivers
+            # 프로그램만 쓸 때는 로드 가능한 드라이버가 필요 없다.
 
     def test_rules_of_the_buses(self):
         one = 'KW_CFG_NUM_CORES=1,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP,'
@@ -161,6 +163,7 @@ class Conf(ToolTest):
                 ('KW_CFG_SERIAL_RX_RING=1,KW_CFG_SERIAL_TX_RING=4096,KW_CFG_TICK_FROM_SYSTIMER=1', ''),
                 ('KW_CFG_EMMC=1,KW_CFG_MMC_DMA=1,KW_CFG_EMMC_CACHE=1,KW_CFG_EMMC_POWER_OFF_NOTIFY=1,KW_CFG_STORAGE=1', ''),
                 # the options of a board reach its firmware without devices, too
+                # 장치 없는 펌웨어에도 보드 옵션이 전달된다.
                 ('KW_CFG_DRIVER_MODEL=0,KW_CFG_SERIAL_RX_RING=64,KW_CFG_I2C_TARGET=1,KW_CFG_WDT_SERVICE=1,KW_CFG_STORAGE=1,KW_CFG_EMMC=1', '')):
             with self.subTest(given):
                 self.expect(self.resolve(SOC, 'board b:' + one + given), 1 if text else 0, text)
@@ -189,6 +192,7 @@ class Conf(ToolTest):
                 (recovery + ',' + modules + ',KW_CFG_SYS_WORKQ_STACK_SIZE=1024', ''),
                 (recovery + ',' + modules + files + '2296', 'of at least 2304'), (recovery + ',' + modules + files + '2304', ''),
                 (recovery + files + '512', ''),                              # without modules nothing is unloaded there
+                    # 모듈이 없으면 그곳에서 언로드되는 것도 없다.
                 ('KW_CFG_SUPERVISE=1,KW_CFG_WDT_SERVICE=1', 'would both feed the watchdog'),
                 ('KW_CFG_TRIG=1,KW_CFG_TRIG_STATS=1,KW_CFG_TRIG_HORIZON=65535', ''), ('KW_CFG_TRIG_HORIZON=0', r'must be 1\.\.65535'),
                 ('KW_CFG_TRIG=1,KW_CFG_TRIG_SOFT=1', 'needs a spare interrupt line'), ('KW_CFG_TRIG_SOFT=2', r'must be 0\.\.1'),
@@ -255,6 +259,7 @@ class Conf(ToolTest):
         table = re.findall(r'(?s)/\* @kwopt (KW_CFG_\w+) (.*?)\*/', header)
         self.assertGreater(len(table), 100)
         # Sources may be stand-ins, and then the help says it: those of component diag, and those of the triggers.
+        # diag 구성 요소와 트리거의 소스는 대역일 수 있다. 이 경우 도움말에 표시한다.
         def stand_ins(folder, start=''):
             return [n for n in os.listdir(os.path.join(ROOT, folder)) if n.startswith(start) and n.endswith(('.c', '.h')) and
                     'STAND-IN' in open(os.path.join(ROOT, folder, n), encoding='utf-8').read()]

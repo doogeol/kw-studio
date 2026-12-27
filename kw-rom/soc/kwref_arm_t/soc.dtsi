@@ -4,18 +4,22 @@
 #include <kwref_arm/soc.dtsi>
 
 / {
-    kw,chip-id = <0x4B72>;              /* 0x4B70..0x4B7F are kept for test chips: contract 9.2 */
-    kw,rom-version = <0x7F72>;          /* outside the register of real masks: a test chip gets none */
+    kw,chip-id = <0x4B72>;              /* 0x4B70..0x4B7F are kept for test chips: contract 9.2
+                                         * 0x4B70..0x4B7F는 테스트 칩용으로 예약한다(규약 9.2) */
+    kw,rom-version = <0x7F72>;          /* outside the register of real masks: a test chip gets none
+                                         * 실제 마스크 등록부 밖이다. 테스트 칩에는 할당하지 않는다. */
 };
 &cpus { kw,reset-hz = <12000000>; };
 &emmc0 {
-    kw,div-id = <15>;                   /* 400 kHz */
-    kw,div-xfer = <1>;                  /* 6 MHz */
+    kw,div-id = <15>;                   /* 400 kHz / 클럭 400 kHz */
+    kw,div-xfer = <1>;                  /* 6 MHz / 클럭 6 MHz */
 };
-&uart0 { kw,divider = <104>; };         /* 115385 baud */
+&uart0 { kw,divider = <104>; };         /* 115385 baud / 전송 속도 115385 baud */
 
 /* Invented block of registers, used by soc.c only: 0x00 clock gates (bit 0 eMMC host, 1 SPI, 2 UART; 1 = clock on), 0x04
- * cause of the last reset. */
+ * cause of the last reset.
+ * soc.c에서만 쓰는 가상 레지스터 블록이다. 0x00은 클럭 게이트로 비트 0은 eMMC 호스트, 1은 SPI, 2는 UART이며 1이면 클럭을 켠다.
+ * 0x04는 마지막 리셋의 원인이다. */
 &soc {
     sys: syscon@40060000 { compatible = "kw,placeholder-sys"; reg = <0x40060000 0x1000>; };
 };

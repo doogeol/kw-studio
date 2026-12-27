@@ -1,6 +1,7 @@
 kw_add_host_test(fs SOURCES test_fs.c ${KW_ROOT}/tests/models/spi_nor_model.c)
 
 # The guards between littlefs and the block device.
+# littlefs와 블록 장치 사이의 보호 검사.
 include(${KW_ROOT}/tests/harness/guard_controls.inc)
 set(guard VARIANTS c01 SOURCES test_fs_guard.c COMPONENTS kernel work arch arch_kernel arch_common soc fs littlefs WITHOUT KW_CFG_SHELL)
 kw_add_host_test(fs_guard ${guard})
@@ -8,6 +9,7 @@ kw_guard_controls(fs_guard LAYERS FS_L3 ALONE MEM_M1 PATH FS_L3 RAMDISK_L2 RAMDI
 
 # The comparison of kw_fs.c with the size in the superblock stands behind the one of littlefs, so it is tested with a littlefs
 # that believes every superblock.
+# kw_fs.c의 슈퍼블록 크기 비교는 littlefs의 비교 뒤에 실행된다. 따라서 모든 슈퍼블록을 신뢰하는 littlefs로 검사한다.
 set(core ${KW_ROOT}/third_party/littlefs/lfs.c)
 set(good "&& superblock.block_count != lfs->cfg->block_count)")
 file(READ ${core} text)

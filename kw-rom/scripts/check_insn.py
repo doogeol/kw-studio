@@ -42,6 +42,7 @@ EMMC_ALLOWED = {0, 1, 2, 3, 6, 7, 13, 17}
 NOR_ALLOWED = {0x03, 0x05, 0x66, 0x99, 0xAB}
 TABLE = re.compile(r'^const struct kw_\w+_ops \w+_api = \{.*?\};', flags=re.S | re.M)
 ANY_COMMAND = re.compile(r'\.\s*(?:cmd|xfer)\s*=\s*(\w+)')        # members of a table that take whatever they are given
+    # 전달받은 값을 그대로 쓰는 테이블 멤버
 
 
 def check_code(listing, arch):
@@ -58,6 +59,7 @@ def check_code(listing, arch):
         addr, code, name, args = m[1], m[2].split(), m[3].lower(), m[4]
         if name in ('.word', '.short', '.hword', '.byte'):
             continue                                    # literal pool, marked as data by the assembler
+                                                        # 어셈블러가 데이터로 표시한 리터럴 풀
         count += 1
         where = '%s at 0x%s: %s %s' % (func, addr, name, args.split('@')[0].split(';')[0].strip())
         base = name.split('.')[0] if arch != 'rv32' else name.replace('c.', '', 1)
@@ -111,7 +113,9 @@ def check_emmc_words(name, text):
     for macro, value in re.findall(r'^[ \t]*#[ \t]*define[ \t]+(HC_CMD\w*)[ \t]+(.*)$', strip_comments(text), flags=re.M):
         count += 1
         m = re.fullmatch(r'HC\(([^,]*),.*\)', value.strip())    # DWC_mshc: the index is the first argument
+                                                                # DWC_mshc는 첫 인자가 인덱스다
         index = number(m[1] if m else value)                    # DW MSHC: the index is in bits 5:0
+                                                                # DW MSHC는 비트 5:0이 인덱스다
         if index is None:
             errors.append('%s: %s: the command index cannot be read' % (name, macro))
         elif index & 0x3F not in EMMC_ALLOWED:
@@ -161,6 +165,7 @@ def check_nor(name, text):
     inside = helper.span() if helper else (0, 0)
     for at, args in calls(text, 'op'):
         if not inside[0] < at < inside[1]:                          # else it is the head of its definition
+            # 아니면 정의의 시작 부분이다
             places.append(args if re.fullmatch(r'(\w+->)?bus', args[0]) else ['?', ''])
     selects = calls(text, 'kw_spi_cs')
     for at, (bus, on, *_) in [(at, args + ['']) for at, args in selects]:

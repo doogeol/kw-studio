@@ -1,5 +1,7 @@
 /* PLACEHOLDER test board "ref_m0_user": ref_m0 with the layout no other board here has: the slots in the user area of the
- * eMMC. It exists to run this code as machine code and is never a real board. */
+ * eMMC. It exists to run this code as machine code and is never a real board.
+ * 가상 테스트 보드 "ref_m0_user"는 ref_m0에서 다른 보드와 달리 slot을 eMMC 사용자 영역에 배치한 구성이다. 이 코드를 기계어로
+ * 실행해 보기 위한 것이며 실제 보드는 없다. */
 #include <ref_m0/board.dts>
 
 / {

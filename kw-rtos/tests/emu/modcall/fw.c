@@ -1,10 +1,12 @@
-/* A firmware stub: functions that a module calls, the export table, and what a loader does with a module file. */
+/* A firmware stub: functions that a module calls, the export table, and what a loader does with a module file.
+ * 펌웨어 스텁이다. 모듈이 호출하는 함수, 내보내기 테이블, 로더의 모듈 파일 처리 동작을 담는다. */
 #include "fw.h"
 #include <kw/kw_export.h>
 
 KW_EXPORT_HEADER(app, "fw.h");
 
-/* The sum of the arguments says that each one has arrived. Not inline: the firmware's own calls.c is the reference. */
+/* The sum of the arguments says that each one has arrived. Not inline: the firmware's own calls.c is the reference.
+ * 인수의 합으로 각 인수가 전달됐는지 확인한다. 펌웨어 자체의 calls.c가 기준이므로 인라인으로 만들지 않는다. */
 int fw_1(int a) { return a + 100; }
 KW_EXPORT(app, fw_1);
 int fw_3(int a, int b, int c) { return a + b + c; }
@@ -36,7 +38,9 @@ uint32_t kw_export_find(uint32_t key)
 }
 
 /* The fix-ups of an image at `image`: `count` units of 16 bits, bit 15 set for a word that holds a key, else the word
- * gets the last address added, at first that of the image. Returns 0, or the key of an import that is missing. */
+ * gets the last address added, at first that of the image. Returns 0, or the key of an import that is missing.
+ * image에 있는 이미지의 주소를 보정한다. 16비트 단위 count개이며 비트 15가 켜져 있으면 키를 담은 워드다. 그 외에는 마지막
+ * 주소(처음에는 이미지 주소)를 워드에 더한다. 0 또는 가져오지 못한 항목의 키를 반환한다. */
 uint32_t fix_up(uint32_t *image, const uint16_t *unit, uint32_t count);
 uint32_t fix_up(uint32_t *image, const uint16_t *unit, uint32_t count)
 {
@@ -58,9 +62,11 @@ uint32_t fix_up(uint32_t *image, const uint16_t *unit, uint32_t count)
 }
 
 int test_main(void);
-int test_main(void) { return 0; }       /* the start code has set up .data: the test goes on from here */
+int test_main(void) { return 0; }       /* the start code has set up .data: the test goes on from here
+                                         * 시작 코드가 .data를 준비했다. 여기부터 테스트를 이어 간다. */
 
-/* Helpers of the compiler that the module uses as well. */
+/* Helpers of the compiler that the module uses as well.
+ * 모듈도 쓰는 컴파일러 도우미 */
 KW_EXPORT_ATTR(libgcc, __aeabi_uidiv, __aeabi_uidiv, "nodecl");
 KW_EXPORT_ATTR(libgcc, __aeabi_uidivmod, __aeabi_uidivmod, "nodecl");
 KW_EXPORT_ATTR(libgcc, __gnu_thumb1_case_sqi, __gnu_thumb1_case_sqi, "nodecl");

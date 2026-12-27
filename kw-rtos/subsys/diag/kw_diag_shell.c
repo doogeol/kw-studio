@@ -1,4 +1,5 @@
-/* The shell commands of component diag. The handlers live beside what they show (diag.h); reset has no part of its own. */
+/* The shell commands of component diag. The handlers live beside what they show (diag.h); reset has no part of its own.
+ * diag 구성 요소의 셸 명령이다. 핸들러는 표시할 내용을 담당하는 코드 옆에 있다(diag.h). reset은 별도 담당 코드가 없다. */
 #include "diag.h"
 #include <kw/boot.h>
 #include <kw/kw_arch.h>
@@ -9,7 +10,7 @@ static int cmd_reset(kw_shell_t *sh, int argc, char **argv)
     (void)argc;
     (void)argv;
 #if KW_CFG_BOOT
-    kw_boot_reset();                /* syncs storage first */
+    kw_boot_reset();                /* syncs storage first / 저장 장치부터 동기화한다 */
 #else
     kw_arch_reset();
     return KW_OK;
@@ -33,5 +34,6 @@ void kw_diag_shell_init(void)
     uint32_t i;
 
     for (i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-        (void)kw_shell_register(&commands[i]);          /* a name that is taken stays with its owner */
+        (void)kw_shell_register(&commands[i]);          /* a name that is taken stays with its owner
+                                                         * 이미 사용 중인 이름은 기존 소유자에게 남는다 */
 }

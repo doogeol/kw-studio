@@ -1,4 +1,5 @@
-/* kw-bl1 host tests: the software options of BL1 as variables (options.h), behind the real header. */
+/* kw-bl1 host tests: the software options of BL1 as variables (options.h), behind the real header.
+ * kw-bl1 호스트 테스트에서 실제 헤더 뒤에 BL1 소프트웨어 옵션을 변수로 둔다(options.h). */
 #ifndef T_CONFIG_H
 #define T_CONFIG_H
 #include_next <kw/kw_config.h>

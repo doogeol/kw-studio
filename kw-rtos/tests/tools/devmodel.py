@@ -18,6 +18,7 @@ from kwcli import mline
 from kwcli.link import Link
 
 ENOENT, EINVAL, ETIMEOUT, ENOTSUP = -11, -3, -1, -15    # kw/kw_err.h; test_link.py compares
+                                                        # kw/kw_err.h의 값으로 test_link.py에서 비교한다.
 PROMPT = b'kw> '
 
 
@@ -37,13 +38,16 @@ class DeviceModel(Link):
         self.clock, self.out, self.input = 0.0, bytearray(), collections.deque()
         self.samples = 0
         self.record = b''                              # the crash record as kw_crash_get() finds it; None: there is none
+                                                       # kw_crash_get()이 보는 크래시 기록이다. None이면 기록이 없다.
         self.requests, self.received, self.expected, self.closed = 0, bytearray(), None, False
         self.sink = None                    # generator function sink(device), called after each block; its result ends up in $KX
+                                            # 블록마다 호출하는 제너레이터 함수 sink(device)다. 결과는 $KX에 들어간다.
         self.commands = {'version': version, 'status': status, 'echo': echo, 'xfer': xfer, 'take': take, 'crash': crash}
         self.thread = self.shell()
         self.deadline = self.clock + next(self.thread)
 
     # ---- the link
+    # ---- 통신 링크
 
     def write(self, data):
         self.input.extend(data)
@@ -72,6 +76,7 @@ class DeviceModel(Link):
         self.closed = True
 
     # ---- the firmware
+    # ---- 펌웨어
 
     def put(self, text):
         """Output of the shell: every line feed becomes the line end of the device."""
@@ -195,6 +200,7 @@ def drain():
 
 def read_frame(offset, size):
     for _ in range(size + 18):                          # skip what is no start of a frame
+                                                        # 프레임 시작이 아닌 부분을 건너뛴다.
         c = yield 0.5
         if c is None:
             return None
@@ -210,6 +216,7 @@ def read_frame(offset, size):
         got.append(c)
         if len(got) == 6 and struct.unpack('<HI', got) != (size, offset):
             return None                                 # not the block that was asked for
+                                                        # 요청한 블록과 다르다.
     return bytes(got[6:-4]) if zlib.crc32(got[:-4]) == int.from_bytes(got[-4:], 'little') else None
 
 
@@ -246,8 +253,11 @@ class Faults:
     lose_unit: float = 0.0
     double_unit: float = 0.0
     late: float = 0.0                                   # the unit comes behind the next one, or once the line is quiet
+                                                        # 해당 단위는 다음 단위 뒤에 오거나 라인이 조용해진 뒤 도착한다.
     garbage: float = 0.0                                # up to 8 random bytes in front, a 02 among them
+                                                        # 앞에 무작위 바이트를 최대 8개 두며 그중 하나는 02다.
     inside: float = 0.0                                 # a complete log line in the middle of the unit
+                                                        # 단위 중간에 온전한 로그 한 줄을 넣는다.
     at: dict = dataclasses.field(default_factory=dict)
 
 
@@ -307,6 +317,7 @@ class FaultyLink(Link):
                 left, self.rest, self.up.held = self.rest + self.up.held, b'', b''
                 return left or None
             if not data:                                # quiet: what was late, and the piece of a line, arrive now
+                                                        # 라인이 조용해지면 늦은 내용과 줄의 일부가 이제 도착한다.
                 left, self.rest, self.up.held = self.rest + self.up.held, b'', b''
                 if self.down.held:
                     self.link.write(self.down.held)

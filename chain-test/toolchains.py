@@ -27,6 +27,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 GCC = "arm-none-eabi-gcc"
 #       chip            board       medium       ROM         BL1         BL1 of another board, with a stream; its trial starts
+# 칩, 보드, 매체, ROM, BL1, 스트림이 있는 다른 보드의 BL1과 시험 시작 횟수
 RUNS = [("kwref_arm_m3", "ref_m3", None, "ref_m3", "ref_m3", "ref_m3_n", "ref_m3_rec", 1),
         ("kwref_arm_m3", "ref_m3_n", None, "ref_m3", "ref_m3_n", "ref_m3", "ref_m3_rec", 2),
         ("kwref_arm", None, "emmc-boot", "ref_m0", "ref_m0", "ref_m0_n", "ref_m0_rec", 1),
@@ -39,6 +40,7 @@ CHIPS = list(dict.fromkeys(run[0] for run in RUNS))
 BOARDS = [run[1] for run in RUNS if run[1]]
 IMAGE = os.path.join("images", "boot_shell", "boot_shell.img")
 DIRECT = ["direct", "direct-refused", "trial-request", "power-cycle"]     # what can run without a BL1
+    # BL1 없이 실행할 수 있는 것
 
 
 def make_firmware(toolchain, chip, folder):

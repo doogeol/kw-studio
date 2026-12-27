@@ -34,11 +34,15 @@ from kwcli import commands, ident, link, run, xfer                              
 
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
 INPUT = 0x40013000                                                              # tests/target/boot/app.c
+    # tests/target/boot/app.c 참조
 SLOTS = {3: 0x20000, 4: 0x90000}                                                # boot contract, 3: SPI NOR
+    # 부트 규약 3절의 SPI NOR
 NOR_SIZE, HZ = 1 << 24, 6_000_000
 MEDIUM_NOR, HOW_CONFIRMED, HOW_TRIAL, HOW_LAST_RESORT = 3, 1, 2, 3              # include/kw/boot_share.h
+    # include/kw/boot_share.h 참조
 F_WDT = 4
 HANG = b'\xfe\xe7' * 2                                                          # b . in Thumb code
+    # Thumb 코드의 b . 명령
 
 
 class Wrong(Exception):
@@ -68,6 +72,7 @@ class World:
         self.sim = KwSim(self.m, library, cycles_per_us=HZ // 1_000_000)
         self.nor = (ctypes.c_uint8 * NOR_SIZE)()
         self.sim.models.append(('array', self.nor, None, None, 0))              # so that attach() takes it for a link
+            # attach()가 링크로 인식하도록 한다.
         lib = self.sim.lib
         lib.nor_chip_find.restype = ctypes.c_uint32
         self.chip = self.sim.attach('nor_chip', params=[lib.nor_chip_find(b'W25Q128JV')], link=[self.nor])
@@ -87,6 +92,7 @@ class World:
         return self.m.cores[0].cycles // (HZ // 1_000_000)
 
     # ---- the stage before the firmware: a ROM without BL1, boot contract 4.1, from the bytes of the chip
+    # ---- 펌웨어 이전 단계다. 부트 규약 4.1에 따라 BL1 없이 ROM이 칩에 담긴 바이트를 사용한다.
     def usable(self, slot):
         at = SLOTS[slot]
         data = bytes(self.nor[at:at + kwimg.SLOT_SIZE])
@@ -113,6 +119,7 @@ class World:
         h, data, _ = good[slot]
         m.write_bytes(h.load_addr, data[kwimg.PAYLOAD_AT:kwimg.PAYLOAD_AT + h.payload_size])
         m.start(reason)                                                         # with bootstub.py, which takes the request
+            # 요청을 받는 bootstub.py와 함께 쓴다.
         if self.fault == 'forgets_request':
             m.write_bytes(m.share + bootstub.REQUEST, bytes(12))
         trial = how == HOW_TRIAL
@@ -130,6 +137,7 @@ class World:
         self.start(bootstub.POWER_ON)
 
     # ---- the console
+    # ---- 콘솔
     def step(self, n=2000):
         why = self.sim.run(n)
         if why != 'max_steps':
@@ -138,6 +146,8 @@ class World:
     def read(self, seconds):
         """The output since the last call; for upload(). The time is that of the chip."""
         end = self.now() + max(1, int(seconds * 1e6))        # a rest below 1 us is a wait, too: else the time stands still for the caller
+                                                             # 1 us 미만의 나머지 시간도 기다려야 한다. 그렇지 않으면 호출자에게는
+                                                             # 시간이 멈춘다.
         while len(self.m.console.data) == 0:
             if self.now() >= end:
                 return b''
@@ -179,6 +189,7 @@ class World:
         if why != want:
             raise Wrong(f'the upload ends with {why!r}, expected {want!r}')
         self.step(20_000)                                                       # the prompt, which upload() may have read
+            # upload()가 이미 읽었을 수 있는 프롬프트
         self.m.console.data.clear()
 
 
@@ -212,16 +223,19 @@ def update(w, good):
         raise Wrong('the image that hangs prints')
     w.start(bootstub.WATCHDOG)
     w.banner('init 0, result 3, trial 0')                                       # KW_UPD_R_RETURNED
+        # KW_UPD_R_RETURNED 상태
     w.expect('boot', 'reset  watchdog\n')
     w.expect('update status', '3 fw confirmed v1', '4 fw tried v2')
     w.expect('update trial 4', '(-5)')
     w.say('its trial came back')
 
     # The good image is long: only once does it take the way over the console.
+    # 정상 이미지는 길어서 콘솔로는 한 번만 보낸다.
     w.send(good(3))
     w.say('a good image is in slot 4')
     w.write(b'update trial 4\r')
     w.banner('init 0, result 1, trial 1, cores online 3')                              # KW_UPD_R_TRIAL
+        # KW_UPD_R_TRIAL 상태
     w.expect('boot', 'reset  software\n', 'flags  request\n', 'slot 4 started (0x01), trial\n')
     w.expect('update status', f'4 fw pending v3 {len_of(good(3))} running\n')
     w.start(bootstub.WATCHDOG)
@@ -265,6 +279,7 @@ class Chip(link.Link):
         if len(w.starts) > self.starts:
             self.starts, self.silent_from = len(w.starts), w.now()
             data = b''                                                          # said before the reset
+                # 리셋 전에 출력한 내용
         elif data:
             self.silent_from = None
         elif self.silent_from is not None and w.now() - self.silent_from > w.seconds * 1_000_000:
@@ -312,6 +327,7 @@ def kw_update(w, good):
     w.power_on()
     w.banner('init 0, result 0, trial 0, cores online 3')
     # Refused on the PC: another board of this chip, by the word of the device.
+    # 장치가 알려 준 정보에 따르면 같은 칩을 쓰는 다른 보드용이므로 PC에서 거부한다.
     expect(kw(kw_changed_board(good.hang(2)), '--type', 'fw'), 1, 'is not in the list', 'Nothing was sent')
     w.say('an image for another board was not sent')
     about = data[data.index(ident.NOTE) - ident.BLOCK.size:][:ident.BLOCK.size + len(ident.NOTE)]
@@ -384,6 +400,7 @@ class Pack:
         f = self.image.facts
         base, path = f['KW_DT_CODE_RAM_BASE'], os.path.join(self.out, f'{os.getpid()}-hang.bin')
         with open(path, 'wb') as file:                                          # a vector table, then "b ." for everything
+            # 벡터 테이블 뒤에는 전부 "b ."을 둔다.
             file.write(struct.pack('<48I', f['KW_DT_DATA_RAM_BASE'] + f['KW_DT_DATA_RAM_SIZE'], *[base + 193] * 47) + HANG + more)
         data = self.pack(version, chip or self.chip, '--raw', path, '--load', str(base))
         os.unlink(path)

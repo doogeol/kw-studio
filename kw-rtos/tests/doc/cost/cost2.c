@@ -1,4 +1,5 @@
-/* Cycles of further paths of the kernel, measured on scripts/kwemu by cost2.py in the way of cost.c. */
+/* Cycles of further paths of the kernel, measured on scripts/kwemu by cost2.py in the way of cost.c.
+ * cost2.py가 cost.c와 같은 방식으로 scripts/kwemu에서 커널의 추가 경로에 걸리는 사이클 수를 잰다. */
 #include <kw/kw.h>
 #include <kw/kw_arch.h>
 #include <kw/kw_work.h>
@@ -47,7 +48,8 @@ static void run(void *arg)
     PATH(11, , (void)kw_pipe_read(&pipe, data, sizeof data, KW_NO_WAIT));
     PATH(12, , (void)kw_ring_put(&ring, data, sizeof data));
     PATH(13, , (void)kw_ring_get(&ring, data, sizeof data));
-    /* The worker is less urgent than this thread and bound to its core: a submission only queues. */
+    /* The worker is less urgent than this thread and bound to its core: a submission only queues.
+     * 작업 스레드는 이 스레드보다 우선순위가 낮고 같은 코어에 묶여 있어 제출하면 큐에 들어가기만 한다. */
     PATH(20, , (void)kw_work_submit(&wq, &work); (void)kw_work_cancel(&wq, &work));
     PATH(21, (void)kw_work_submit(&wq, &work), (void)kw_work_submit(&wq, &work));
     (void)kw_work_cancel(&wq, &work);

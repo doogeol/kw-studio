@@ -1,9 +1,11 @@
 /*
  * The DMA-330 of the Cortex-M0 program beside this file: an overlay of boards/emu_m0/board.dts. tests/emu/test_dma_pl330_m0.py
  * attaches the C model at this address. The program polls: it does not enable the line.
- */
+ * 같은 디렉터리의 Cortex-M0 프로그램이 쓰는 DMA-330이다. boards/emu_m0/board.dts의 오버레이로,
+ * tests/emu/test_dma_pl330_m0.py가 이 주소에 C 모델을 붙인다. 프로그램은 폴링하므로 라인을 켜지 않는다. */
 / {
-	/* The buffers of main.c, whose addresses are those of the programs in tests/tools/test_kwpl330.py. */
+	/* The buffers of main.c, whose addresses are those of the programs in tests/tools/test_kwpl330.py.
+	 * main.c의 버퍼다. 주소는 tests/tools/test_kwpl330.py에 있는 프로그램의 주소와 같다. */
 	buffers: memory@80000000 {
 		device_type = "memory";
 		reg = <0x80000000 0x20000>;

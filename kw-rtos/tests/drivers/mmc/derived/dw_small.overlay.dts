@@ -1,5 +1,7 @@
 /* On top of dw.overlay.dts, a derived board: an older controller with a FIFO smaller than a block, four data lines, no high
- * speed, no reset pin. */
+ * speed, no reset pin.
+ * dw.overlay.dts에 적용하는 파생 보드다. 이전 버전의 컨트롤러에 한 블록보다 작은 FIFO와 데이터 선 네 개가 있으며 고속 모드와
+ * 리셋 핀은 없다. */
 &emmc {
 	fifo-depth = <16>;
 	bus-width = <4>;

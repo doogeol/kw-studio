@@ -1,3 +1,4 @@
-/* The host simulation. A test describes its devices in an overlay:  &bus { ... };  */
+/* The host simulation. A test describes its devices in an overlay:  &bus { ... };
+ * 호스트 시뮬레이션이다. 테스트는 오버레이의 &bus { ... };에 장치를 기술한다. */
 /dts-v1/;
 #include "soc.dtsi"

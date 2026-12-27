@@ -1,5 +1,7 @@
 /* doc/trigger.md: work in step with the frames of a display. The program pends the line of the vertical sync itself and prints
- * what has run in each frame. */
+ * what has run in each frame.
+ * doc/trigger.md의 예제다. 디스플레이 프레임에 맞춰 작업한다. 프로그램이 수직 동기 라인을 직접 대기 상태로 만들고 각
+ * 프레임에서 실행된 내용을 출력한다. */
 #include "devicetree_facts.h"
 #include "doc_snip.h"
 #include <kw/drv_arch.h>
@@ -7,7 +9,8 @@
 #include <kw/kw_trig.h>
 #include <kw/kw_work.h>
 
-/* What the functions of the page have to do is their name. All of them run in handlers of one core. */
+/* What the functions of the page have to do is their name. All of them run in handlers of one core.
+ * 페이지의 각 함수 이름이 할 일을 나타낸다. 모두 한 코어의 핸들러에서 실행한다. */
 static const char *row[8];
 static uint32_t in_row;
 static void did(const char *what)

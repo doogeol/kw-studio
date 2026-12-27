@@ -1,4 +1,5 @@
-/* A derived chip: the port at another address, on another interrupt line, fed by another clock. */
+/* A derived chip: the port at another address, on another interrupt line, fed by another clock.
+ * 파생 칩은 포트 주소와 인터럽트 라인, 클록이 다르다. */
 /delete-node/ &uart0;
 
 &bus {

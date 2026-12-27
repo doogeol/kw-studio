@@ -1,3 +1,5 @@
 /* CPU with a vector base register (Cortex-M3, M4, M7): an image installs its own table, so the ROM relays no exception:
- * kw,vector-relay stays absent, and there is nothing to add to the tree. */
+ * kw,vector-relay stays absent, and there is nothing to add to the tree.
+ * 벡터 기준 주소 레지스터가 있는 CPU(Cortex-M3, M4, M7)에서는 이미지가 자체 테이블을 설치해 ROM이 예외를 전달하지 않는다.
+ * kw,vector-relay를 두지 않으며 트리에 더할 것도 없다. */
 / { cpus { }; };

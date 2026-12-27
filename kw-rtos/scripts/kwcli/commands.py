@@ -43,6 +43,7 @@ class Arg:
         self.dest = self.names[-1].lstrip('-').replace('-', '_')
         if keyword.iskeyword(self.dest):
             self.dest += '_'                        # a.from_, a.class_
+                                                    # 인자는 a.from_, a.class_다.
         self.title = ', '.join(self.names) + (f' {meta}' if meta else '') if self.option else self.meta
 
     def usage(self):
@@ -102,8 +103,10 @@ class Command:
 
 
 # ---- arguments that several commands have
+# 여러 명령이 함께 쓰는 인자
 
 DEFAULT_BOARD = 'ref_m3'                            # as KW_CROSS_BOARD of the host tree (cmake/nested.cmake)
+                                                    # 호스트 트리의 KW_CROSS_BOARD와 같다(cmake/nested.cmake).
 BOARD = Arg('board', 'board')
 BOARDS = Arg('board', 'boards; none: all of them', count='*')
 IMAGE = Arg('image', 'image; may be left out where the board has one', count='?')
@@ -271,6 +274,7 @@ COMMANDS = (
 
 
 # ---- text
+# 텍스트
 
 GLOBAL_USAGE = 'kw ' + ' '.join(a.usage() for a in GLOBAL) + ' <command>'
 STATUS = ('Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool or a part of kw-rtos is missing. '
@@ -332,6 +336,7 @@ def help_command(ctx, a):
 
 
 # ---- parser
+# 파서
 
 class Parser(argparse.ArgumentParser):
     def __init__(self, text='', **more):
@@ -371,6 +376,7 @@ def parse(argv):
     c = a.chosen
     if rest and not c.rest:
         a, rest = top.parse_args(argv), []          # "--" as argparse knows it: no more options
+                                                    # argparse의 "--"로 옵션이 더 없다는 뜻이다.
     if c.rest[:1] == '!' and not rest:
         a.parser.error(f'the words after "--" are missing: {c.rest[1:]}')
     for group in c.one_of:
@@ -406,6 +412,7 @@ def context(a):
 
 def on_signal(number, _):
     raise SystemExit(128 + number)                  # what kw has started ends on the way out
+                                                    # kw가 시작한 작업은 종료 과정에서 끝낸다.
 
 
 def main(argv):
@@ -421,6 +428,7 @@ def main(argv):
         print('kw: interrupted', file=sys.stderr)
         return 130
     except BrokenPipeError:                         # "kw ... | head"
+                                                    # "kw ... | head"로 실행한 경우
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 141
     except OSError as e:

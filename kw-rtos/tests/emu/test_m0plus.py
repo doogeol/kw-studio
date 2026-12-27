@@ -80,8 +80,10 @@ other:
                 "vtor: without the option VTOR reads as zero and the table stays at 0 (Cortex-M0)")
 
     # reset(vector_table=...) boots from another table, with or without the VTOR option
+    # VTOR 옵션 유무와 관계없이 reset(vector_table=...)으로 다른 테이블에서 부팅한다.
     table = 0x8000
     machine.write32(table, 0x20001237)           # bits 1:0 of a stack pointer do not exist
+                                                 # 스택 포인터에는 비트 1:0이 없다.
     machine.write32(table + 4, elf.symbol("other") + 1)
     machine.write32(table + 4 * 11, elf.symbol("other") + 1)
     machine.reset(table)
@@ -90,6 +92,7 @@ other:
                 "reset: MSP and PC come from the given vector table")
     console.data.clear()
     cpu.lr = elf.symbol("first_svc") + 1         # 'other' returns into the program, to its first SVC
+                                                 # 'other'가 프로그램의 첫 SVC로 돌아간다.
     finish(group, "reset with a vector table", machine, console, "222")
     group.equal(cpu.regs[4], 0, "reset: without the option VTOR reads as zero even then")
 
@@ -342,6 +345,7 @@ def test_mpu_rules(group, out):
     machine, elf, console = start(out, "mpu_rules", RULES + FAULT_HANDLER, mpu=True)
     for addr, code in ((0x20005000, 0x4770), (0x20005FFE, 0x4770), (0x20006000, 0xF800), (0x20006100, 0x4770)):
         machine.write16(addr, code)                         # BX lr; at 0x20006000 the second half of a BL
+                                                            # BX lr 명령이며 0x20006000에는 BL의 뒷부분이 있다.
     finish(group, "mpu rules", machine, console)
     group.equal(fault_log(machine, elf), [0x20006100, 0x20005FFE, 0x20005000, elf.symbol("r1")],
                 "mpu rules: no right to read, a straddling BL, a region that became execute-never, a region that was moved")
@@ -382,8 +386,11 @@ hardfault:
     cpu, region = machine.cores[0], 0x20004000
     machine.write16(region, 0x4770)
     for addr, value in ((0xE000ED9C, 0x00000010), (0xE000EDA0, 0x06000023),     # region 0: ROM, for everybody
+        # 영역 0은 모두가 쓰는 ROM이다.
                         (0xE000ED9C, 0x20000011), (0xE000EDA0, 0x0300001F),     # region 1: RAM, for everybody
+                            # 영역 1은 모두가 쓰는 RAM이다.
                         (0xE000ED9C, region | 0x12), (0xE000ED94, 1)):          # region 2, 256 bytes; no default map
+                            # 영역 2는 256바이트이며 기본 맵이 없다.
         cpu.call(elf.symbol("poke"), addr, value)
     for ap, rights in RIGHTS.items():
         for xn in (0, 1):
@@ -471,11 +478,13 @@ ctrl: .word 0
 def test_mpu_guard(group, out):
     """A stack that runs into a no-access region, regions and execute-never, and HFNMIENA."""
     for ctrl in (5, 7):                                     # ENABLE and PRIVDEFENA, then HFNMIENA as well
+                                                            # 먼저 ENABLE과 PRIVDEFENA를 설정하고 이후 HFNMIENA도 설정한다.
         machine, elf, console = start(out, "mpu_guard", GUARD, mpu=True)
         cpu = machine.cores[0]
         for base in (0x40010000, 0xE0200000):
             machine.map_ram(base, 0x100)
             machine.write16(base, 0x4770)                   # BX lr
+                                                            # BX lr 명령
         machine.write32(elf.symbol("ctrl"), ctrl)
         if ctrl == 5:
             finish(group, "mpu guard", machine, console, "xHyHz")

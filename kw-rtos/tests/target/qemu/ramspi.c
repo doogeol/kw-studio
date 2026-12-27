@@ -1,4 +1,5 @@
-/* Driver and devices of ramspi.h, by the rules of doc/drivers.md for the class. */
+/* Driver and devices of ramspi.h, by the rules of doc/drivers.md for the class.
+ * doc/drivers.md의 클래스 규칙에 따른 ramspi.h의 드라이버와 장치. */
 #include <string.h>
 #include <kw/dtcfg/ramspi.h>
 #include <kw/reg.h>
@@ -21,7 +22,8 @@ static void flash(struct ramspi_data *d, const struct kw_spi_mem_op *op)
     }
     for (i = 0u; i < op->len; i++)
         to[i] = op->opcode == 0x9Fu ? id[i % 3u] : op->opcode == 0x03u || op->opcode == 0x0Bu ? ramspi_byte(op->addr + i) :
-                op->opcode == 0x5Au ? 0xFFu : 0u;           /* no SFDP table; status registers of 0 */
+                op->opcode == 0x5Au ? 0xFFu : 0u;           /* no SFDP table; status registers of 0
+                                                             * SFDP 표가 없고 상태 레지스터는 0이다 */
 }
 
 static int ramspi_transfer(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n)

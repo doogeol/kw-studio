@@ -7,6 +7,7 @@ two cores succeeds on both, as on a real chip without the monitor.
 from .bus import PAGE
 
 GRANULE = 3                                       # log2 of the bytes that one tag stands for (8 bytes)
+                                                  # 태그 하나가 나타내는 바이트 수(8바이트)의 log2
 
 
 class GlobalMonitor:

@@ -1,5 +1,7 @@
 /* kw_vfmt(): every conversion against its expected text and against snprintf() of the host, the two kinds of output
- * (a buffer that is emptied, a buffer that ends), and what must not be read or written. */
+ * (a buffer that is emptied, a buffer that ends), and what must not be read or written.
+ * kw_vfmt()의 각 변환을 예상 텍스트 및 호스트 snprintf()와 비교한다. 비우며 쓰는 버퍼와 끝에서 멈추는 버퍼의 두 출력 방식,
+ * 읽거나 쓰면 안 되는 곳도 검사한다. */
 #include <limits.h>
 #include <kw/fmt.h>
 #include <kw/kw_err.h>
@@ -7,7 +9,8 @@
 
 #define GUARD 0x5A
 
-/* As kw_vsnprintf() does it: no flush(), one byte kept back for the NUL. */
+/* As kw_vsnprintf() does it: no flush(), one byte kept back for the NUL.
+ * kw_vsnprintf()처럼 flush() 없이 NUL을 위해 한 바이트를 남긴다. */
 static int to_string(char *buf, uint32_t size, const char *fmt, ...)
 {
     uint32_t cap = size - 1 < 65535u ? size - 1 : 65535u;
@@ -23,14 +26,17 @@ static int to_string(char *buf, uint32_t size, const char *fmt, ...)
     return n;
 }
 
-/* As kw_vprint() does it: pieces of at most `cap` characters to a writer that can fail. */
+/* As kw_vprint() does it: pieces of at most `cap` characters to a writer that can fail.
+ * kw_vprint()처럼 실패할 수 있는 출력 함수에 최대 cap자씩 넘긴다. */
 struct sink {
     struct kw_fmt_out o;
     char buf[32];
-    char text[512];                     /* what the writer got */
-    uint32_t total, calls, empty;       /* characters; writes; calls of flush() with nothing in the buffer */
-    uint32_t size[64];                  /* of every write */
-    uint32_t fail_at;                   /* number of the write that fails, from 1; 0: none */
+    char text[512];                     /* what the writer got / 출력 함수가 받은 내용 */
+    uint32_t total, calls, empty;       /* characters; writes; calls of flush() with nothing in the buffer
+                                         * 문자 수, 쓰기 횟수, 빈 버퍼로 flush()를 호출한 횟수 */
+    uint32_t size[64];                  /* of every write / 각 쓰기에 해당하는 값 */
+    uint32_t fail_at;                   /* number of the write that fails, from 1; 0: none
+                                         * 실패할 쓰기의 번호다. 1부터 세며 0이면 실패하지 않는다. */
     int err;
 };
 
@@ -74,26 +80,30 @@ static int to_sink(struct sink *k, uint32_t cap, uint32_t fail_at, const char *f
     va_start(ap, fmt);
     n = kw_vfmt(&k->o, fmt, ap);
     va_end(ap);
-    CHECK(k->o.len == 0);               /* the last flush() has emptied it */
+    CHECK(k->o.len == 0);               /* the last flush() has emptied it / 마지막 flush()에서 비웠다. */
     return k->err ? -1 : n;
 }
 
-/* The two calls above kw_vfmt(). Without the attribute of kw_snprintf(): the texts hold formats that the compiler warns of. */
+/* The two calls above kw_vfmt(). Without the attribute of kw_snprintf(): the texts hold formats that the compiler warns of.
+ * kw_vfmt()를 호출하는 상위 함수 두 개다. 텍스트에 컴파일러가 경고하는 형식이 있어 kw_snprintf()의 속성을 뺀다. */
 static int (*text_of)(char *buf, size_t size, const char *fmt, ...) = kw_snprintf;
 
 static char printed[600];
-static uint32_t printed_len, print_calls, print_fail;           /* print_fail: number of the call that fails, from 1; 0: none */
+static uint32_t printed_len, print_calls, print_fail;           /* print_fail: number of the call that fails, from 1; 0: none
+                                                                 * print_fail은 실패할 호출의 번호다. 1부터 세며 0이면 실패하지
+                                                                 * 않는다. */
 
 static int print_piece(void *ctx, const char *buf, uint32_t len)
 {
     CHECK(ctx == printed && len >= 1u && len <= 32u);
     if (++print_calls == print_fail)
         return KW_EIO;
-    CHECK(print_fail == 0u || print_calls < print_fail);        /* no piece behind the one that failed */
+    CHECK(print_fail == 0u || print_calls < print_fail);        /* no piece behind the one that failed
+                                                                 * 실패한 조각 뒤에는 더 보내지 않는다. */
     if (printed_len + len <= sizeof(printed))
         memcpy(printed + printed_len, buf, len);
     printed_len += len;
-    return (int)len;                                            /* a positive result is no error */
+    return (int)len;                                            /* a positive result is no error / 양수 결과는 오류가 아니다. */
 }
 
 static int print_text(const char *fmt, ...)
@@ -108,7 +118,8 @@ static int print_text(const char *fmt, ...)
     return n;
 }
 
-/* The text and the returned length, through both kinds of output and through the two calls above them. */
+/* The text and the returned length, through both kinds of output and through the two calls above them.
+ * 두 출력 방식과 그 위의 호출 두 개를 거쳐 텍스트와 반환 길이를 확인한다. */
 #define EXPECT_TEXT(want, ...) do { \
         char b_[128]; \
         struct sink k_; \
@@ -133,7 +144,8 @@ static void test_fmt_unknown(void)
     EXPECT_TEXT("50 %-08", "%d %-08", 50);
     EXPECT_TEXT("%l", "%l");
     EXPECT_TEXT("%lq", "%lq");
-    tail[1] = 0;                        /* nothing behind the end of the format is looked at */
+    tail[1] = 0;                        /* nothing behind the end of the format is looked at
+                                         * 형식 문자열이 끝난 뒤는 전혀 읽지 않는다. */
     tail[2] = 'd';
     EXPECT_TEXT("%", tail);
 #if !KW_CFG_FMT_LL
@@ -156,7 +168,8 @@ static void test_fmt_64(void)
 }
 #endif
 
-/* snprintf(NULL, 0, ...): the length alone. */
+/* snprintf(NULL, 0, ...): the length alone.
+ * snprintf(NULL, 0, ...)은 길이만 구한다. */
 static int to_nothing(const char *fmt, ...)
 {
     struct kw_fmt_out o = { NULL, 0, 0, NULL, NULL };
@@ -186,7 +199,7 @@ static void test_fmt_truncation(void)
     }
     {
         static char big[70000];
-        CHECK(to_string(big, sizeof(big), "%66000d", 1) == 66000);          /* counted beyond 65,535 */
+        CHECK(to_string(big, sizeof(big), "%66000d", 1) == 66000);          /* counted beyond 65,535 / 65,535를 넘어 계속 센다. */
         CHECK(strlen(big) == 65535);
     }
     CHECK(to_nothing("%s: %d", "no buffer", 12) == 13);
@@ -198,19 +211,23 @@ static void test_fmt_flush(void)
     char want[128];
     uint32_t cap, i;
 
-    CHECK(to_sink(&k, 32, 0, "%070d", 1) == 70);                /* as a printf() of 70 characters */
+    CHECK(to_sink(&k, 32, 0, "%070d", 1) == 70);                /* as a printf() of 70 characters
+                                                                 * 문자 70개를 출력하는 printf()처럼 처리한다. */
     CHECK(k.calls == 3 && k.size[0] == 32 && k.size[1] == 32 && k.size[2] == 6 && k.empty == 0);
-    CHECK(to_sink(&k, 32, 0, "%64s", "x") == 64);               /* no call for nothing behind a full buffer */
+    CHECK(to_sink(&k, 32, 0, "%64s", "x") == 64);               /* no call for nothing behind a full buffer
+                                                                 * 버퍼가 꽉 찼고 뒤에 아무것도 없으면 빈 호출을 하지 않는다. */
     CHECK(k.calls == 2 && k.size[1] == 32 && k.empty == 0);
     CHECK(to_sink(&k, 32, 0, "%s", "") == 0);
-    CHECK(k.calls == 0 && k.empty == 1);                        /* the one call at the end */
+    CHECK(k.calls == 0 && k.empty == 1);                        /* the one call at the end / 끝에서 한 번 호출한다. */
     CHECK(to_sink(&k, 32, 0, "%d\n", 12345) == 6 && k.calls == 1);
 
-    for (i = 1; i <= 3; i++) {                                  /* the first, a middle and the last write fail */
+    for (i = 1; i <= 3; i++) {                                  /* the first, a middle and the last write fail
+                                                                 * 첫 번째, 중간, 마지막 쓰기를 각각 실패시킨다. */
         CHECK(to_sink(&k, 32, i, "%070d", 1) == -1);
         CHECK(k.calls == i && k.total == 32 * (i - 1));
     }
-    for (cap = 1; cap <= sizeof(k.buf); cap++) {                /* where the pieces end does not show */
+    for (cap = 1; cap <= sizeof(k.buf); cap++) {                /* where the pieces end does not show
+                                                                 * 조각의 경계가 드러나지 않는다. */
         snprintf(want, sizeof(want), "%-9s|%08d|%.4s|%3u%%\n", "name", -1234, "abcdef", 7u);
         CHECK(to_sink(&k, cap, 0, "%-9s|%08d|%.4s|%3u%%\n", "name", -1234, "abcdef", 7u) == (int)strlen(want));
         CHECK(strcmp(k.text, want) == 0);
@@ -224,7 +241,8 @@ static int stuck_flush(struct kw_fmt_out *o)
     return -1;
 }
 
-/* A flush() that does not empty the buffer: nothing is written behind its end and the call returns. */
+/* A flush() that does not empty the buffer: nothing is written behind its end and the call returns.
+ * flush()가 버퍼를 비우지 않아도 끝을 넘어 쓰지 않고 호출이 반환한다. */
 static int to_stuck(char *buf, uint32_t cap, uint32_t *calls, const char *fmt, ...)
 {
     struct kw_fmt_out o = { buf, 0, (uint16_t)cap, stuck_flush, calls };
@@ -249,7 +267,8 @@ static void test_fmt_stuck(void)
     CHECK(to_stuck(buf, 0, &calls, "%d", 1) == 1 && buf[0] == ' ');
 }
 
-/* 20,000 random conversions against snprintf() of the host. */
+/* 20,000 random conversions against snprintf() of the host.
+ * 무작위 변환 20,000건을 호스트의 snprintf()와 비교한다. */
 static void test_fmt_random(void)
 {
     static const char conv[] = "diuxXcs%";
@@ -275,7 +294,8 @@ static void test_fmt_random(void)
         if ((r >> 14 & 1) && c != '%')
             fmt[n++] = '-';
         else if ((r >> 15 & 1) && c != 's' && c != 'c' && c != '%')
-            fmt[n++] = '0';                                     /* undefined in C for the others */
+            fmt[n++] = '0';                                     /* undefined in C for the others
+                                                                 * 그 외의 경우 C에서 동작이 정의되지 않는다. */
         if (star)
             fmt[n++] = '*';
         else if (width)
@@ -306,7 +326,8 @@ static void test_fmt_random(void)
     CHECK(bad == 0);
 }
 
-/* kw_vsnprintf() for every size against the host, kw_vprint() at the borders of its buffer, and the first error of put(). */
+/* kw_vsnprintf() for every size against the host, kw_vprint() at the borders of its buffer, and the first error of put().
+ * 모든 크기에서 kw_vsnprintf()를 호스트와 비교하고 버퍼 경계에서 kw_vprint()와 put()의 첫 오류를 확인한다. */
 static void test_text_calls(void)
 {
     static const char *const formats[] = { "%s", "x%d", "%-10s|", "%s%%" };
@@ -321,7 +342,8 @@ static void test_text_calls(void)
         CHECK(memcmp(have, want, sizeof(have)) == 0);
     }
     CHECK(kw_snprintf(NULL, 0, "%s", formats[2]) == 6);
-    CHECK(text_of(have, 70000, "%s", "whole") == 5 && strcmp(have, "whole") == 0);      /* larger than the formatter counts */
+    CHECK(text_of(have, 70000, "%s", "whole") == 5 && strcmp(have, "whole") == 0);      /* larger than the formatter counts
+         * 포매터가 세는 범위보다 크다. */
     for (n = 0; n <= 100u; n++) {
         CHECK(print_text("%*s", (int)n, "") == (int)n && printed_len == n && print_calls == (n + 31u) / 32u);
         for (i = 0; i < n; i++)

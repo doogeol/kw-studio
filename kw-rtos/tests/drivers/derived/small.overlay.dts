@@ -1,4 +1,5 @@
-/* A smaller derived chip: one UART, no watchdog, and the clocks 4 to 6 of both and of nobody do not exist. */
+/* A smaller derived chip: one UART, no watchdog, and the clocks 4 to 6 of both and of nobody do not exist.
+ * 더 작은 파생 칩이다. UART 하나만 있고 워치독이 없다. 빠진 두 장치와 아무도 쓰지 않는 클록 4~6도 없다. */
 / {
 	aliases {
 		/delete-property/ uart1;

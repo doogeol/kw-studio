@@ -24,6 +24,7 @@ const struct kw_driver kw_drv_xx = {
 WITH_TABLE = GOOD.replace('const struct kw_driver', 'const struct kw_thing_ops xx_api = { xx_go };\nconst struct kw_driver').replace(
     '.probe = xx_probe,', '.probe = xx_probe, .api = &xx_api,')
 LOCKED = '.probe = xx_probe, .suspend = xx_down, .remove = xx_down,'     # what a driver with a lock names
+    # 잠금이 있는 드라이버가 지정하는 항목
 DOWN = 'static int xx_down(const struct kw_device *dev) { kw_drv_mutex_lock(&D(dev)->lock); kw_drv_mutex_unlock(&D(dev)->lock); return 0; }\n'
 STOP = 'static void xx_quiet(const struct kw_device *dev)\n{\n    kw_drv_mutex_lock(&D(dev)->lock);\n}\n'
 GO = ('static int xx_go(const struct kw_device *dev)\n{\n    int r = kw_dev_is_ready(dev) ? KW_OK : KW_ENODEV;\n\n'
@@ -38,6 +39,7 @@ def body(text, more):
 
 
 CASES = [   # (rule, line the message must name, text to insert after line 2, or a function of the good file)
+            # (규칙, 메시지에 표시할 줄, 2행 뒤에 삽입할 텍스트 또는 정상 파일에 적용할 함수) 순이다.
     ('reg-only', 3, 'static volatile int flag;\n'),
     ('reg-only', 3, 'static int peek(void) { return *(int *)0x40001000; }\n'),
     ('no-asm', 3, 'static void nop(void) { __asm__("nop"); }\n'),
@@ -77,6 +79,7 @@ class Lint(unittest.TestCase):
         self.assertEqual(self.run_on(GOOD), [])
         self.assertEqual(self.run_on(body(GOOD, DOWN + ISR).replace('.probe = xx_probe,', LOCKED)), [])
         # an operation asks before it takes the lock; suspend, remove and what they call cannot
+        # 연산은 잠금을 잡기 전에 확인한다. suspend와 remove 및 이들이 호출하는 함수는 그렇게 할 수 없다.
         calls = 'static int xx_down(const struct kw_device *dev) { xx_quiet(dev); return 0; }\n'
         self.assertEqual(self.run_on(body(GOOD, STOP + calls + GO).replace('.probe = xx_probe,', LOCKED)), [])
 

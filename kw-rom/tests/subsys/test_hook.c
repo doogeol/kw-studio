@@ -1,7 +1,11 @@
 /* T11: the hooks whose presence changes the ROM: rom_sig_check() (contract 2.4) and rom_floor() (contract 4.6). The
  * signature scheme here is a private one for this test, not a real one: 0x8001, length 4, CRC-32 over header bytes 0..123
  * and the payload, XOR a "key". What it proves is that the hook gets the header as it was checked, the payload and the
- * block at the right places, from storage and from the stream. */
+ * block at the right places, from storage and from the stream.
+ * T11에서 검사할 두 훅은 구현 여부에 따라 ROM 동작을 바꾸는 rom_sig_check()(규약 2.4)와 rom_floor()(규약 4.6)다. 여기서는 이
+ * 테스트 전용으로 만든 가짜 서명 방식을 쓴다. 방식은 0x8001, 길이는 4다. 헤더의 0..123 바이트와 페이로드에 대해 CRC-32를
+ * 계산한 뒤 "키"와 XOR한다. 저장 장치와 스트림에서 각각 읽었을 때 훅이 검사 당시 그대로의 헤더와 페이로드, 서명 블록을 올바른
+ * 위치에서 받는지 확인한다. */
 #include "harness.h"
 #include "tests.h"
 #include "mkimg.h"
@@ -11,7 +15,8 @@
 #define KEY    0x5EC2E700u
 
 static uint32_t floor_bl1, floor_fw, calls;
-static int strict;                      /* 0: every block is accepted, for the other tests of this program */
+static int strict;                      /* 0: every block is accepted, for the other tests of this program
+                                         * 0이면 이 프로그램의 다른 테스트를 위해 모든 블록을 허용한다 */
 static int need_block;
 
 uint32_t t_floor(uint32_t type)
@@ -59,7 +64,7 @@ static void signatures(void)
 
     for (medium = 1; medium <= 4; medium++) {
         if (medium == 2)
-            continue;                                   /* this ROM reads the boot areas */
+            continue;                                   /* this ROM reads the boot areas / 이 ROM은 부트 영역을 읽는다 */
         for (n = 0; n < 2; n++) {
             slot = medium == 4 ? 0 : slot_type[n];
             world_new();
@@ -76,7 +81,7 @@ static void signatures(void)
             t_case("medium %u, type %u: good signature", medium, n + 1);
             sign(file, &i);
             calls = 0;
-            boot();                                     /* checks flags 3 and 4 */
+            boot();                                     /* checks flags 3 and 4 / 플래그 3과 4를 검사한다 */
             expect_start(medium, slot, slot ? 3 : 4, 0);
             CHECK(calls == 1, "the hook was called %u times", calls);
 
@@ -91,7 +96,7 @@ static void signatures(void)
 
             t_case("medium %u, type %u: another header signed", medium, n + 1);
             sign(file, &i);
-            put32(file + 40, 1);                        /* the stamp, with a good header CRC */
+            put32(file + 40, 1);                        /* the stamp, with a good header CRC / 헤더 CRC가 올바른 스탬프 */
             put32(file + 124, t_crc32(file, 124));
             boot();
             CHECK(run.outcome == GAVE_UP, "it was started");

@@ -21,11 +21,17 @@ from kwsim import KwSim
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 START, WRITE, READ, STOP = 1, 2, 3, 4                       # enum xi2c_model_ext
+                                                            # enum xi2c_model_ext 열거형
 ENTRY = 12                                                  # cycles from the interrupt to the first instruction, Cortex-M3
+                                                            # Cortex-M3에서 인터럽트부터 첫 명령까지 걸리는 사이클 수
 # Most cycles of the handler of the driver, first instruction to return, and of the whole interrupt: what was measured with
 # GCC 13.3, + 5 %; with another compiler they are printed, not tested. (kind of the CPU, cores of the image): {path: cycles}.
 # Paths with a call into the kernel, and those of two cores, whose locks are most of the time, are printed only.
+# 드라이버 핸들러(첫 명령부터 반환까지)와 전체 인터럽트의 최대 사이클 수다. GCC 13.3에서 측정한 값에 5%를 더했다. 다른
+# 컴파일러에서는 출력만 한다. (CPU 종류, 이미지의 코어 수)마다 {경로: 사이클 수}를 둔다. 커널을 호출하는 경로와 잠금에 대부분의
+# 시간을 쓰는 듀얼 코어 경로도 출력만 한다.
 CM3 = 0x03                                                  # KW_CPU_KIND_CM3
+                                                            # KW_CPU_KIND_CM3 종류
 LIMITS = {
     (CM3, 1): {
         'address, write': 358, 'last SUB byte, one unit, function gives the room': 807, 'byte stored inside a block': 103,
@@ -76,18 +82,22 @@ class Bus:
         with open(os.path.join(os.path.dirname(image.path), 'kw_autoconf.h'), encoding='utf-8') as f:
             self.cpu = int(re.search(r'^#define KW_CPU_KIND (0x[0-9A-Fa-f]+)', f.read(), re.M)[1], 0)
         self.m.map_ram(0x40010000, 0x20)                    # the clock controller
+                                                            # 클록 컨트롤러
         self.sim = Levels(self.m, library, cycles_per_us=6)
         self.model = self.sim.attach('xi2c', facts['REG_BASE'], facts['REG_SIZE'], irqs=[facts['IRQ']], params=[6_000_000])
         self.lib = self.sim.lib
         self.result = ctypes.c_int()
         self.isr, self.entry, self.runs = self.m.fw.symbol('xi2c_isr') & ~1, None, []
         self.marks = {}                                     # address: name, for the first time it is reached in a run
+                                                            # 한 번 실행할 때 각 주소에 처음 도달하면 쓸 이름
         self.exception, self.begin, self.whole = 16 + facts['IRQ'], None, []
         self.m.trace = self.trace
         self.until(lambda: self.m.var('ready') == 1, 'the start of the firmware')
 
     # Cycles on core 0. runs: of the handler of the driver, from its first instruction to its return, with {mark: cycles from
     # the first instruction}. whole: of the exception, from the interrupt to the next instruction of the thread.
+    # 코어 0의 사이클 수다. runs는 드라이버 핸들러의 첫 명령부터 반환까지이며 {표시: 첫 명령 이후 사이클 수}도 기록한다. whole은
+    # 인터럽트 발생부터 스레드의 다음 명령까지 예외 전체를 잰다.
     def trace(self, index, pc, text):
         if index:
             return
@@ -434,6 +444,7 @@ def main():
         bus = Bus(a.stub, image, library, a.schedule)
         examples(bus)
         for _ in range(3):                                  # a tick may fall into a run
+                                                            # 실행 중에 틱이 끼어들 수 있다.
             cycles(bus, False, table)
         random_buffer(bus, a.exchanges)
         bus.want(3)

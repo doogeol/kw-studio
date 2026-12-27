@@ -2,11 +2,13 @@ One channel; the invented block says "done" and moves nothing.
 == include
 #include <kw/drivers/dma.h>
 == part
-    struct kw_dma_ctlr ctlr;        /* first member: the class finds it at dev->data */
+    struct kw_dma_ctlr ctlr;        /* first member: the class finds it at dev->data
+                                     * 첫 멤버다. 클래스가 dev->data에서 찾는다. */
 == members
-    uint32_t len;                   /* bytes of the transfer that runs */
+    uint32_t len;                   /* bytes of the transfer that runs / 진행 중인 전송의 바이트 수 */
 == isr
-/* Returns 1 if the interrupt was one of this device. */
+/* Returns 1 if the interrupt was one of this device.
+ * 이 장치의 인터럽트였으면 1을 반환한다. */
 static int @NAME@_isr(const struct kw_device *dev)
 {
     struct @NAME@_data *d = dev->data;
@@ -22,10 +24,12 @@ static int @NAME@_isr(const struct kw_device *dev)
     return work;
 }
 == ops
-/* The class calls all of them with the lock of the controller held. */
+/* The class calls all of them with the lock of the controller held.
+ * 클래스가 컨트롤러 락을 잡은 채 모두 호출한다. */
 static int @NAME@_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
 {
-    /* First: is it the class that calls, and may a bus master go to these addresses? kw/drivers/dma.h */
+    /* First: is it the class that calls, and may a bus master go to these addresses? kw/drivers/dma.h
+     * 먼저 호출자가 클래스인지, 버스 마스터가 이 주소들에 접근해도 되는지 확인한다(kw/drivers/dma.h). */
     int r = KW_DMA_ISSUE(@UP@_ANY_CLOSED, dev, chan, x, wl, @UP@_CLOSED_LO, @UP@_CLOSED_HI);
     struct @NAME@_data *d = dev->data;
 
@@ -42,7 +46,8 @@ static int @NAME@_start(const struct kw_device *dev, uint32_t chan, const struct
 
 static int @NAME@_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
-    /* First: a channel that is not there? The class never asks for one. */
+    /* First: a channel that is not there? The class never asks for one.
+     * 먼저 존재하지 않는 채널인지 확인한다. 클래스는 그런 채널을 요청하지 않는다. */
     if (KW_DMA_SLOT(@UP@_ANY_CLOSED, dev, chan, 1u) != KW_OK)
         return KW_EGUARD;
 
@@ -70,12 +75,13 @@ struct kw_dma_ops
 		#dma-cells = <2>;
 == probe
     struct @NAME@_data *d = dev->data;
-    int r = KW_DMA_LIFE(@UP@_ANY_CLOSED, dev, KW_DMA_LIFE_START);       /* is it the driver core that calls? */
+    int r = KW_DMA_LIFE(@UP@_ANY_CLOSED, dev, KW_DMA_LIFE_START);       /* is it the driver core that calls?
+         * 호출자가 드라이버 코어인지 확인한다. */
 
     if (r != KW_OK)
         return r;
     d->ctlr.nchan = 1;
-    d->ctlr.bursts = 1;                     /* single units only */
+    d->ctlr.bursts = 1;                     /* single units only / 단일 단위만 허용한다. */
     d->ctlr.burst_bytes = 0xFFFFu;
     return @NAME@_hw_init(dev);
 == resume

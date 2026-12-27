@@ -35,6 +35,7 @@ def read_text(path):
         text = data.decode('utf-8')
     except UnicodeDecodeError as e:
         # Of a preprocessed file the message names the file that was written by hand, if that has the bad byte, too.
+        # 전처리 전의 원본 파일에도 잘못된 바이트가 있으면 메시지에 그 파일 이름을 표시한다.
         before = data[:e.start].decode('utf-8')
         origin = Source(before + '?', path).where[-1][0]
         if os.path.isfile(origin) and not os.path.samefile(origin, path):
@@ -56,6 +57,7 @@ def expand_includes(path, incdirs, stack=(), files=None):
     out = ['# 1 "%s"\n' % path]
     i, n, seg = 0, len(text), 0
     logical, first, start = path, 1, 0      # file named by the last line marker, number and position of the line after it
+                                            # 마지막 줄 표시자가 가리키는 파일과 그 다음 줄의 번호 및 위치
     while i < n:
         c = text[i]
         if c == '"':

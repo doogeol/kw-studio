@@ -27,8 +27,10 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 IMAGE, MEDIUM, STREAM = 'subsys/boot/bl1_image.c', 'subsys/boot/bl1_medium.c', 'subsys/stream/stream.c'
 MMC, NOR = 'drivers/mmc/mmc_core.c', 'drivers/flash/spi_nor.c'
 SECONDS = 1800                          # wall clock, only for a program that hangs
+                                        # 실제 경과 시간으로, 프로그램이 멈췄을 때만 쓴다
 
 # name -> [(file, text of the condition that becomes 0)]; a third text takes the place of a guard that is no condition
+# 이름 -> [(파일, 0으로 바꿀 조건의 텍스트)]. 가드가 조건식이 아니면 세 번째 텍스트로 가드를 교체한다
 GUARDS = {
     'R1 sizes': [(IMAGE, 'h->payload_size - 8u > max - 8u || h->sig_size > 4096u')],
     'R1 window': [(IMAGE, '''total > max || (h->load_addr & 3u) || h->load_addr - KW_DT_CODE_RAM_BASE > KW_BL1_BASE - KW_DT_CODE_RAM_BASE ||
@@ -65,6 +67,7 @@ GUARDS = {
     'stream end': [(STREAM, 'blk >= KW_SLOT_FW >> 9')],
 }
 ALONE = {               # name -> (guard, whether T16 has a forbidden access, whether an image starts or a word is written)
+                        # 이름별로 (보호 검사, T16의 금지된 접근 여부, 이미지 시작 또는 워드 기록 여부)를 둔다.
     'eMMC byte test': ([(MMC, '!block(dev, KW_BL1_LBA_ODD, bl1_blk)')], True, False),
     'eMMC sector test': ([(MMC, '(mmc_state[0] & BY_SECTOR) && !(lba & 511u) && block(dev, lba + 1u, dst)')], False, False),
     'NOR repeat': ([(MEDIUM, 'w[0] == h->magic && w[31] == h->hdr_crc')], True, True),
@@ -78,6 +81,7 @@ PAIRS = (('R1', 'R4'), ('R1 entry', 'R4 entry'), ('R2 blocks', 'R3 eMMC block'),
 
 def run(command):
     # The sanitizer ends a program without the names in its report: looking them up was seen to hang.
+    # 이름 조회 중 멈춘 적이 있어 새니타이저는 보고서에 이름을 넣지 않고 프로그램을 종료한다.
     p = subprocess.run(command, env=dict(os.environ, ASAN_OPTIONS='symbolize=0'), stdin=subprocess.DEVNULL,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', timeout=SECONDS)
     return p.returncode, p.stdout

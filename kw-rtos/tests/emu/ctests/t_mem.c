@@ -1,5 +1,7 @@
 /* memcpy, memmove, memset, memcmp, strlen, strcmp and strcpy written here (byte loops and word-at-a-time
- * versions), tried at every alignment and length around the word boundaries, with overlap for memmove. */
+ * versions), tried at every alignment and length around the word boundaries, with overlap for memmove.
+ * 여기서 memcpy, memmove, memset, memcmp, strlen, strcmp, strcpy를 바이트 루프와 워드 단위 방식으로 구현한다. 워드 경계 주변의
+ * 모든 정렬과 길이로 시험하고 memmove는 영역이 겹칠 때도 시험한다. */
 #include "out.h"
 
 #define SIZE 96
@@ -14,7 +16,8 @@ static NOINLINE void *copy_bytes(void *d, const void *s, size_t n)
     return d;
 }
 
-static NOINLINE void *copy_words(void *d, const void *s, size_t n)     /* aligns the destination first */
+static NOINLINE void *copy_words(void *d, const void *s, size_t n)     /* aligns the destination first
+     * 먼저 목적지를 정렬한다. */
 {
     uint8_t *to = d;
     const uint8_t *from = s;
@@ -131,7 +134,8 @@ int test_main(void)
 
                 reset();
                 copy_bytes(dst, src, SIZE);
-                move_bytes(dst + 8 + to, dst + 8 + from, n);            /* overlapping, both directions */
+                move_bytes(dst + 8 + to, dst + 8 + from, n);            /* overlapping, both directions
+                     * 양방향으로 겹치는 경우 */
                 for (unsigned i = 0; i < n; i++)
                     bad += dst[8 + to + i] != src[8 + from + i];
                 hmove = mix(hmove, hash_all(dst));

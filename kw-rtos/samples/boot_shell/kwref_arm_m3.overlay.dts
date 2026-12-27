@@ -1,7 +1,8 @@
 /*
  * What the sample boot_shell needs of the chip: clocks, UART, SPI controller, eMMC host. The flash works without DMA. No driver of a
  * device that is off comes into the image. The watchdog is off as well: no loader of this chip knows one yet.
- */
+ * boot_shell 샘플에 필요한 칩 기능은 클록, UART, SPI 컨트롤러, eMMC 호스트다. 플래시는 DMA 없이 동작한다. 꺼진 장치의
+ * 드라이버는 이미지에 넣지 않는다. 이 칩의 로더가 아직 watchdog을 지원하지 않아 이 기능도 끈다. */
 &i2c0 {
 	status = "disabled";
 };

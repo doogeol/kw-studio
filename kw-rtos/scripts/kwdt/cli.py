@@ -85,6 +85,7 @@ def main(argv=None):
     own = os.path.join(args.out_dir, 'kw', 'dtcfg')
     for fname in sorted(os.listdir(own)) if os.path.isdir(own) else ():
         path = os.path.join(own, fname)     # of an earlier run: it would hide the common file of a binding that has no table now
+                                            # 이전 실행의 파일이다. 지금은 표가 없는 바인딩의 공통 파일을 가리게 된다.
         if 'kw/dtcfg/' + fname not in outs and fname.endswith('.h') and is_of_image(path):
             os.remove(path)
     for fname, text in sorted(outs.items()):

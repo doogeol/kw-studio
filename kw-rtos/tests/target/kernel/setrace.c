@@ -1,6 +1,8 @@
 /* kw_atomic_set() against kw_atomic_add() of the other core: core 0 adds 1 for ever, core 1 stores v and must read a
  * value >= v afterwards. With PLAIN_SET the store is a plain one, as a control: some of them get lost when they fall
- * between the load and the store of an addition. */
+ * between the load and the store of an addition.
+ * kw_atomic_set()과 다른 코어의 kw_atomic_add()가 경합한다. 코어 0은 계속 1을 더하고 코어 1은 v를 저장한 뒤 v 이상의 값(>=
+ * v)을 읽어야 한다. 대조군 PLAIN_SET은 일반 저장을 쓰므로 덧셈의 읽기와 쓰기 사이에 끼어든 일부 저장이 유실된다. */
 #include "test_image.h"
 
 KW_USED volatile uint32_t sets, lost;

@@ -72,6 +72,7 @@ def riscv_fault(w):
         return names[w]
     if w & 0x7F == 0x73 and w >> 12 & 3 and w >> 20 in (0x300, 0x304):
         reads_only = w >> 12 & 3 != 1 and not w >> 15 & 31      # csrrs / csrrc with x0
+                                                                # x0을 쓰는 csrrs / csrrc
         return None if reads_only else 'write to mstatus or mie'
     return None
 

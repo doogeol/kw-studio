@@ -1,7 +1,8 @@
 /*
  * Clocks for an eMMC host on a board of the simulator: the clock of the registers has a gate, whose controller the runner
  * replaces by plain memory; that of the card side always runs.
- */
+ * 시뮬레이터 보드의 eMMC 호스트 클록이다. 레지스터 클록에는 게이트가 있고 실행기가 그 컨트롤러를 일반 메모리로 대체한다. 카드
+ * 쪽 클록은 항상 동작한다. */
 / {
 	aliases {
 		mmc0 = &emmc0;

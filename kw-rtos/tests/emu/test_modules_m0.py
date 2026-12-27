@@ -44,18 +44,24 @@ KINDS = {'cortex-m0': 'KW_CPU_KIND_CM0', 'cortex-m3': 'KW_CPU_KIND_CM3'}
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
 OPTIONS = ('KW_CFG_MODULES=1 KW_CFG_SHELL=0 KW_CFG_FS=0 KW_CFG_WORKQ=0 KW_CFG_DRIVER_MODEL=0 KW_CFG_DRIVER_MODULES=0 '
            'KW_CFG_LOCK_STATS=1').split()              # fw.c defines the locks: not in place
+                                                       # fw.c가 잠금을 정의하므로 제자리 구현은 쓰지 않는다.
 ONE_CORE = ('-DKW_CFG_NUM_CORES=1',)
 LOADER = ('subsys/module/kw_module.c', 'subsys/module/kw_export.c', 'lib/utils/kw_crc.c')
 LIBGCC = ('lib/libgcc/kw_libgcc.c', 'lib/libgcc/kw_libgcc64.c', 'lib/libgcc/kw_libgcc64s.c')      # their export lines
+    # 각 항목의 내보내기 행
 MODULES = {'tmod': ('tmod_a.c', 'tmod_b.c'), 'tapp': ('tapp.c',), 'tbad': ('tbad.c',), 'tobj': ('tobj.c',),
            'tother': ('tother.c',), 'tmain': ('tmain.c',)}
 MAIN = ('--type', 'app', '--name', 'tmain', '--stack', '1024')                  # tmain has no KW_APP()
+    # tmain에는 KW_APP()이 없다.
 OFFSETS, CHUNKS = (0, 8, 1000, 4112), (0x10000, 1, 7, 64)
 KW_EAGAIN, KW_EINVAL, KW_ENOMEM, KW_EBUSY, KW_EEXIST, KW_ENOEXEC, KW_EVERSION, KW_ENOSYM = -2, -3, -6, -7, -8, -9, -10, -16
 MAX_STEPS = 3_000_000                       # of one call into the firmware; the longest needs a third
+                                            # 펌웨어를 한 번 호출할 때의 한도다. 가장 긴 호출도 1/3이면 된다.
 RUN_CPU, DEFECT_CPU = 240, 60               # seconds of processor time: the whole run without the defects; one defect
+                                            # 프로세서 시간(초)이다. 결함이 없는 전체 실행과 결함 하나당 시간이다.
 
 # Planted defects: (what is wrong, file, text, text in its place). The first ones are in the fix-ups.
+# 심어 둔 결함은 (잘못된 점, 파일, 원문, 대체문) 순이다. 앞쪽 결함은 주소 보정에 있다.
 DEFECTS = (
     ('the key stays in the slot', LOADER[0], '        w = 0;\n    }\n    *p = w + ld->cur;', '    }\n    *p = w + ld->cur;'),
     ('the addend of a fix-up is lost', LOADER[0], '*p = w + ld->cur;', '*p = ld->cur;'),
@@ -206,12 +212,14 @@ def fault(cpu, why):
 class Firmware:
     """A machine with one test firmware in it. There is no start code: load_elf() writes .data, this class clears .bss."""
     FILE, STACK = 0x2000C000, 0x20010000                        # behind the data RAM of fw.ld
+                                                                # fw.ld의 데이터 RAM 뒤쪽
     SIGNED = {'emu_boot', 'emu_load', 'emu_unload', 'emu_ref', 'emu_run_app', 'emu_wait'}
 
     def __init__(self, elf, kind):
         self.machine = m = Machine(cpu=kind)
         for base in (0, 0x10000000, 0x20000000):
             m.map_ram(base, 0x10000, fill=0xA5)                 # what is not cleared shows
+                                                                # 지우지 않은 곳이 드러난다.
         self.elf, self.core, sections = m.load_elf(elf), m.cores[0], {s.name: s for s in kwelf.Elf(elf).sections}
         m.write_bytes(sections['.bss'].addr, bytes(sections['.bss'].size))
         m.on_fault = fault
@@ -465,6 +473,7 @@ def test_own(kind, out):
         test_all(check, tag, elves[tag], kind, files, keys)
         print(f'{tag}: {check.count} checks so far, {check.bad} bad')
     # calls through veneers, as files built without -mlong-calls have them
+    # -mlong-calls 없이 빌드한 파일처럼 veneer를 통해 호출한다.
     with open(build.module('tmod', sdk, form='.veneers'), 'rb') as f:
         veneers = f.read()
     check.where, fw = 'A, module with veneers: ', Firmware(elves['A'], kind)
@@ -475,6 +484,7 @@ def test_own(kind, out):
     test_changed(check, elves['C'], kind, files, keys)
     test_derived(check, elves['D'], kind, files, keys)
     # what the loader has refused above, and why
+    # 위에서 로더가 거부한 항목과 이유
     refused = {'A': {'tbad': 'fw_missing'}, 'B': {'tbad': 'fw_missing'}, 'D': {'tbad': 'fw_missing', 'tmod': 'fw_wide'},
                'C': {'tbad': 'fw_missing', 'tmod': 'fw_six', 'tobj': 'fw_obj_sum'}}
     for tag, names in refused.items():
@@ -492,10 +502,12 @@ def test_own(kind, out):
 class Image:
     """The image modhost on a board of the simulator: what samples.py needs of a host."""
     data = 0x60000000                                           # RAM of the test, unknown to the image
+                                                                # 이미지가 모르는 테스트용 RAM
 
     def __init__(self, path, number):
         self.path, self.machine = path, None
         self.cpu = {2: 'cortex-m0plus', 3: 'cortex-m3'}.get(number, 'cortex-m0')         # KW_CPU_KIND_xxx
+            # KW_CPU_KIND_xxx 상수
 
     def start(self, machine=None):
         """Resets core 0 into the image, in a new machine or again in this one, RAM as it is, and runs its start code up to
@@ -508,9 +520,11 @@ class Image:
                 m.map_ram(base, size, fill=0xA5)
             if self.cpu != 'cortex-m3':
                 devices.Console(0x40000000).attach(m)           # soc/emu_m0
+                                                                # soc/emu_m0 참조
                 devices.Smp(0x40001000, irq=31).attach(m)
             else:
                 m.map_ram(0x40000000, 0x20000)                  # another chip: registers without a function
+                                                                # 다른 칩이라 레지스터가 아무 기능도 하지 않는다.
             m.load_elf(self.path)
             m.on_fault = fault
         self.machine, self.core, self.symbol = m, m.cores[0], m.elfs[-1].symbol

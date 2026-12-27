@@ -1,9 +1,11 @@
-/* kw-bl1 host tests T12: BL1's own recovery stream (contract 3.3): the sender of the model gives 512 bytes for each '?'. */
+/* kw-bl1 host tests T12: BL1's own recovery stream (contract 3.3): the sender of the model gives 512 bytes for each '?'.
+ * kw-bl1 호스트 테스트 T12는 BL1 자체 복구 스트림을 검사한다(규약 3.3). 모델 송신자가 '?'마다 512바이트를 준다. */
 #include "host.h"
 
 static uint8_t file[0x1000 + 2048];
 
-/* An image file in the UART, storage empty. The image lies in slot 3 of the NOR only to be built there. */
+/* An image file in the UART, storage empty. The image lies in slot 3 of the NOR only to be built there.
+ * UART에 이미지 파일이 있고 저장장치는 비어 있다. NOR의 slot 3은 이미지를 만들 때만 쓴다. */
 static struct img file_image(uint32_t size, uint32_t sig_size)
 {
     struct img im = good_image(7);
@@ -31,7 +33,8 @@ static void nothing_on_storage(void)
     uint32_t i, medium, blocks;
     static const uint32_t sizes[4] = { 8, 512, 513, 1536 };
 
-    for (medium = 1; medium < 5; medium += 3)                   /* 4: BL1 itself came by the stream of the ROM */
+    for (medium = 1; medium < 5; medium += 3)                   /* 4: BL1 itself came by the stream of the ROM
+                                                                 * 4이면 BL1 자체가 ROM의 스트림으로 왔다. */
         for (i = 0; i < 4; i++) {
             t_case("storage empty, %u bytes by stream, medium %u", sizes[i], medium);
             file_image(sizes[i], 0);
@@ -63,7 +66,8 @@ static void nothing_on_storage(void)
     CHECK(run_.out == OUT_JUMP && share()->fw_how == 4, "how %u", share()->fw_how);
 }
 
-/* A file that is refused: 'E' and the code, then BL1 offers the stream again. */
+/* A file that is refused: 'E' and the code, then BL1 offers the stream again.
+ * 파일이 거부되면 'E'와 코드를 보낸 뒤 BL1이 다시 스트림을 제공한다. */
 static void refused(const char *what, uint32_t code, int payload)
 {
     char want[3] = { 'E', (char)code, 0 };
@@ -106,7 +110,8 @@ static void refusals(void)
     uart_k.stop_after = 0;
 }
 
-/* Bytes that nobody asked for (noise, the rest of a broken transfer) are not the start of the answer to the first '?'. */
+/* Bytes that nobody asked for (noise, the rest of a broken transfer) are not the start of the answer to the first '?'.
+ * 요청하지 않은 바이트(잡음, 끊긴 전송의 잔여 데이터)를 첫 '?'의 응답 시작으로 보면 안 된다. */
 static void stale_bytes(void)
 {
     uint32_t n;
@@ -128,7 +133,7 @@ static void stale_bytes(void)
 
 static void timing(void)
 {
-    t_case("first byte after 1.99 s, a gap of 0.99 s");         /* the bounds are 2 s and 1 s */
+    t_case("first byte after 1.99 s, a gap of 0.99 s");         /* the bounds are 2 s and 1 s / 시간 한도는 2 s와 1 s다. */
     file_image(8, 0);
     uart_k.first_ms = 1990;
     uart_k.gap_ms = 990;
@@ -139,7 +144,8 @@ static void timing(void)
     uart_k.first_ms = uart_k.gap_ms = 0;
 }
 
-/* The flag "recovery": 10 rounds on the stream alone, then storage as well. */
+/* The flag "recovery": 10 rounds on the stream alone, then storage as well.
+ * "recovery" 플래그가 있으면 10회는 스트림만 시도하고 그 뒤에는 저장장치도 확인한다. */
 static void passed_on(void)
 {
     int first_read;
@@ -172,7 +178,8 @@ void t12_stream(void)
     uint32_t medium;
 
     t_opt.stream = 1;
-    for (medium = 1; medium < 4; medium += 2) {                 /* what the tests before this one left there */
+    for (medium = 1; medium < 4; medium += 2) {                 /* what the tests before this one left there
+                                                                 * 앞선 테스트가 그곳에 남긴 내용 */
         erase_slot(medium, 3);
         erase_slot(medium, 4);
     }

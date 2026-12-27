@@ -1,4 +1,5 @@
-/* The board without its flash chip: the SPI bus is for other devices alone. */
+/* The board without its flash chip: the SPI bus is for other devices alone.
+ * 플래시 칩을 뺀 보드다. SPI 버스에는 다른 장치만 있다. */
 / {
 	aliases {
 		/delete-property/ nor0;

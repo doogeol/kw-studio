@@ -68,16 +68,20 @@ def instruction(rng):
     if kind < 6:
         return [0x1800 | rng.randrange(2) << 9 | rng.randrange(4) << 6 | rng.randrange(4) << 3 | low]
     if kind < 11:                                                   # STR, STRB, STRH
+        # STR, STRB, STRH 명령
         return [rng.choice((0x6000, 0x7000, 0x8000, 0x8000)) | rng.randrange(32) << 6 | base << 3 | low]
     if kind < 13:                                                   # LDR, LDRH: pick up instructions as data
+        # LDR, LDRH로 명령을 데이터처럼 읽는다.
         return [rng.choice((0x6800, 0x8800)) | rng.randrange(32) << 6 | base << 3 | low]
     if kind == 13:
         return [0xC000 | base << 8 | rng.randrange(1, 16)]          # STMIA over the code
+            # STMIA로 코드 위에 쓴다.
     if kind == 14:
         return [0xE000 | rng.randrange(-20, 40) & 0x7FF]
     if kind == 15:
         return [0xD000 | rng.randrange(14) << 8 | rng.randrange(-20, 40) & 0xFF]
     if kind < 19:                                                   # BL, near and to other pages
+        # 가까운 곳과 다른 페이지로 가는 BL
         offset = 2 * rng.randrange(-200, 200)
         return [0xF000 | offset >> 12 & 0x7FF, 0xF800 | offset >> 1 & 0x7FF]
     return [0x4770]
@@ -93,6 +97,7 @@ def fill(rng, size):
 def twin(path, seed, ncores, options, schedule):
     rng, options = random.Random(seed), dict(options)
     split = options.pop('split', False)                             # the code area lies in two regions that share a page
+        # 코드가 페이지 하나를 공유하는 두 영역에 걸쳐 있다.
     machine = common.Machine(ncores, schedule=schedule, seed=seed, **options)
     machine.map_rom(0, 0x1000)
     machine.map_ram(RAM, 0x184 if split else 0x2000)
@@ -105,6 +110,7 @@ def twin(path, seed, ncores, options, schedule):
         machine.write_bytes(RAM + at, code[at:end])
     for cpu in machine.cores:
         table = 0x400 + 0x200 * cpu.index                           # in ROM, written by the host
+            # 호스트가 ROM에 쓴다.
         pointers = [RAM + 4 * rng.randrange(CODE_SIZE // 4 - 32) for _ in range(4)]
         machine.write_bytes(table, struct.pack("<4I", *pointers) + fill(rng, 256))
         cpu.regs[8], cpu.regs[9], cpu.regs[10] = rng.getrandbits(32), RAM + 0x2000 - 0x200 * cpu.index, table
@@ -112,9 +118,11 @@ def twin(path, seed, ncores, options, schedule):
         cpu.regs[4:8] = pointers
         if options:
             cpu._scs_write(0xE000ED94, 4, 5 if cpu.index % 2 else 0)        # MPU on some cores, default map for all else
+                # 일부 코어는 MPU를 쓰고 나머지는 기본 맵을 쓴다.
             if cpu.index & 2 or ncores == 1:
                 cpu.control = 1
     if options:                                                     # unprivileged code needs regions: everything open
+        # 비특권 코드에는 영역이 필요해 모두 열어 둔다.
         for cpu in machine.cores:
             for number, (address, rasr) in enumerate(((0, 0x06000023), (RAM, 0x0300001F))):
                 cpu._scs_write(0xE000ED9C, 4, address | 0x10 | number)
@@ -175,6 +183,7 @@ def test_random(out, quick):
         return lambda addr, size: None
 
     def first_half_only(machine):                                   # a write to the second half of a BL is overlooked
+        # BL의 뒷부분에 쓴 값을 놓친다.
         return lambda addr, size: [cache.pop(at, None) for cpu in machine.cores for cache in cpu._caches
                                    for at in range(addr & ~1, addr + size, 2)]
 
@@ -222,6 +231,7 @@ def test_modules(out, quick):
             how, writer = rng.choice(("host", "copy8", "copy16", "copy32", "ROM")), rng.choice(cores)
             if how == "ROM":
                 place += 0x3000 - RAM                                   # the host programs ROM that has run already
+                    # 호스트가 이미 실행한 ROM에 프로그램을 쓴다.
             if how in ("host", "ROM"):
                 machine.write_bytes(place, images[name])
             else:
@@ -238,6 +248,7 @@ def test_exact_moment(out, quick):
     """Core 1 rewrites the second half of a BL that all cores execute: cores before it in the step still see the old one."""
     group = Group("BL rewritten by another core")
     target_a, target_b, at = RAM + 0x40, RAM + 0x80, RAM + 0x1FE         # the BL straddles two pages
+        # BL이 두 페이지에 걸쳐 있다.
     half = lambda target: 0xF800 | target - at - 4 >> 1 & 0x7FF  # noqa: E731
     first = 0xF000 | target_a - at - 4 >> 12 & 0x7FF
     for schedule in ('lockstep', 'cycles'):
@@ -248,6 +259,7 @@ def test_exact_moment(out, quick):
             machine.write16(at, first)
             machine.write16(at + 2, half(target_a))
             for target in (target_a, target_b):                          # BX r7: back to the BL
+                # BX r7로 BL에 돌아간다.
                 machine.write_bytes(target, struct.pack("<H", 0x4738))
             machine.reset()
             trace = []
@@ -255,9 +267,12 @@ def test_exact_moment(out, quick):
             for cpu in machine.cores:
                 cpu.regs[7], cpu.pc = at + 1, at
             machine.run(24)                                              # everybody has executed the BL several times
+                # 모든 코어가 BL을 여러 번 실행했다.
             cpu = machine.cores[writer]
             cpu.regs[0], cpu.regs[1], cpu.pc, cpu._busy = half(target_b), at + 2, 0x100, 0         # STRH r0, [r1]
+                # STRH r0, [r1] 명령
             for other in machine.cores:                                  # all others are about to execute the BL
+                # 나머지 코어는 모두 BL을 실행하기 직전이다.
                 if other is not cpu:
                     other.pc, other._busy = at, 0
             start = len(trace)
@@ -274,6 +289,7 @@ def test_neighbours(out, quick):
     group = Group("data next to code")
     for padding in (0, 40, 100):
         # LDR r2, [r1]; ADDS r2, #1; STR r2, [r1]; some more instructions; BX lr: a function that counts its calls
+        # 호출 횟수를 세는 함수다. LDR r2, [r1], ADDS r2, #1, STR r2, [r1]에 이어 명령 몇 개를 더 실행하고 BX lr로 돌아간다.
         function = struct.pack("<3H", 0x680A, 0x3201, 0x600A) + struct.pack("<H", 0x1C40) * padding + struct.pack("<H", 0x4770)
         for gap in (0, 4, 0x40, 0x800):
             machine = common.Machine(2)

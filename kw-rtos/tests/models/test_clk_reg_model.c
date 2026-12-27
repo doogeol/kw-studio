@@ -1,5 +1,7 @@
 /* Self test of the model of register-described clocks: what it does with accesses that a driver must not make, and the
- * controls that the tests of the clock class rely on. */
+ * controls that the tests of the clock class rely on.
+ * 레지스터로 기술한 클록 모델의 자체 테스트다. 드라이버가 해서는 안 되는 접근을 어떻게 처리하는지, 클록 클래스 테스트가
+ * 사용하는 제어 기능이 올바른지 확인한다. */
 #include <stdio.h>
 #include "clk_reg_model.h"
 
@@ -43,7 +45,7 @@ int main(void)
     clk_reg_model_set(&m, 0x10, 9);
     CHECK(rd(0x10, 4) == 9u && m.nwrite == 2u);
     for (i = 0; i < 100u; i++)
-        wr(0x20, 4, i);                         /* more than the log holds */
+        wr(0x20, 4, i);                         /* more than the log holds / 로그 용량을 넘긴다. */
     CHECK(m.nwrite == 102u && m.log[63].val == 61u && violations == 0u);
 
     CHECK(rd(0x10, 1) == 0u && rd(0x12, 4) == 0u && rd(0x100, 4) == 0u && violations == 3u);

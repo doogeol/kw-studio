@@ -1,4 +1,5 @@
-/* Example driver module that adds a command to the shell of the firmware while it is loaded. */
+/* Example driver module that adds a command to the shell of the firmware while it is loaded.
+ * 로드돼 있는 동안 펌웨어 셸에 명령을 추가하는 예제 드라이버 모듈이다. */
 #include <kw/kw.h>
 #include <kw/kw_module.h>
 #include <kw/kw_shell.h>

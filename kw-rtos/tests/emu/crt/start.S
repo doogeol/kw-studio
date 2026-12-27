@@ -1,4 +1,5 @@
 @ Start code of the C test programs: vector table, .data copy, .bss clear, test_main(), exit.
+@ C 테스트 프로그램의 시작 코드다. 벡터 테이블, .data 복사, .bss 초기화, test_main(), 종료 순이다.
     .syntax unified
     .cpu cortex-m0
     .thumb
@@ -8,6 +9,7 @@
     .word reset_handler
     .rept 46
     .word fault_handler             @ no test expects an exception
+                                    @ 예외를 예상하는 테스트는 없다.
     .endr
 
     .text
@@ -31,6 +33,7 @@ reset_handler:
     b 3b
 4:  bl test_main
     ldr r1, =0x40000004             @ console EXIT register
+                                    @ 콘솔 EXIT 레지스터
     str r0, [r1]
     b .
 

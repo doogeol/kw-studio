@@ -1,4 +1,5 @@
-/* See sdhci_fixture.h. */
+/* See sdhci_fixture.h.
+ * sdhci_fixture.h 참조 */
 #include <string.h>
 #include "clock/clk_reg.h"
 #include "sdhci_fixture.h"
@@ -42,7 +43,8 @@ void sdhci_world(char part, void (*adjust)(struct kw_sim_model_cfg *cfg))
         kw_sim_violation("sdhci_fixture: cannot map the models", BASE, 0);
 }
 
-/* The device reports its own to the bus, too. */
+/* The device reports its own to the bus, too.
+ * 장치도 자체 위반을 버스에 보고한다. */
 uint32_t sdhci_violations(void) { return kw_sim_violations + emmc_card_violations(&card); }
 
 int sdhci_data(const struct kw_device *dev, uint8_t opcode, uint32_t arg, uint32_t flags, void *buf, uint32_t blocks)
@@ -75,7 +77,7 @@ int sdhci_ios(const struct kw_device *dev, uint32_t hz, uint8_t width, uint8_t t
 {
     const struct kw_mmc_ios ios = { .clock_hz = hz, .bus_width = width, .timing = timing, .power = KW_MMC_POWER_ON };
 
-    kw_drv_udelay(100u);                /* 8 clocks behind the last transaction */
+    kw_drv_udelay(100u);                /* 8 clocks behind the last transaction / 마지막 트랜잭션 뒤 클록 8회 */
     return door_set_ios(dev, &ios);
 }
 
@@ -95,7 +97,8 @@ int sdhci_blocks(const struct kw_device *dev, uint32_t dir, uint32_t block, void
     return r;
 }
 
-/* CMD6: one byte of EXT_CSD. */
+/* CMD6: one byte of EXT_CSD.
+ * CMD6은 EXT_CSD의 한 바이트를 바꾼다. */
 static int byte(const struct kw_device *dev, uint32_t index, uint32_t value)
 {
     int r = sdhci_cmd(dev, 6, 0x03000000u | index << 16 | value << 8, KW_MMC_RSP_R1B);

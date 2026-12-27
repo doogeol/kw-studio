@@ -1,7 +1,9 @@
-/* kw-bl1 host tests T13, T14: a BL1 that can start nothing gives the chip back to the ROM, and the watchdog. */
+/* kw-bl1 host tests T13, T14: a BL1 that can start nothing gives the chip back to the ROM, and the watchdog.
+ * kw-bl1 호스트 테스트 T13과 T14는 아무것도 시작하지 못한 BL1이 칩을 ROM에 돌려주는 과정과 워치독을 검사한다. */
 #include "host.h"
 
-/* ---- T13 ---- */
+/* ---- T13 ----
+ * T13 테스트 */
 enum { EMPTY, WRONG_BOARD, NEEDS_NEWER_BL1, NO_MEDIUM, BAD_PAYLOAD, REASONS };
 static const char *const reason[REASONS] = { "slots empty", "firmware for another board", "firmware needs a newer BL1",
                                              "no storage device", "payloads damaged" };
@@ -30,7 +32,8 @@ static void nothing_to_start(uint32_t m, int why)
     emmc_k.absent = nor_k.absent = why == NO_MEDIUM;
 }
 
-/* Contract 10, R4 and R5: the request a BL1 leaves when it asks for recovery. */
+/* Contract 10, R4 and R5: the request a BL1 leaves when it asks for recovery.
+ * 규약 10의 R4와 R5는 BL1이 복구를 요청하며 남기는 요청이다. */
 static const uint8_t r4[12] = { 0x4B, 0x52, 0x51, 0x31, 0x10, 0x00, 0x00, 0x00, 0xEF, 0xFF, 0xFF, 0xFF };
 static const uint8_t r5[12] = { 0x4B, 0x52, 0x51, 0x31, 0x10, 0x00, 0x33, 0x00, 0xEF, 0xFF, 0xCC, 0xFF };
 
@@ -48,7 +51,9 @@ void t13_return(void)
                 if (how == 4)
                     data_ram[12] = (uint8_t)m;
                 seal_block();
-                request(0x00330000);                            /* check_block(): untouched (on trial), or recovery with 0033 kept (R5) */
+                request(0x00330000);                            /* check_block(): untouched (on trial), or recovery with 0033 kept (R5)
+                                                                 * check_block()으로 시험 중에는 그대로인지, 복구 시 0033을
+                                                                 * 유지하는지(R5) 확인한다. */
                 run();
                 expect_reset(how == 2 ? 1 : 3);
                 if (how != 2)
@@ -97,7 +102,9 @@ void t13_return(void)
 
 #ifndef T_SHIPPED
 /* ---- T14: armed for a trial start only, with the seconds of the request before the constant of the board ----
- * The watchdog of model_wdt.c bites after 50 ms without service, in every start of every test. */
+ * The watchdog of model_wdt.c bites after 50 ms without service, in every start of every test.
+ * T14는 시험 시작 때만 워치독을 설정하고 보드 상수보다 요청의 시간(초)을 우선하는지 확인한다. 모든 테스트의 매 시작에서
+ * model_wdt.c의 워치독은 50 ms 동안 서비스가 없으면 작동한다. */
 static void trial_seconds(uint32_t m, uint32_t cmd, uint32_t constant, uint32_t want, int trial)
 {
     t_case("medium %u: request %08X, constant %u, %s start", m, cmd, constant, trial ? "trial" : "confirmed");
@@ -161,7 +168,8 @@ void t14_watchdog(void)
     emmc_k.refuse = 0;
     expect_start(3, 1);
     CHECK(!wdt_seen.armed_s, "armed for a confirmed start");
-    /* The model cannot see a CRC or a delay that forgets the service: count the calls. */
+    /* The model cannot see a CRC or a delay that forgets the service: count the calls.
+     * 모델은 CRC 계산이나 지연에서 서비스를 빠뜨려도 알 수 없으므로 호출 횟수를 센다. */
     {
         static uint8_t zeros[65536];
 

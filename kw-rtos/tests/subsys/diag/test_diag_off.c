@@ -1,5 +1,7 @@
 /* Every option of component diag is 0: what an application or a driver calls in its normal course still compiles and gives the
- * fixed answers of the headers. */
+ * fixed answers of the headers.
+ * diag 구성 요소의 모든 옵션이 0이어도 애플리케이션이나 드라이버가 평소 호출하는 코드는 컴파일되고 헤더에 정해진 값을
+ * 반환한다. */
 #include <kw/counters.h>
 #include <kw/crash.h>
 #include <kw/diag.h>

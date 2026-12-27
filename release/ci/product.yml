@@ -4,6 +4,9 @@
 #     `release` in it), "kw-rom" (rom.bin and MANIFEST.txt) and "kw-bl1" (bl1.img);
 #   - all three were built for the chip of CHIP.
 # It joins finished files. It builds nothing and runs nothing of a project.
+# 이 파일을 그곳으로 복사하고 PIN-ME를 각각 해당 액션 릴리스의 커밋 ID로 바꾼다. 각 프로젝트의 워크플로가 완성된 파일을 아래
+# 이름의 아티팩트로 업로드하는지 확인한다. "kw-rtos"는 release 디렉터리, "kw-rom"은 rom.bin과 MANIFEST.txt, "kw-bl1"은 bl1.img다.
+# 세 프로젝트 모두 CHIP이 지정한 칩용으로 빌드해야 한다. 완성된 파일을 합치기만 하며 프로젝트의 빌드나 실행은 하지 않는다.
 name: product
 on:
   workflow_dispatch:
@@ -29,6 +32,8 @@ jobs:
       - run: python3 release/selftest.py
       # The chain test is a gate: its command, status and the hash of its output stand in the manifest. The scenarios are those that
       # need no second build of a firmware or BL1.
+      # 체인 테스트를 통과해야 한다. 명령과 상태, 출력의 해시가 매니페스트에 기록된다. 펌웨어나 BL1을 다시 빌드할 필요가 없는
+      # 시나리오를 쓴다.
       - run: |
           python3 release/kwrelease.py assemble -o out/product --rom in/rom --bl1 in/bl1 --fw in/fw/release \
             --chip release/chips/$CHIP.json \

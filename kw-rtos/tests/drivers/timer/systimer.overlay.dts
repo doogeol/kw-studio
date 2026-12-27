@@ -1,8 +1,8 @@
 /*
  * The time base of the kernel on a timer device: an overlay of boards/sim/board.dts. The least urgent interrupt level.
- */
+ * 타이머 장치로 커널 시간 기준을 제공하는 boards/sim/board.dts 오버레이다. 인터럽트 우선순위는 가장 낮다. */
 / {
-	kw,placeholder;			/* the devices are models of invented hardware */
+	kw,placeholder;			/* the devices are models of invented hardware / 가상의 하드웨어를 모델링한 장치들이다. */
 
 	chosen {
 		kw,system-timer = &st0;
@@ -11,7 +11,7 @@
 	osc_sys: clock-sys {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <1000000>;	/* 1000 counts per tick: a division */
+		clock-frequency = <1000000>;	/* 1000 counts per tick: a division / 틱당 1000카운트이므로 나눗셈을 쓴다. */
 	};
 };
 

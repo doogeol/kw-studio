@@ -9,6 +9,7 @@ from bench import HOW_CONFIRMED, arrived, expect, main
 from mkimg import RELAY
 
 SVCALL, EXC_RETURN = 11, 0xFFFFFFF9                 # back to Thread mode, main stack
+                                                    # 메인 스택을 사용하는 Thread 모드로 복귀
 
 
 def relay(b):

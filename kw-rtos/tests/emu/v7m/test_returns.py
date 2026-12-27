@@ -196,6 +196,7 @@ def test_values(group, out):
         def case():
             fresh(x11='leave')
             if low != right:                        # the return would pop the other stack: a frame of a thread is there
+                                                    # 반환하면 다른 스택에서 꺼내게 된다. 그곳에는 스레드 프레임이 있다.
                 rig.m.write_bytes(MSP if control & 2 else PSP, bytes(24) + rig.address('after').to_bytes(4, 'little') +
                                   (0x01000000).to_bytes(4, 'little'))
             record = rig.go('call', {4: value, 5: way}, control=control)
@@ -205,6 +206,7 @@ def test_values(group, out):
                 group.equal(rig.cpu.control & 2, 2 if low == 13 else 0, f"{what}: CONTROL.SPSEL")
                 return
             # With 1 the frame of a thread is popped for Handler mode, and pushed again.
+            # 1이면 핸들러 모드로 돌아가면서 스레드 프레임을 꺼냈다가 다시 넣는다.
             group.equal((record.ipsr, record.cfsr), (6, 1 << 18), f"{what}: exception, CFSR (INVPC)")
             group.equal(record.lr, value, f"{what}: LR in the handler")
             group.equal(record.shcsr & 0x88, 8, f"{what}: SVCall is not active any more, UsageFault is")
@@ -230,8 +232,10 @@ def test_values(group, out):
                 if low == 1:
                     group.equal((record.done is not None, record.marks), (True, [1]), f"{what}: goes on in the outer handler")
                 elif low == 13 and ccr & NONBASE:   # the process stack has the frame of the thread that called
+                                                    # 프로세스 스택에는 호출한 스레드의 프레임이 있다.
                     group.equal((record.done is not None, record.marks), (True, []), f"{what}: to the thread")
                 else:                               # 9 also with NONBASETHRDENA: the frame says Handler mode
+                                                    # NONBASETHRDENA가 있어도 9다. 프레임이 핸들러 모드를 가리킨다.
                     group.equal((record.ipsr, record.cfsr), (6, 1 << 18), f"{what}: exception, CFSR (INVPC)")
 
     def to_thread():
@@ -279,6 +283,7 @@ def test_frames(group, out):
                     frame = rig.frame(record)
                     group.equal(record.control, 0, f"{what}: CONTROL in the handler")
                     # The pending interrupt is taken before the next instruction or right after it.
+                    # 대기 중인 인터럽트는 다음 명령 직전이나 직후에 처리한다.
                     group.check(frame[6] in (pc, pc + 2), f"{what}: stacked PC {frame[6]:#x}")
                     group.equal(frame[:6], values[:4] + [values[12], 0x12345679], f"{what}: stacked registers")
                     group.equal(frame[7] & 0x07FFFFFF, 0x01000000 | (0x200 if pad else 0), f"{what}: bit 9 of the stacked xPSR")

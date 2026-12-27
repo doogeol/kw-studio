@@ -1,4 +1,5 @@
-/* Register file: the table-driven part of a behavioural model (kw_regfile.h). */
+/* Register file: the table-driven part of a behavioural model (kw_regfile.h).
+ * 동작 모델에서 테이블에 따라 동작하는 레지스터 파일이다(kw_regfile.h). */
 #include <stddef.h>
 #include "kw_regfile.h"
 

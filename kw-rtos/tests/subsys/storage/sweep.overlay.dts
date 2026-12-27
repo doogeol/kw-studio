@@ -2,7 +2,8 @@
  * A RAM disk of 40 blocks with a partition at its start, one in the middle and one at its end; the blocks 24 to 31 belong to
  * none, and one partition is behind the end: the devicetree does not know how large the disk is. An overlay of
  * boards/sim/board.dts.
- */
+ * 40블록 RAM 디스크의 처음, 중간, 끝에 파티션을 하나씩 둔다. 블록 24부터 31까지는 어디에도 속하지 않는다. devicetree에 디스크
+ * 크기 정보가 없어 파티션 하나는 끝을 벗어난다. boards/sim/board.dts의 오버레이다. */
 / {
 	ramdisk0: ramdisk {
 		compatible = "kw,ramdisk";

@@ -1,5 +1,7 @@
 /* What the print functions cost above kw_serial_write(): instructions and stack. The runner lets every instruction take
- * 1 ns (shift=0); timer 0 of the chip counts 25 MHz, so 40 instructions per count. */
+ * 1 ns (shift=0); timer 0 of the chip counts 25 MHz, so 40 instructions per count.
+ * 출력 함수가 kw_serial_write() 외에 더 쓰는 명령어와 스택을 측정한다. 실행기는 명령어마다 1 ns를 배정하고(shift=0) 칩의
+ * 타이머 0은 25 MHz로 세므로 한 카운트당 40명령어다. */
 #include <kw/app.h>
 #include <kw/drivers/serial.h>
 #include "../../kernel/test_image.h"
@@ -16,7 +18,8 @@ static char text[64];
 
 FATAL_ENDS_THE_RUN
 
-/* The line of timer 0, which stays silent: a line without a driver needs this function. */
+/* The line of timer 0, which stays silent: a line without a driver needs this function.
+ * 타이머 0의 라인은 인터럽트를 발생시키지 않는다. 드라이버가 없는 라인에는 이 함수가 필요하다. */
 int kw_soc_irq(uint32_t line) { (void)line; return 0; }
 
 static uint32_t now(void) { return ~TIMER0(4u); }
@@ -24,7 +27,8 @@ static uint32_t now(void) { return ~TIMER0(4u); }
 static __attribute__((noinline)) int empty(void) { __asm__ volatile(""); return 0; }
 static __attribute__((noinline)) int nops(void) { __asm__ volatile(".rept 200\n nop\n .endr"); return 0; }
 
-/* Instructions of ROUNDS times `call`. */
+/* Instructions of ROUNDS times `call`.
+ * `call`을 ROUNDS번 실행한 명령어 수. */
 #define TIMES(call) (__extension__({ \
         uint32_t t0_ = now(), i_; \
         for (i_ = 0; i_ < ROUNDS; i_++) \
@@ -35,7 +39,8 @@ static __attribute__((noinline)) int nops(void) { __asm__ volatile(".rept 200\n 
 static void stack_of_write(void *arg) { (void)kw_serial_write(arg, "12345", 5); }
 static void stack_of_print(void *arg) { (void)kw_serial_printf(arg, "%d\n", 12345); }
 
-/* Bytes of stack that a thread needs which calls fn() once. */
+/* Bytes of stack that a thread needs which calls fn() once.
+ * fn()을 한 번 호출하는 스레드에 필요한 스택 바이트 수. */
 static uint32_t stack_of(void (*fn)(void *))
 {
     if (kw_thread_create(&probe, "probe", fn, (void *)(uintptr_t)kw_console_dev(), probe_stack, sizeof probe_stack, 0,

@@ -18,10 +18,12 @@ from kwelf import SHF_ALLOC, Elf
 
 PARTS = 'kernel work arch arch_kernel arch_common soc boot libc crc'
 NOTE = bytes.fromhex('040000001400000003000000474e5500')        # name size 4, id size 20, type 3, "GNU"
+                                                                # 이름 크기 4, ID 크기 20, 타입 3, 이름 "GNU"
 RAM_END, LOADER, CRASH = {'emu_m3': 0x20010000, 'emu_m3_s': 0x2000C000, 'emu_m0': 0x20010000}, 4096, 256
 INFO = 'KW_CFG_IMAGE_INFO=1 '
 RECORD = INFO + 'KW_CFG_CRASH_RECORD=1 '
 # What the headers of the area do with sections, in the small: the names of the sections are the interface.
+# 해당 영역의 헤더가 섹션을 처리하는 방식을 작게 재현한다. 섹션 이름 자체가 인터페이스다.
 SOURCE = r'''#include <kw/kw.h>
 #include <kw/kw_arch.h>
 int main(void);
@@ -84,6 +86,7 @@ int main(void)
 }
 '''
 # An object whose only function with a log call is not used: the linker drops its texts with it.
+# 로그를 호출하는 유일한 함수가 쓰이지 않는 오브젝트다. 링커가 그 함수와 텍스트를 함께 버린다.
 LOST = r'''#include <kw/kw.h>
 void nobody_calls_this(void);
 void nobody_calls_this(void)
@@ -209,9 +212,11 @@ class Map(BuildSystem):
         try:
             self.image('m', INFO)
             self.assertEqual(ids(), ('0x00000000u', '4u'))                      # no repository
+                # 저장소가 없다.
             for words in (['init', '-q'], ['commit', '-q', '--allow-empty', '-m', 'empty']):
                 self.expect(run(['git', '-C', self.top, *git[3:], *words]), 0)
             self.assertEqual(ids(), ('0x00000000u', '4u'))                      # a repository that does not hold this directory
+                # 이 디렉터리를 관리하지 않는 저장소
             for words in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'x']):
                 self.expect(run([*git, *words]), 0)
             commit = run([*git, 'rev-parse', 'HEAD']).text[:8]
@@ -232,13 +237,16 @@ class Map(BuildSystem):
 
     def test_texts_of_the_log(self):
         elf = self.image('m', INFO + 'KW_CFG_LOG_LEVEL=2')          # map.ok exists: the text of the unused function may go
+            # map.ok가 있다. 사용하지 않는 함수의 텍스트는 빠져도 된다.
         texts = self.section(elf, '.kw_logstr')
         self.assertEqual((texts.addr, texts.flags & SHF_ALLOC), (0xFFF00000, 0))
         have = elf.contents(texts)                                  # in the order of the compiler
+            # 컴파일러가 정한 순서
         self.assertEqual((have[:16], sorted(have[16:].split(b'\0'))), (bytes(16), [b'', b'first text %u', b'second text']))
         self.assertNotIn(b' text', self.raw('m'))
         self.assertIn(struct.pack('<I', 0xFFF00010), self.raw('m'))
         self.assertRegex(self.read(self.folder, 'm.map'), r'\.kw_logstr +0x0+ +0x24 \S*lost\.c\.obj')        # dropped
+            # 제외됐다.
         self.assertLess(len(self.raw('m')), 0x20000)
         elf = self.image('m', INFO + 'KW_CFG_LOG_LEVEL=2 KW_CFG_LOG_DICT_BASE=0x7ff00000')
         self.assertEqual(self.section(elf, '.kw_logstr').addr, 0x7FF00000)

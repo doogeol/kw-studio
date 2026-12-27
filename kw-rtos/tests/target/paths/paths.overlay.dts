@@ -1,5 +1,6 @@
 /* The device of pathdev.c, whose line the runner raises in the interrupt controller, the eMMC host of pathmmc.c, and a device of the
- * other classes. */
+ * other classes.
+ * 실행기가 인터럽트 컨트롤러에서 라인을 활성화하는 pathdev.c 장치, pathmmc.c의 eMMC 호스트, 다른 클래스의 장치를 둔다. */
 #include "../drv/devices.dtsi"
 / {
 	aliases {

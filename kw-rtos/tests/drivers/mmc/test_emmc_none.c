@@ -1,5 +1,7 @@
 /* A board without an eMMC, with the option KW_CFG_EMMC off or on: the storage calls work, and nothing of the subsystem or of a
- * host driver is there (suites.cmake looks at the sources, the linker at the names). */
+ * host driver is there (suites.cmake looks at the sources, the linker at the names).
+ * eMMC 없는 보드에서 KW_CFG_EMMC를 끄거나 켜도 저장장치 호출은 동작하고 서브시스템과 호스트 드라이버는 포함되지 않는다.
+ * suites.cmake는 소스를, 링커는 이름을 확인한다. */
 #include <stdio.h>
 #include <devicetree_generated.h>
 #include <kw/storage.h>
@@ -15,7 +17,8 @@ void kw_test_fail(const char *file, int line, const char *condition)
     printf("  FAIL %s:%d: %s\n", file, line, condition);
 }
 
-/* Would clash with the subsystem. */
+/* Would clash with the subsystem.
+ * 서브시스템과 충돌하게 된다. */
 int kw_emmc_attach(const struct kw_device *dev);
 int kw_emmc_attach(const struct kw_device *dev) { (void)dev; return KW_ENODEV; }
 

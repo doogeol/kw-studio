@@ -324,6 +324,7 @@ class Errors(Generator):
                      '/ { chosen { kw,loader-ram-size = <0x1004>; }; };', '/ { chosen { kw,loader-ram-size = <0x3FE>; }; };'):
             self.refused('E15', 1, more)
         named = 'code_ram: memory@10000000 { reg = <0x10000000 0x1000>'      # the same with a node that is named as it should be
+            # 올바른 이름의 노드로 같은 작업을 한다.
         for name, reg, text in (('10000002', '0x10000002 0x1000', 'no multiple of 4'), ('fffff004', '0xFFFFF004 0x1000', 'too long'),
                                 ('1ffff004', '0x1FFFF004 0x1000', 'overlaps')):
             self.assertIn(text, self.refused('E15', 0, edits=[(named, 'code_ram: memory@%s { reg = <%s>' % (name, reg))]))
@@ -358,10 +359,13 @@ class Errors(Generator):
                                     ('20001000', '0x100', 'overlaps memory@20000000'), ('10000ffc', '4', 'overlaps memory@10000000')):
             self.assertIn(text, self.refused('E15', 1, device % ('sys', address, address, size)))
         self.facts(device % ('sys', '40011000', '40011000', '0xF000'))                  # from one neighbour to the other
+            # 한 이웃에서 다른 이웃으로
         self.facts(device % ('sys', '40030000', '40030000', '0x1000'))                  # uart0 lies there, but is disabled
+            # uart0이 그곳에 있지만 비활성화되어 있다.
         self.refused('E15', 0, '&uart0 { status = "okay"; };\n/ { chosen { kw,recovery-uart = &uart0; }; };',
                      [('serial@40030000', 'serial@40020ffc'), ('<0x40030000 0x1000>', '<0x40020ffc 0x1000>')])
         self.refused('E15', 1, '&uart0 { reg = <0x40030000 0>; };')                      # a disabled device, too
+            # 비활성화된 장치도 포함한다.
 
     def test_e16_cpu(self):
         self.refused('E16', 0, cpu='cortex-m3')

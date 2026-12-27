@@ -1,4 +1,5 @@
-/* Bit fields, bit counting, rotation, byte order, saturation: what a compiler maps to UBFX, SBFX, BFI, CLZ, RBIT, REV, SSAT. */
+/* Bit fields, bit counting, rotation, byte order, saturation: what a compiler maps to UBFX, SBFX, BFI, CLZ, RBIT, REV, SSAT.
+ * 비트 필드, 비트 수 계산, 회전, 바이트 순서, 포화 연산을 컴파일러가 UBFX, SBFX, BFI, CLZ, RBIT, REV, SSAT로 변환한다. */
 #include "out.h"
 
 struct packed_bits {

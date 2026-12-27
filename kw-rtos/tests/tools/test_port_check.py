@@ -103,6 +103,7 @@ class Port(ToolTest):
 
 
 # rule: what breaks it. Every other rule gives the same result as for the port that is not broken.
+# 각 규칙을 깨뜨리는 조건이다. 다른 모든 규칙은 정상 포트와 같은 결과를 낸다.
 def _device(p, **more):
     p.dt['devices'][1].update(more)
 
@@ -131,6 +132,7 @@ CASES = {
     'todo.list': lambda p: p.todo.append('write the clock hook'),
 }
 ALSO = {'derive.identity': {'identity.unique'}, 'budget.lines': {'budget.ram'}}     # both rules look at the same thing
+    # 두 규칙이 같은 대상을 본다.
 
 
 class Rules(Port):
@@ -143,6 +145,8 @@ class Rules(Port):
         self.assertEqual((self.result['chain'], self.result['soc_chain'], self.result['identity']), (['base', 'mine'], ['old', 'new'], [0x4B70, 0x12]))
         self.assertIn('smp.run', self.result['tests'])
         # Without port_fixture.dtsi and port_fixture.h: what the board lacks for an item is no reason why it would not apply.
+        # port_fixture.dtsi와 port_fixture.h가 없는 경우다. 보드에 항목 실행에 필요한 것이 빠졌다고 해서 적용 대상에서 제외되지는
+        # 않는다.
         self.assertLessEqual({'irq.mask', 'irq.nest', 'irq.enable'}, set(self.result['tests']))
         self.assertNotIn('serial.loopback', self.result['tests'])
         self.facts['CLASS_SERIAL'] = 1
@@ -241,6 +245,7 @@ class Rules(Port):
 
     def test_stub_is_a_placeholder(self):
         self.todo += ['soc.early_init', 'soc.ipi_send', 'soc.no_such_item']  # a function, a macro that is called, nothing
+            # 함수, 호출하는 매크로, 아무것도 없는 경우
         status, detail = self.check()
         self.assertEqual([status[i] for i in ('soc.early_init', 'soc.ipi_send', 'rule.todo.list')], [kwport.PLACEHOLDER] * 3)
         self.assertEqual(detail['rule.todo.list'], 'soc.no_such_item')
@@ -274,6 +279,7 @@ class FailedBuild(Port):
             'ld: kw_kernel.c:9: undefined reference to `kw_arch_time_us\'\nld: x.c:9: undefined reference to `memcpy\'\n')
         self.assertEqual(set(found), {'arch.idle', 'soc.ipi_ack', 'soc.core_id_asm', 'arch.time_us'}, found)
         self.assertEqual(status['arch.irq_save'], kwport.SKIP)              # not judged
+            # 판정하지 않는다.
 
     def test_a_gate_refused_the_image(self):
         """The image of an earlier build is not judged, one that a gate refuses is."""
@@ -304,8 +310,11 @@ class Contract(ToolTest):
     def test_every_name_of_the_headers(self):
         """The kernel, the chips and the start code ask a port for nothing that the table does not name."""
         no_item = {'kw_arch_cpu', 'KW_ARCH_H', 'KW_ARCH_CPU_H', 'KW_ARCH_ARM_SYSREG_H', 'KW_ARCH_RISCV_CSR_H',      # files
+            # 파일 목록
                    'KW_ARCH_NUM_IRQS', 'KW_ARCH_SHARED_DATA',               # made by kw/kw_arch.h and kw/linker.h
+                       # kw/kw_arch.h와 kw/linker.h에서 만든다.
                    'kw_arch_park', 'kw_arch_hstack',                        # between the files of one architecture
+                       # 같은 아키텍처의 파일 사이
                    'KW_SOC_HAS_', 'kw_soc_asm', 'kw_soc'}
         names = {i.get('name') for i in self.items.values()}
         paths = glob.glob(os.path.join(ROOT, 'include', 'kw', '**', '*.h'), recursive=True) + \
@@ -318,6 +327,7 @@ class Contract(ToolTest):
         self.assertGreater(len(found), 60)
         self.assertEqual({n: p for n, p in found.items() if n not in names | no_item}, {})
         # and the hooks that one architecture alone describes
+        # 한 아키텍처에서만 설명하는 훅도 포함한다.
         for arch in ('arm', 'riscv'):
             with open(os.path.join(ROOT, 'arch', arch, 'include', 'kw_arch_cpu.h'), encoding='utf-8') as f:
                 hooks = re.findall(r'^ \*   (K?k?[Ww]_(?:soc|SOC)_\w+)', f.read(), re.M)
@@ -435,6 +445,7 @@ class Report(ToolTest):
         _, (level, failed, *_) = self.level('ref_m3', self.log('ref_m3', skip={'smp.ipi': ('fail', 0x4d)}))
         self.assertEqual((level, failed), (2, ['smp.ipi']))
         # hardware that is absent, an operator that is needed, an option that is off and that the board does not need
+        # 없는 하드웨어, 작업자가 필요한 경우, 꺼져 있고 보드에도 필요 없는 옵션
         for item, code, want in (('boot.info', 2, 3), ('console.out', 3, 3), ('ctx.fpu', 1, 3), ('irq.mask', 4, 1), ('tick.rate', 1, 1), ('tick.rate', 9, 1)):
             _, (level, _, skipped, _) = self.level('ref_m3', self.log('ref_m3', skip={item: ('skip', code)}))
             self.assertEqual((level, skipped), (want, [item]), item)
@@ -464,6 +475,7 @@ class Report(ToolTest):
     def test_unknown_items_stop_the_level(self):
         """Also one that has passed. Its line says the level; test_command sees one of level 1."""
         self.tests['smp.fly'] = {'level': 3}                                # for log()
+            # log()에 사용한다.
         data = self.log('ref_m3', skip={'smp.fly': ('pass', 0)})
         del self.tests['smp.fly']
         level, *_, why = self.level('ref_m3', data)[1]
@@ -521,6 +533,7 @@ class Report(ToolTest):
         self.assertNotIn('sim', rows)
         self.assertIn(' ref_m3 | kwref_arm_s <- kwref_arm | cortex-m3 ', rows['ref_m3_s'])
         # the log of the base is none of the derivative, whatever it says
+        # 기반 보드의 로그는 어떤 내용이든 파생 보드의 로그로 쓸 수 없다.
         r, rows = self.report(self.log('ref_m3', name='ref_m3_s', skip={'smp.tick': ('fail', 3)}))
         self.assertEqual(r.returncode, 1)
         self.assertIn('its image is for chip', r.stderr)

@@ -1,4 +1,5 @@
-/* Behavioural model of the placeholder watchdog: see xwdt_model.h. */
+/* Behavioural model of the placeholder watchdog: see xwdt_model.h.
+ * 가상 watchdog의 동작 모델이다. xwdt_model.h를 참고한다. */
 #include <string.h>
 #include "xwdt_model.h"
 
@@ -22,7 +23,8 @@ static void violation(struct xwdt_model *m, const char *what, uint32_t a, uint32
     m->env->violation(m->env->host, what, a, b);
 }
 
-/* The count starts again. */
+/* The count starts again.
+ * 카운트를 다시 시작한다. */
 static void restart(struct xwdt_model *m) { m->end = now(m) + kw_regfile_get(&m->f, LOAD) * UNIT_US; }
 
 static void update(struct xwdt_model *m)

@@ -1,6 +1,9 @@
 /* Driver dwcmshc on the REAL kernel: threads of all cores use the host while its handler runs on the interrupt core, and a
  * suspend comes in the middle of their transfers. The subsystem is replaced as in test_dwcmshc_line.c. Time is that of the
- * simulated tick; nothing here measures host time. */
+ * simulated tick; nothing here measures host time.
+ * 실제 커널에서 dwcmshc 드라이버를 시험한다. 모든 코어의 스레드가 호스트를 쓰는 동안 핸들러가 인터럽트 코어에서 실행되고 전송
+ * 중에 중단 요청이 온다. test_dwcmshc_line.c처럼 서브시스템을 대체한다. 시뮬레이션 틱으로 시간을 재며 호스트 시간은 재지
+ * 않는다. */
 #include "kw_test_pool.h"
 #include "sdhci_fixture.h"
 
@@ -9,7 +12,8 @@
 #define BLOCKS 6u
 
 const void *kw_mod_base(const void *addr);
-const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
+     * 모든 호출자가 펌웨어다. */
 
 int kw_emmc_attach(const struct kw_device *dev)
 {
@@ -22,12 +26,14 @@ int kw_emmc_attach(const struct kw_device *dev)
     return r;
 }
 
-static uint32_t running, met;           /* transfers under way; suspends that found one */
+static uint32_t running, met;           /* transfers under way; suspends that found one
+                                         * 진행 중인 전송 수와 진행 중인 전송을 발견한 중단 횟수 */
 int kw_emmc_detach(const struct kw_device *dev, int park)
 {
     (void)dev; (void)park;
     (void)__atomic_add_fetch(&met, __atomic_load_n(&running, __ATOMIC_SEQ_CST) != 0u, __ATOMIC_SEQ_CST);
-    kw_drv_udelay(100u);                /* the driver stops the clock now: 8 clocks behind the last command */
+    kw_drv_udelay(100u);                /* the driver stops the clock now: 8 clocks behind the last command
+                                         * 마지막 명령 뒤 클록 8회가 지났으므로 이제 드라이버가 클록을 멈춘다. */
     return KW_OK;
 }
 
@@ -41,7 +47,8 @@ static uint32_t good, refused, wrong;
 static uint8_t out_mem[USERS][BLOCKS * 512u] __attribute__((aligned(32)));
 static uint8_t in_mem[USERS][BLOCKS * 512u] __attribute__((aligned(32)));
 
-/* Writes, reads back and compares, as often as it takes. A host that is suspended is refused, as the subsystem does. */
+/* Writes, reads back and compares, as often as it takes. A host that is suspended is refused, as the subsystem does.
+ * 필요한 만큼 쓰고 다시 읽어 비교한다. 서브시스템처럼 중단된 호스트는 거부한다. */
 static void user(void *arg)
 {
     uint32_t me = (uint32_t)(uintptr_t)arg, n = 0u, no = 0u, bad = 0u;
@@ -84,7 +91,7 @@ static void users(uint32_t with_power)
         spawn("user", user, (void *)(uintptr_t)i, 12, KW_CORE(i % NCORES));
     for (i = 0; with_power != 0u && i < 10u; i++) {
         (void)kw_thread_sleep(3u + 7u * (i % 3u));
-        bad += kw_pm_suspend() != KW_OK || sdhci_clocks() != 0u;        /* it has waited for the transfer */
+        bad += kw_pm_suspend() != KW_OK || sdhci_clocks() != 0u;        /* it has waited for the transfer / 전송을 기다렸다. */
         (void)kw_thread_sleep(2);
         bad += kw_pm_resume() != 0 || sdhci_clocks() != 3u;
         suspends++;

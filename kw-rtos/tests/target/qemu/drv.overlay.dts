@@ -1,4 +1,5 @@
-/* Both timers of the chip as devices of the test driver. */
+/* Both timers of the chip as devices of the test driver.
+ * 칩의 두 타이머를 테스트 드라이버의 장치로 쓴다. */
 &timer0 {
 	compatible = "test,cmsdk-timer";
 	status = "okay";

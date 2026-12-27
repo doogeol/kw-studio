@@ -57,6 +57,7 @@ class Accepted(unittest.TestCase):
         self.assertEqual(cells(tree('/ { a = <%s7%s>; };' % ('(' * (n - 1), ')' * (n - 1))), 'a'), [7])
         tree('/ { %s %s };' % ('n { ' * (n - 1), '}; ' * (n - 1)))
         r = tree('/ { a = <%s>; };' % ' '.join(['(1 + 2)'] * 200) + '/ { n { }; };' * 200)       # one after the other: no nesting
+            # 차례로 처리하며 중첩하지 않는다.
         self.assertEqual(len(cells(r, 'a')), 200)
 
     def test_ends_of_the_ranges(self):
@@ -98,6 +99,7 @@ class Accepted(unittest.TestCase):
             tree('/ { a: n { }; }; /delete-node/ &a; / { p = <&a>; };')
         self.assertIn("label 'a' is not defined", str(e.exception))
         for gone in ('/delete-node/ &a;', '/ { /delete-node/ n; };'):       # and those of the nodes below it
+            # 그 아래 노드의 것도 포함한다.
             with self.assertRaisesRegex(DtError, "label 'c' is not defined"):
                 tree('/ { a: n { b { c: d { }; }; }; }; ' + gone + ' / { p = <&c>; };')
 
@@ -114,9 +116,11 @@ class Accepted(unittest.TestCase):
             with self.subTest(what):
                 self.assertNotIn('n', tree(gone + text).children)
         r = tree(gone + '/delete-node/ &a; / { a: new { }; };')         # deleted and written again under the same label
+            # 삭제한 뒤 같은 레이블로 다시 썼다.
         for node, prop in (('u', 'p'), ('aliases', 'x'), ('chosen', 'c')):
             self.assertIs(r.children[node].props[prop].target(), r.children['new'])
         with self.assertRaises(DtError) as e:                           # a reference that is left is an error at its place
+            # 남은 참조는 해당 위치에서 오류가 된다.
             tree(gone + '\n/delete-node/ &a;')
         self.assertEqual(str(e.exception), "t.dts:2: error: label 'a' is not defined")
 
@@ -143,6 +147,7 @@ class Accepted(unittest.TestCase):
             self.assertEqual(str(e.exception), os.path.join(d, 'l.dts') + ':3: error: not UTF-8 text (byte 0xe9 at offset 20)')
             with open(os.path.join(d, 'twice.dts'), 'w', encoding='utf-8') as f:
                 f.write('/include/ "sub.dtsi"\n/include/ "sub.dtsi"\n')            # twice is no loop
+                    # 두 번 나온다고 순환은 아니다.
             self.assertEqual(expand_includes(os.path.join(d, 'twice.dts'), ()).count('s;'), 2)
 
     def test_file_names_in_line_markers(self):
@@ -196,6 +201,7 @@ class Accepted(unittest.TestCase):
 
 
 # (what is wrong, source text after the /dts-v1/; line)
+# (잘못된 점, /dts-v1/; 줄 뒤의 소스 텍스트) 순이다.
 REJECTED = [
     ('no /dts-v1/', None),
     ('preprocessor directive left in the input', '#include "soc.dtsi"\n/ { };'),
@@ -279,6 +285,7 @@ SEMANTIC = [
 
 
 # Mistakes of whole files: (what is wrong, {file name: bytes}). The first file is the input.
+# 파일 전체의 오류는 (잘못된 점, {파일 이름: 바이트}) 순이다. 첫 파일이 입력이다.
 FILES = [
     ('input that is not UTF-8', {'t.dts': b'/dts-v1/;\n/ { a = \xbf; };\n'}),
     ('preprocessed input that is not UTF-8', {'t.pre': b'# 1 "t.dts"\n/dts-v1/;\n# 5 "t.dts"\n/ { a = "\xff"; };\n'}),

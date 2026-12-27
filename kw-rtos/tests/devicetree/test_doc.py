@@ -22,6 +22,7 @@ with open(os.path.join(ROOT, 'doc', 'devicetree.md'), encoding='utf-8') as doc:
     TEXT = doc.read()
 READY = all(shutil.which(tool) for tool in ('cc', 'cmake', 'make', 'arm-none-eabi-gcc'))
 # Raised for input that no unit test pins, because its cause is a hash or a tree that a file cannot give.
+# 원인이 해시나 파일로 표현할 수 없는 트리여서 단위 테스트로 고정할 수 없는 입력에 대해 발생한다.
 UNPINNED = ('compatible ids collide', 'the id of driver', 'binding directory')
 
 

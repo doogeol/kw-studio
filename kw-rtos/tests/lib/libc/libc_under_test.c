@@ -1,4 +1,5 @@
-/* lib/libc and kw/heap_impl.h with other names, so that they stand beside the C library of the host. */
+/* lib/libc and kw/heap_impl.h with other names, so that they stand beside the C library of the host.
+ * 호스트의 C 라이브러리와 함께 쓸 수 있도록 lib/libc와 kw/heap_impl.h의 이름을 바꾼다. */
 #define memcpy  kwl_memcpy
 #define memmove kwl_memmove
 #define memset  kwl_memset
@@ -23,7 +24,8 @@
 #define realloc kwl_realloc
 
 #include <limits.h>
-#ifdef KWL_DEFECT                       /* for the negative control: a wrong limit, a lock that is never opened */
+#ifdef KWL_DEFECT                       /* for the negative control: a wrong limit, a lock that is never opened
+                                         * 음성 대조군용으로 잘못된 한도와 풀리지 않는 잠금을 쓴다. */
 #undef LONG_MAX
 #define LONG_MAX (__LONG_MAX__ - 1)
 #endif

@@ -10,7 +10,15 @@
  * frames, as a more urgent interrupt does. The line of the soft stage is off: the test runs the stage where the CPU would.
  *
  *   test_model           from frame 0, with narrow and wide limits
- *   test_model_wrap      many short runs in which the frame numbers pass zero */
+ *   test_model_wrap      many short runs in which the frame numbers pass zero
+ * 트리거(kw/kw_trig.h)의 작업을 모델과 대조한다. 모델은 각 작업의 프레임과 도착 순번을 담은 배열이다. 조회마다 배열 전체를
+ * 검색하며 대기열, 힌트, 카운터가 없다. 둘에 같은 무작위 호출을 적용한다. 가까운 프레임, 먼 프레임, 이미 지난 프레임, 불가능한
+ * 프레임에 등록하고 작업과 목록의 묶음, 취소, 다른 목록, 프레임을 시험한다. 외부와 작업 함수 안에서 모두 호출한다. 모델은
+ * 묶음의 각 작업을 따로 등록하고 하나라도 실패하면 모두 회수한다. 모든 결과와 호출이 반환하는 프레임 번호, 함수별 실행 시점,
+ * 모든 보고를 비교하고 호출마다 목록 자체도 비교한다. KW_CFG_TRIG_SOFT=1이면 SOFT 작업과 항목도 있다. 관련 함수와 보고는 더
+ * 높은 우선순위의 인터럽트처럼 추가 프레임을 시작한다. 소프트 단계 라인은 끄고 CPU가 실행할 지점에서 테스트가 직접 단계를
+ * 실행한다. test_model은 프레임 0부터 엄격한 한도와 넉넉한 한도로 실행한다. test_model_wrap은 프레임 번호가 0을 지나는 짧은
+ * 실행을 여러 번 반복한다. */
 #include "kw_test.h"
 #include <kw/kw_trig.h>
 #include <kw/kw_arch.h>
@@ -19,10 +27,11 @@
 #endif
 
 #define JOBS 24u
-#define NOTHING 0xDEADBEEFu             /* a result that was not written */
+#define NOTHING 0xDEADBEEFu             /* a result that was not written / 기록하지 않은 결과값 */
 
 extern uint32_t kw_trig_walked;
-uint32_t kw_trig_walked;                /* jobs that the trigger has visited with its lock held */
+uint32_t kw_trig_walked;                /* jobs that the trigger has visited with its lock held
+                                         * 트리거가 잠금을 잡은 채 방문한 작업들 */
 
 static kw_trig_t trig, other;
 static kw_trig_job_t job[JOBS];
@@ -31,23 +40,28 @@ static kw_sem_t sem;
 enum where { IDLE, LINE, WAITS, RUNS };
 static struct model {
     enum where at;
-    enum where again;                   /* RUNS: it has been posted again and is in the line, or waits, too. Else IDLE */
-    int off;                            /* RUNS: cancelled */
+    enum where again;                   /* RUNS: it has been posted again and is in the line, or waits, too. Else IDLE
+                                         * RUNS이면 다시 등록돼 대기열에 있거나 대기 중이기도 하다. 그 외에는 IDLE이다 */
+    int off;                            /* RUNS: cancelled / RUNS일 때 취소됐다 */
     int first, sem, repeated;
-    int soft, run_late, mute;           /* mute: its group is off in the frame for which it waits */
+    int soft, run_late, mute;           /* mute: its group is off in the frame for which it waits
+                                         * mute이면 기다리는 프레임에서 소속 그룹이 꺼져 있다 */
     uint32_t group, due, came, period, count, missed;
-    uint32_t frame;                     /* RUNS: of this run */
+    uint32_t frame;                     /* RUNS: of this run / RUNS일 때 이번 실행의 값 */
 } m[JOBS];
-/* Lists with SOFT entries: the one whose turn has not come, the one in work. n: entries, 0: none. */
+/* Lists with SOFT entries: the one whose turn has not come, the one in work. n: entries, 0: none.
+ * SOFT 항목이 있는 목록 중 아직 차례가 오지 않은 목록과 작업 중인 목록이다. n은 항목 수이고 0이면 없다. */
 static struct soft_list {
     uint32_t frame, n, next;
 } waiting_list, work_list;
 static uint32_t now, came, sems, groups, next_groups, listed, next_listed, list_runs, frame_open;
 static uint32_t max_hard, max_soft, max_jobs, late_posts, ops, runs, answers[13];
-static uint32_t next_from;              /* the frame of the last replacement of the list */
-static uint32_t promised;               /* lists that were refused because of one for the next frame */
+static uint32_t next_from;              /* the frame of the last replacement of the list / 마지막으로 목록을 교체한 프레임 */
+static uint32_t promised;               /* lists that were refused because of one for the next frame
+                                         * 다음 프레임에 적용될 목록 때문에 거부된 목록들 */
 static uint32_t isr_open, n_soft_on, next_n_soft, last_done, dropped, overruns, want_overrun, lost_frame, want_lost, reports[4];
-static uint32_t will_run;               /* job of which a report has said that it runs late, or JOBS */
+static uint32_t will_run;               /* job of which a report has said that it runs late, or JOBS
+                                         * 실행이 늦다고 보고된 작업 또는 JOBS */
 
 static uint32_t state;
 static uint32_t rnd(uint32_t n)
@@ -58,16 +72,19 @@ static uint32_t rnd(uint32_t n)
     return state % n;
 }
 
-/* ---- the model --------------------------------------------------------- */
+/* ---- the model ---------------------------------------------------------
+ * 모델 */
 static int in_line(const struct model *j) { return j->at == LINE || (j->at == RUNS && j->again == LINE); }
 static int waits(const struct model *j) { return j->at == WAITS || (j->at == RUNS && j->again == WAITS); }
-/* A running job that will come back holds its place. */
+/* A running job that will come back holds its place.
+ * 실행 중이며 다시 돌아올 작업은 자리를 유지한다. */
 static int comes_back(const struct model *j)
 {
     return j->at == RUNS && j->again == IDLE && !j->off && j->repeated;
 }
 static int counted(const struct model *j) { return in_line(j) || waits(j) || comes_back(j); }
-/* j stands before k in the line, or in the list of the soft stage. */
+/* j stands before k in the line, or in the list of the soft stage.
+ * 대기열이나 소프트 단계 목록에서 j가 k보다 앞에 있다. */
 static int before(const struct model *j, const struct model *k)
 {
     return (int32_t)(j->due - k->due) < 0 || (j->due == k->due && (j->first > k->first ||
@@ -93,11 +110,11 @@ static int model_post(uint32_t i, uint32_t frame)
         if (k == i || !counted(&m[k]))
             continue;
         total++;
-        same = m[k].soft == j->soft;                /* the other stage has a limit of its own */
+        same = m[k].soft == j->soft;                /* the other stage has a limit of its own / 다른 단계에는 별도 한도가 있다 */
         rep += same && m[k].period != 0u;
         if (!same || m[k].period != 0u || !(in_line(&m[k]) || (for_now && waits(&m[k]) && m[k].due == now)))
             continue;
-        for (n = 0, f = 0; f < JOBS; f++)           /* how many share the frame of k */
+        for (n = 0, f = 0; f < JOBS; f++)           /* how many share the frame of k / k와 프레임을 공유하는 작업 수 */
             n += f != i && (in_line(&m[f]) || waits(&m[f])) && m[f].soft == j->soft && m[f].period == 0u && m[f].due == m[k].due;
         if ((j->period != 0u || m[k].due == frame) && n > most)
             most = n;
@@ -114,7 +131,8 @@ static int model_post(uint32_t i, uint32_t frame)
     return KW_OK;
 }
 
-/* The list of the last replacement is in force. */
+/* The list of the last replacement is in force.
+ * 마지막으로 교체한 목록이 적용된다. */
 static void model_list_on(void)
 {
     groups = next_groups;
@@ -122,16 +140,19 @@ static void model_list_on(void)
     n_soft_on = next_n_soft;
 }
 
-/* lists[i], or none, from `frame` on. */
+/* lists[i], or none, from `frame` on.
+ * `frame`부터 lists[i]를 쓰거나 목록을 두지 않는다. */
 static void model_list(uint32_t i, uint32_t frame);
 
-/* What kw_trig_txn_add() says about a job that is not in the bundle yet. */
+/* What kw_trig_txn_add() says about a job that is not in the bundle yet.
+ * 아직 묶음에 없는 작업에 대한 kw_trig_txn_add()의 반환값. */
 static int model_add(const struct model *j)
 {
     return j->at == IDLE || (j->at == RUNS && j->again == IDLE && !j->off && !j->repeated) ? KW_OK : KW_EBUSY;
 }
 
-/* list: number of a list, or -1 for none. */
+/* list: number of a list, or -1 for none.
+ * list는 목록 번호이며 없으면 -1이다. */
 static int model_commit(const uint32_t *id, uint32_t n, int list, uint32_t frame)
 {
     static struct model was[JOBS];
@@ -146,7 +167,8 @@ static int model_commit(const uint32_t *id, uint32_t n, int list, uint32_t frame
     }
     if (d > KW_CFG_TRIG_HORIZON)
         return KW_EINVAL;
-    if (list >= 0 && d != 1u && frame_open && next_from == now + 1u) {      /* the list in use has been promised to end now */
+    if (list >= 0 && d != 1u && frame_open && next_from == now + 1u) {      /* the list in use has been promised to end now
+         * 현재 사용 중인 목록은 지금 사용이 끝나기로 되어 있다 */
         promised++;
         return KW_EBUSY;
     }
@@ -180,7 +202,9 @@ static int model_cancel(uint32_t i, uint32_t *from)
 }
 
 /* A repeated job goes on. Frames that have started already are lost to it, and count as runs, but not while its group is off. 0:
- * it had no run left. */
+ * it had no run left.
+ * 반복 작업을 이어 간다. 이미 시작된 프레임은 놓친 것으로 보고 실행 횟수에 포함하되 그룹이 꺼진 동안은 제외한다. 0이면 남은
+ * 실행이 없었다. */
 static int model_move_on(struct model *j)
 {
     for (j->due += j->period; (int32_t)(now - j->due) >= 0; j->due += j->period) {
@@ -194,7 +218,8 @@ static int model_move_on(struct model *j)
     return 1;
 }
 
-/* The function of the running job of this stage has returned. */
+/* The function of the running job of this stage has returned.
+ * 이 단계에서 실행 중인 작업의 함수가 복귀했다. */
 static void model_end(int soft)
 {
     uint32_t i;
@@ -215,7 +240,8 @@ static void model_end(int soft)
     }
 }
 
-/* The job of this stage whose turn is next, or JOBS. */
+/* The job of this stage whose turn is next, or JOBS.
+ * 이 단계에서 다음 차례인 작업 또는 JOBS. */
 static uint32_t model_first(int soft)
 {
     uint32_t i, best = JOBS;
@@ -232,14 +258,15 @@ static void model_begin(struct model *j)
     j->frame = j->due;
     j->repeated = j->period != 0u;
     if (j->mute)
-        return;                                     /* moves on without a run */
+        return;                                     /* moves on without a run / 실행 없이 다음으로 넘어간다 */
     if (j->period != 0u && j->count == 1u)
         j->repeated = 0;
     else if (j->count != 0u)
         j->count--;
 }
 
-/* The next job of this frame that calls a function, or JOBS. What comes before it and calls none is done on the way. */
+/* The next job of this frame that calls a function, or JOBS. What comes before it and calls none is done on the way.
+ * 이 프레임에서 다음으로 함수를 호출할 작업 또는 JOBS다. 앞에 있는 함수 호출 없는 작업은 지나가며 처리한다. */
 static uint32_t model_next(int first)
 {
     uint32_t best;
@@ -258,7 +285,8 @@ static uint32_t model_next(int first)
     }
 }
 
-/* What the soft stage does next, as far as the application sees it. `i`: the job, or the entry of the list. */
+/* What the soft stage does next, as far as the application sees it. `i`: the job, or the entry of the list.
+ * 애플리케이션에서 보이는 소프트 단계의 다음 동작이다. `i`는 작업 또는 목록 항목이다. */
 struct event {
     enum { NONE, JOB_RUNS, JOB_LATE, JOB_DROPPED, ENTRY_RUNS, ENTRY_DROPPED, LIST_DROPPED } what;
     uint32_t i, frame, late;
@@ -294,7 +322,7 @@ static struct event model_soft(void)
             continue;
         }
         if (e.i == JOBS)
-            return e;                               /* NONE */
+            return e;                               /* NONE / 해당 없음(NONE) */
         model_begin(j);
         if (j->mute)
             continue;
@@ -307,8 +335,10 @@ static struct event model_soft(void)
     }
 }
 
-/* ---- both -------------------------------------------------------------- */
-/* The line of the trigger holds what the model says, in its order, and all links and counters are right. */
+/* ---- both --------------------------------------------------------------
+ * 두 구현 */
+/* The line of the trigger holds what the model says, in its order, and all links and counters are right.
+ * 트리거 대기열이 모델과 같은 내용과 순서이며 모든 링크와 카운터가 올바르다. */
 static void compare(void)
 {
     const kw_trig_job_t *p, *prev = NULL;
@@ -322,7 +352,8 @@ static void compare(void)
         n += in_line(&m[i]);
         bad += (m[i].at == IDLE) != (job[i].trig == NULL) || (m[i].at == IDLE && job[i].state != 0u) ||
                job[i].missed != (uint16_t)m[i].missed;
-        /* Of a frame that is done nothing is left. */
+        /* Of a frame that is done nothing is left.
+         * 끝난 프레임의 흔적이 남지 않는다. */
         bad += (waits(&m[i]) && (int32_t)(done - m[i].due) >= 0) || (m[i].at == RUNS && (int32_t)(done - m[i].frame) >= 0);
     }
     for (p = trig.head; p != NULL && n != 0u; prev = p, p = p->next, n--) {
@@ -371,7 +402,8 @@ static const kw_trig_set_t lists[] = {
 
 static void model_list(uint32_t i, uint32_t frame)
 {
-    if (!frame_open && next_from == now + 1u)       /* no frame runs: the one before is in force already */
+    if (!frame_open && next_from == now + 1u)       /* no frame runs: the one before is in force already
+                                                     * 실행 중인 프레임이 없어 앞선 목록이 이미 적용 중이다 */
         model_list_on();
     next_groups = 1u | (i < LISTS ? lists[i].groups : 0u);
     next_listed = i < LISTS && lists[i].n_hard != 0u;
@@ -407,23 +439,25 @@ static void prepare(uint32_t i)
 static uint32_t some_distance(void)
 {
     switch (rnd(12)) {
-    case 0:  return 0u - rnd(4);                            /* this frame or one before it */
+    case 0:  return 0u - rnd(4);                            /* this frame or one before it / 이 프레임 또는 이전 프레임 */
     case 4:  return 0;
-    case 1:  return KW_CFG_TRIG_HORIZON - 1u + rnd(4);      /* at the limit */
+    case 1:  return KW_CFG_TRIG_HORIZON - 1u + rnd(4);      /* at the limit / 한도에 도달했다 */
     case 2:  return 1u + rnd(KW_CFG_TRIG_HORIZON);
     case 3:  return rnd(8) != 0u ? 1u : 0x7FFFFFFEu + rnd(4);
     default: return 1u + rnd(5);
     }
 }
 
-/* A bundle of some jobs and perhaps a list. */
+/* A bundle of some jobs and perhaps a list.
+ * 작업 몇 개와 선택적으로 목록 하나를 담은 묶음. */
 static void one_bundle(void)
 {
     kw_trig_txn_t x;
     uint32_t id[8], n = 0, k, i, tries = rnd(8), d = some_distance(), got = NOTHING, before_ = kw_trig_walked, jobs = trig.n_jobs;
     int a, b, err = KW_OK, list = rnd(4) == 0u ? (int)rnd(LISTS + 1u) : -1, for_now = isr_open && KW_CFG_TRIG_SOFT && rnd(2) != 0u;
 
-    if (for_now) {                                          /* what the frame that runs can still take */
+    if (for_now) {                                          /* what the frame that runs can still take
+                                                             * 실행 중인 프레임이 더 받을 수 있는 것 */
         d = 0;
         list = rnd(8) == 0u ? list : -1;
     }
@@ -437,7 +471,8 @@ static void one_bundle(void)
                 prepare(i);
         }
         if ((for_now && !m[i].soft && rnd(16) != 0u) || (model_add(&m[i]) != KW_OK && rnd(8) != 0u))
-            continue;                                       /* else hardly any bundle would be whole */
+            continue;                                       /* else hardly any bundle would be whole
+                                                             * 그렇지 않으면 온전한 묶음이 거의 없어진다 */
         for (k = 0; k < n && id[k] != i; k++)
             ;
         if (k < n && rnd(8) != 0u)
@@ -529,14 +564,16 @@ static void list_fn(const kw_trig_ctx_t *c, void *arg)
 {
     (void)arg;
     CHECK(c->job == NULL && c->frame == now && list_runs == 0u);
-    CHECK(model_next(1) == JOBS);                           /* all with KW_TRIG_F_FIRST have run, and no other */
+    CHECK(model_next(1) == JOBS);                           /* all with KW_TRIG_F_FIRST have run, and no other
+                                                             * KW_TRIG_F_FIRST가 있는 작업만 모두 실행됐다 */
     list_runs++;
     compare();
     if (rnd(4) == 0u)
         one_call();
 }
 
-/* A frame up to the end of its ISR stage. */
+/* A frame up to the end of its ISR stage.
+ * 한 프레임의 ISR 단계가 끝날 때까지 실행한다. */
 static void start_frame(int in_soft_stage)
 {
     uint32_t i, key;
@@ -554,7 +591,8 @@ static void start_frame(int in_soft_stage)
     overruns += want_overrun;
     want_lost = 0;
     if (n_soft_on != 0u) {
-        want_lost = waiting_list.n;                 /* only one list can wait for its turn */
+        want_lost = waiting_list.n;                 /* only one list can wait for its turn
+                                                     * 차례를 기다릴 수 있는 목록은 하나뿐이다 */
         lost_frame = waiting_list.frame;
         dropped += want_lost;
         waiting_list = (struct soft_list){ .frame = now, .n = n_soft_on };
@@ -569,7 +607,8 @@ static void start_frame(int in_soft_stage)
     CHECK(want_overrun == 0u && want_lost == 0u);
 }
 
-/* What any function or report of the soft stage may do. */
+/* What any function or report of the soft stage may do.
+ * 소프트 단계의 함수나 보고가 할 수 있는 동작. */
 static void in_soft(void)
 {
     uint32_t n;
@@ -711,7 +750,8 @@ static void one_run(uint32_t seed, uint32_t start, uint32_t calls)
         printf("  seed %u, start %u, call %u, frame %u\n", (unsigned)seed, (unsigned)start, (unsigned)ops, (unsigned)now);
 }
 
-/* Every kind of answer has come, so nothing of the comparison was idle. */
+/* Every kind of answer has come, so nothing of the comparison was idle.
+ * 모든 종류의 응답이 나와 비교 항목을 빠짐없이 검사했다. */
 static void seen(uint32_t calls)
 {
     uint32_t i;
@@ -743,7 +783,7 @@ static void test_model_wrap(void)
 
     for (seed = 1; seed <= 5000u && kw_test_failures == 0; seed++) {
         one_run(seed + 10000u, 0xFFFFFFF0u, 200);
-        CHECK(now < 0x10000u);                              /* it has passed zero */
+        CHECK(now < 0x10000u);                              /* it has passed zero / 0을 지났다 */
     }
     seen(1000000);
 }

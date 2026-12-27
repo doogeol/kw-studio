@@ -31,7 +31,9 @@ MODULES = ('test_insn', 'test_reference', 'test_exc', 'test_smp', 'test_cache', 
            'review_sys.test_user')
 TIMED = ('review_sys.perf_sys',)
 SHOWN = 20                                          # failures printed per group
+                                                    # 그룹별로 출력할 실패 건수
 MEMORY_LIMIT = 2 << 30                              # bytes per worker; the largest module needs a small part of it
+                                                    # 작업자당 바이트 수다. 가장 큰 모듈도 이 중 일부만 쓴다.
 
 
 def guard(threads):
@@ -40,6 +42,7 @@ def guard(threads):
     harness.threads = threads
     parent = os.getppid()
     unit = 1 if sys.platform == 'darwin' else 1024  # of ru_maxrss
+                                                    # ru_maxrss의 값
 
     def watch():
         while True:
@@ -97,6 +100,7 @@ def main():
     with ProcessPoolExecutor(args.jobs, initializer=guard, initargs=(max(1, args.jobs // 2),)) as pool:
         futures = {name: pool.submit(run_module, *arguments(name)) for name in names if name not in TIMED}
         for name in names:                          # in this order: all others are done when the timed module starts
+                                                    # 시간을 재는 모듈이 시작되기 전에 나머지가 모두 끝나도록 이 순서로 실행한다.
             for group in futures[name].result() if name in futures else run_module(*arguments(name)):
                 show(group)
                 checks += group.checks

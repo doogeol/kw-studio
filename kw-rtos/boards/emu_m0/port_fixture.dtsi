@@ -1,4 +1,5 @@
-/* For the conformance images (tests/port/irqdev/port_irq.h): two lines of the simulated chip that no device raises. */
+/* For the conformance images (tests/port/irqdev/port_irq.h): two lines of the simulated chip that no device raises.
+ * 적합성 검사 이미지(tests/port/irqdev/port_irq.h)용으로 시뮬레이션 칩에서 어떤 장치도 신호를 올리지 않는 라인 두 개다. */
 / {
 	soc {
 		port_irq_a: port-irq-a {

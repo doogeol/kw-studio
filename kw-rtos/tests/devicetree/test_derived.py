@@ -16,6 +16,7 @@ import dt_run
 from dt_run import ROOT
 
 TREE = ('scripts', 'dts', 'soc', 'boards', 'drivers', 'include', 'subsys/emmc')         # classes.json names files of the last one
+    # classes.json에 마지막 항목의 파일 이름이 있다.
 ARM = 'arm-none-eabi-gcc'
 
 
@@ -86,6 +87,7 @@ class Derived(unittest.TestCase):
         devices = {d['name']: d for d in found['devices']}
         self.assertEqual([d['name'] for d in found['devices']],
                          ['clkc', 'uart0', 'spi0', 'nor0', 'emmc_sdhci', 'timer0', 'i2c0', 'pmic', 'spmi0'])   # i2c0: written again, later
+                             # i2c0은 나중에 다시 쓴다.
         self.assertEqual(devices['i2c0']['reg'], [[0x40010000, 0x1000]])
         self.assertEqual((devices['pmic']['needs'], devices['i2c0']['aliases'], devices['emmc_sdhci']['aliases']), (['i2c0'], ['i2c0'], ['mmc0']))
         sources = self.cmake_list('small', 'KW_DT_DRIVER_SOURCES')
@@ -94,6 +96,7 @@ class Derived(unittest.TestCase):
         self.assertNotIn('wdt0', c)
         numbers = lambda j: {p['label']: p['index'] for p in j['partitions']}
         self.assertEqual(numbers(found), numbers(base))         # "fs" is on another device and keeps its number
+                                                                # "fs"는 다른 장치에 있어 번호가 그대로다.
         self.assertEqual({p['label']: p['storage'] for p in found['partitions']}['fs'], 'emmc_sdhci')
         self.compile('small')
 
@@ -148,6 +151,7 @@ class Derived(unittest.TestCase):
         names = [d['name'] for d in found['devices']]
         self.assertEqual(members(c, 'spi0'), {'dma': '&kw_dev_dma0', 'dma_min': '128u', 'dma_rx_chan': '2u', 'dma_rx_req': '4u', 'dma_tx_chan': '3u', 'dma_tx_req': '5u'})
         # another IP under the same label
+        # 같은 레이블에 다른 IP를 둔다.
         found, c = self.make('b', board, ['kwref_arm_b', 'kwref_arm'])[1:]
         self.assertEqual(sorted(d['name'] for d in found['devices']), sorted(names))
         self.assertEqual(members(c, 'spi0'), {'dma': '&kw_dev_dma0', 'dma_min': '128u', 'dma_rx_chan': '2u', 'dma_rx_req': '7u', 'dma_tx_chan': '3u', 'dma_tx_req': '8u'})
@@ -156,11 +160,13 @@ class Derived(unittest.TestCase):
         self.assertEqual(('dma/pl330.c' in sources, 'dma/pl080.c' in sources), (True, False))
         self.compile('b')
         # no DMA for the flash
+        # 플래시에는 DMA를 쓰지 않는다.
         found, c = self.make('pio', in_tree('boards/ref_m3_pio/board.dts'), chip)[1:]
         self.assertEqual(sorted(d['name'] for d in found['devices']), sorted(names))
         self.assertEqual((members(c, 'spi0')['dma'], any_dma('base', 'xspi'), any_dma('pio', 'xspi')), ('NULL', ['1'], ['0']))
         self.compile('pio')
         # two controllers with a chip on each
+        # 컨트롤러 두 개에 각각 칩이 하나씩 있다.
         found, c = self.make('q', in_tree('boards/ref_m3_q/board.dts'), chip)[1:]
         self.assertEqual({d['name'] for d in found['devices']} - set(names), {'qspi0', 'nor1'})
         self.assertEqual(members(c, 'qspi0'), {'dma': '&kw_dev_dma0', 'dma_min': '128u', 'dma_chan': '4u', 'dma_req': '6u'})
@@ -203,9 +209,11 @@ class Derived(unittest.TestCase):
         self.assertEqual(facts['KW_DT_NUM_IRQS'], '21')
         device = next(d for d in found['devices'] if d['name'] == 'com0')
         self.assertEqual((device['driver'], device['early'], device['index'], found['chosen']), ('acme_uart', True, 2, {'console': 'com0'}))     # behind clkc and the watchdog
+            # clkc와 워치독 뒤
         self.assertIn('    .version = 2u,', c)
         self.assertIn('    .fifo = 64u,', c)
         # two drivers of one class: every port carries the table of its own
+        # 같은 클래스의 드라이버 두 개다. 포트마다 자체 테이블을 둔다.
         self.assertRegex(c, r'\nconst struct kw_device kw_dev_com0 = { &acme_uart_api, [^\n]*, &kw_drv_acme_uart };')
         self.assertRegex(c, r'\nconst struct kw_device kw_dev_uart0 = { &xuart_api, [^\n]*, &kw_drv_xuart };')
         sources = self.cmake_list('out', 'KW_DT_DRIVER_SOURCES')
@@ -272,6 +280,8 @@ class Derived(unittest.TestCase):
             self.assertEqual((r.returncode, r.stderr), (0, ''))
             outs.append({os.path.relpath(os.path.join(d, name), made): read(d, name) for d, _, names in os.walk(made) for name in names})
         # Six are of kw/dtcfg: clk_reg.h with the longest table, xspi.h and xqspi.h with <DRIVER>_ANY_DMA, the DMA controllers with _ANY_CLOSED.
+        # 여섯 개는 kw/dtcfg에서 온다. 가장 긴 테이블이 있는 clk_reg.h, <DRIVER>_ANY_DMA가 있는 xspi.h와 xqspi.h, _ANY_CLOSED가
+        # 있는 DMA 컨트롤러다.
         self.assertEqual(len(outs[0]), 12)
         self.assertEqual(outs[0], outs[1])
         self.assertEqual(outs[0], outs[2])

@@ -1,11 +1,14 @@
 /* lib/libc/string.c against the C library of the host: the Cortex-M0 build calls the routines of kw-rtos, the
- * host build those of its own library, and both must print the same. */
+ * host build those of its own library, and both must print the same.
+ * lib/libc/string.c와 호스트의 C 라이브러리를 비교한다. Cortex-M0 빌드는 kw-rtos 함수를 호출하고 호스트 빌드는 자체 라이브러리
+ * 함수를 호출한다. 두 출력이 같아야 한다. */
 #include "out.h"
 
 #if __STDC_HOSTED__
 #include <string.h>
 #else
-/* Other names, because crt/out.c brings a memcpy() and a memset() for the compiler. */
+/* Other names, because crt/out.c brings a memcpy() and a memset() for the compiler.
+ * crt/out.c가 컴파일러용 memcpy()와 memset()을 제공하므로 다른 이름을 쓴다. */
 #define memcpy  kw_memcpy
 #define memmove kw_memmove
 #define memset  kw_memset
@@ -19,7 +22,8 @@
 #define strchr  kw_strchr
 #define strspn  kw_strspn
 #define strcspn kw_strcspn
-#pragma GCC optimize ("no-tree-loop-distribute-patterns")      /* as in lib/libc/CMakeLists.txt */
+#pragma GCC optimize ("no-tree-loop-distribute-patterns")      /* as in lib/libc/CMakeLists.txt
+                                                                * lib/libc/CMakeLists.txt와 같다. */
 #include "../../../lib/libc/include/string.h"
 #include "../../../lib/libc/string.c"
 #endif
@@ -38,13 +42,15 @@ static uint32_t sum(uint32_t h)
 
 static uint32_t sign(int v) { return v < 0 ? 2u : v > 0 ? 1u : 0u; }
 
-/* Position of p in the buffer base, or a number that is no position for NULL. */
+/* Position of p in the buffer base, or a number that is no position for NULL.
+ * 버퍼 base에서 p의 위치다. NULL이면 실제 위치로 쓸 수 없는 수를 쓴다. */
 static uint32_t at(const void *p, const void *base)
 {
     return p ? (uint32_t)((const uint8_t *)p - (const uint8_t *)base) : 0xFFFFu;
 }
 
-/* Few different values, so that equal starts, matches and early ends are frequent; 0xC1 is negative as a char. */
+/* Few different values, so that equal starts, matches and early ends are frequent; 0xC1 is negative as a char.
+ * 시작 부분이 같거나 값이 일치하거나 일찍 끝나는 경우가 자주 나오도록 값의 종류를 줄인다. 0xC1은 char로 보면 음수다. */
 static void fill(uint8_t *p, uint32_t ends)
 {
     static const uint8_t some[] = { 'x', 'y', 0xC1, 0 };
@@ -62,7 +68,8 @@ static void memory(uint32_t rounds)
         fill(a, 1);
         fill(b, 1);
         h = mix(h, at(memcpy(a + d, b + s, n), a));
-        h = mix(sum(h), at(memmove(b + d, b + s, n), b));                    /* overlaps in two of five rounds */
+        h = mix(sum(h), at(memmove(b + d, b + s, n), b));                    /* overlaps in two of five rounds
+             * 다섯 번 중 두 번은 영역이 겹친다. */
         h = mix(sum(h), at(memset(a + s, (int)(rnd(&seed) | 0x100u), n), a));
         h = sum(h);
         h = mix(h, sign(memcmp(a + d, b + s, n)));
@@ -72,7 +79,8 @@ static void memory(uint32_t rounds)
     out_kv("memory", h);
 }
 
-/* Every short move between places 0 to 8 bytes apart, in both directions: the regions overlap in any way they can. */
+/* Every short move between places 0 to 8 bytes apart, in both directions: the regions overlap in any way they can.
+ * 0~8바이트 떨어진 위치 사이에서 짧은 이동을 모두 양방향으로 시험해 가능한 모든 중첩을 만든다. */
 static void moves(void)
 {
     uint32_t h = 0, i, n, d, s;

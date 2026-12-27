@@ -1,5 +1,7 @@
 /* Host test of kw_storage_sync_all() and of an image without partitions, on the kernel stand-in. The executables differ in
- * their devicetree and in KW_CFG_STORAGE (CMakeLists.txt): block devices and a NOR, a NOR alone, no storage device. */
+ * their devicetree and in KW_CFG_STORAGE (CMakeLists.txt): block devices and a NOR, a NOR alone, no storage device.
+ * 커널 대체 구현에서 kw_storage_sync_all()과 파티션 없는 이미지를 시험하는 호스트 테스트다. 실행 파일마다 devicetree와
+ * KW_CFG_STORAGE가 다르다(CMakeLists.txt). 블록 장치들과 NOR, NOR만 있는 경우, 저장 장치가 없는 경우가 있다. */
 #include <stddef.h>
 #include <string.h>
 #include <kw/storage.h>
@@ -41,20 +43,25 @@ static void test_block_devices(void)
 
     CHECK(kw_dev_state(&kw_dev_t1) == KW_DEV_FAILED && kw_dev_is_ready(&kw_dev_t0) && kw_dev_is_ready(&kw_dev_t2));
     CHECK(kw_storage_sync_all() == KW_OK);
-    CHECK(T0->syncs == KW_CFG_STORAGE && T1->syncs == 0 && T2->syncs == KW_CFG_STORAGE);       /* ready ones, once each */
-    CHECK(NOR_CYCLES == before);                                                               /* no command to the chip */
+    CHECK(T0->syncs == KW_CFG_STORAGE && T1->syncs == 0 && T2->syncs == KW_CFG_STORAGE);       /* ready ones, once each
+         * 준비된 장치마다 한 번씩 */
+    CHECK(NOR_CYCLES == before);                                                               /* no command to the chip
+         * 칩에 보내는 명령이 없다 */
 #if KW_CFG_STORAGE
-    T0->sync_result = KW_EIO;                               /* one that fails does not stop the others */
+    T0->sync_result = KW_EIO;                               /* one that fails does not stop the others
+                                                             * 하나가 실패해도 다른 장치는 계속 진행한다 */
     CHECK(kw_storage_sync_all() == KW_EIO && T0->syncs == 2 && T2->syncs == 2);
-    T2->sync_result = KW_ETIMEOUT;                          /* the first error counts */
+    T2->sync_result = KW_ETIMEOUT;                          /* the first error counts / 첫 번째 오류를 적용한다 */
     CHECK(kw_storage_sync_all() == KW_EIO && T0->syncs == 3 && T2->syncs == 3);
-    T0->sync_result = KW_ENODEV;                            /* no error */
+    T0->sync_result = KW_ENODEV;                            /* no error / 오류 없음 */
     CHECK(kw_storage_sync_all() == KW_ETIMEOUT && T2->syncs == 4);
     T0->sync_result = T2->sync_result = KW_OK;
-    for (i = 0; i < 300; i++)                               /* more often than a device can be referenced: none stays */
+    for (i = 0; i < 300; i++)                               /* more often than a device can be referenced: none stays
+                                                             * 장치가 참조될 수 있는 횟수보다 많이 호출해도 참조가 남지 않는다 */
         CHECK(kw_storage_sync_all() == KW_OK);
     CHECK(kw_dev_t0.state->refs == 0 && T1->syncs == 0);
-    CHECK(kw_pm_suspend() == KW_OK && kw_storage_sync_all() == KW_OK && T0->syncs == 304);     /* suspended: skipped */
+    CHECK(kw_pm_suspend() == KW_OK && kw_storage_sync_all() == KW_OK && T0->syncs == 304);     /* suspended: skipped
+         * 일시 중지 상태이면 건너뛴다 */
     CHECK(kw_pm_resume() == 0);
 #else
     (void)i;
@@ -63,7 +70,8 @@ static void test_block_devices(void)
 #endif
 
 #if KW_CFG_STORAGE
-/* Nobody has a partition here, but a module may import the calls. */
+/* Nobody has a partition here, but a module may import the calls.
+ * 여기에는 파티션이 없지만 모듈이 해당 함수들을 임포트할 수 있다. */
 static void test_no_partitions(void)
 {
     static const struct kw_partition none = { .start = 0, .count = 1 };
@@ -89,7 +97,7 @@ int main(void)
 #endif
     CHECK(kw_dev_init(0) == 0);
     kw_stub_start();
-    CHECK(kw_storage_sync_all() == KW_OK);                  /* nothing is ready yet */
+    CHECK(kw_storage_sync_all() == KW_OK);                  /* nothing is ready yet / 아직 준비된 것이 없다 */
     CHECK(kw_dev_init(1) == (KW_DT_CLASS_BLOCK > 0));
     CHECK(kw_storage_sync_all() == KW_OK);
 #if KW_DT_CLASS_BLOCK > 0

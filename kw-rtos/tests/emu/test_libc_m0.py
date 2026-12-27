@@ -36,10 +36,12 @@ void *const keep[] = {{ (void *)strtol, (void *)strtoul, (void *)atoi, (void *)s
 '''
 SOURCES = {'string.c': 'lib/libc/string.c', 'stdlib.c': 'lib/libc/stdlib.c', 'heap_impl.h': 'include/kw/heap_impl.h'}
 # Bytes of code at most, on a Cortex-M0 and a Cortex-M3. digit() and number() count for the conversions together.
+# Cortex-M0와 Cortex-M3의 최대 코드 바이트 수다. 변환에서는 digit()과 number()를 함께 센다.
 LIMITS = {'conversions': 310, 'strrchr': 24, 'strnlen': 20, 'malloc': 132, 'free': 16, 'calloc': 52, 'realloc': 60}
 LIMITS_M3 = {'conversions': 300, 'strrchr': 24, 'strnlen': 20, 'malloc': 120, 'free': 16, 'calloc': 44, 'realloc': 52}
 
 # Planted defects: (what is wrong, file, text, text in its place).
+# 심어 둔 결함은 (잘못된 점, 파일, 원문, 대체문) 순이다.
 DEFECTS = (
     ('an overflow of the upper half is forgotten', 'stdlib.c', 'if (high >> HALF)', 'if (high >> HALF > 1u)'),
 ('LONG_MAX is off by one', 'stdlib.c', 'v > (unsigned long)LONG_MAX)', 'v > (unsigned long)LONG_MAX + 1u)'),
@@ -60,6 +62,7 @@ def must(command):
             text, _ = child.communicate(timeout=120)
         except subprocess.TimeoutExpired:
             os.killpg(child.pid, signal.SIGKILL)        # the compiler has children
+                                                        # 컴파일러에 자식 프로세스가 있다.
             raise
     if child.returncode:
         raise SystemExit(' '.join(command) + '\n' + text)
@@ -165,6 +168,7 @@ def conversions(code):
 def strings(code):
     text = b'abcabc\xe1z'
     top = RAM + 0x4000                                          # behind the memory: an access there faults
+                                                                # 메모리 뒤쪽이라 접근하면 결함이 발생한다.
     code.machine.write_bytes(top - 9, text + b'\0')
     sp, code.core.sp = code.core.sp, RAM + 0x3000
     for c in (*text, 0, ord('q'), 0x161, -31):
@@ -176,6 +180,7 @@ def strings(code):
         if code.call('strnlen', top - 9, n) != min(n, 8):
             yield f'strnlen(text, {n})'
     code.machine.write_bytes(top - 4, b'xxxx')                  # no 0 before the end of the memory
+                                                                # 메모리가 끝나기 전에 0이 없다.
     for n in range(5):
         if code.call('strnlen', top - 4, n) != n:
             yield f'strnlen(4 characters without an end, {n})'
@@ -251,6 +256,8 @@ def main():
         print('no ' + ARM_CC)
         return 77
     resource.setrlimit(resource.RLIMIT_CPU, (60, 60))           # seconds; a run needs 8. A planted defect may loop
+                                                                # 초 단위다. 한 번 실행에 8초가 걸린다. 심어 둔 결함으로 무한
+                                                                # 반복할 수 있다.
     with tempfile.TemporaryDirectory(prefix='kwlibc-') as temporary:
         out = a.out or temporary
         bad = []

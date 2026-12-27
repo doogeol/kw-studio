@@ -1,5 +1,7 @@
 /* Switch statements (dense tables, sparse values, signed and 64-bit selectors, fall through) and
- * function-pointer tables, including a small byte-code interpreter dispatched both ways. */
+ * function-pointer tables, including a small byte-code interpreter dispatched both ways.
+ * switch 문(촘촘한 테이블, 드문드문한 값, 부호 있는 선택값과 64비트 선택값, fall through)과 함수 포인터 테이블을 검사한다. 두
+ * 방식으로 명령을 선택하는 작은 바이트코드 인터프리터도 포함한다. */
 #include "out.h"
 
 static NOINLINE uint32_t dense(uint32_t x, uint32_t y)
@@ -68,7 +70,7 @@ static NOINLINE int wide(uint64_t x)
     }
 }
 
-static NOINLINE uint32_t fall(unsigned x)       /* fall through on purpose */
+static NOINLINE uint32_t fall(unsigned x)       /* fall through on purpose / 의도적으로 다음 case로 넘어간다. */
 {
     uint32_t r = 0;
     switch (x & 7) {
@@ -101,7 +103,8 @@ static NOINLINE uint32_t nested(unsigned a, unsigned b)
     return 7 + b % 5;
 }
 
-/* a stack machine: PUSH n, ADD, SUB, MUL, XOR, DUP, SWAP, ROT13 (rotate left by 13), JNZ back, HALT */
+/* a stack machine: PUSH n, ADD, SUB, MUL, XOR, DUP, SWAP, ROT13 (rotate left by 13), JNZ back, HALT
+ * 스택 머신 명령은 PUSH n, ADD, SUB, MUL, XOR, DUP, SWAP, ROT13(왼쪽으로 13비트 회전), JNZ back, HALT다. */
 enum { PUSH, ADD, SUB, MUL, XOR, DUP, SWAP, ROL, DEC_JNZ, HALT };
 
 struct vm {
@@ -184,8 +187,8 @@ static uint32_t f_max(uint32_t a, uint32_t b) { return a > b ? a : b; }
 int test_main(void)
 {
     static const uint8_t program[] = {
-        PUSH, 1, PUSH, 7,                               /* acc, k */
-        DUP, PUSH, 3, MUL, PUSH, 5, ADD, SWAP,          /* 4: k*3+5 under k */
+        PUSH, 1, PUSH, 7,                               /* acc, k / acc와 k */
+        DUP, PUSH, 3, MUL, PUSH, 5, ADD, SWAP,          /* 4: k*3+5 under k / 4번에서 k 아래에 k*3+5가 있다. */
         ROL, XOR, DUP, PUSH, 9, SUB, DEC_JNZ, 4, ADD, HALT,
     };
     static const binary table[] = { f_add, f_sub, f_mul, f_and, f_max };

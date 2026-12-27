@@ -17,6 +17,7 @@ FLAGS = [f'-mcpu={CPU}', '-mthumb']
 ROM, RAM, RAM_SIZE = 0x00000000, 0x20000000, 0x20000
 
 # Our name of an option: the keyword of Machine().
+# 여기서 쓰는 옵션 이름은 Machine()의 키워드다.
 OPTIONS = {'priority_bits': 'prio_bits', 'interrupts': 'irqs', 'undefined': 'undefined', 'mpu': 'mpu', 'global_monitor': 'global_monitor', 'schedule': 'schedule', 'seed': 'seed'}
 
 

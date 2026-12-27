@@ -1,4 +1,5 @@
-/* PLACEHOLDER board "ref_m3": ref_m0 with the Cortex-M3 chip, and an identity of its own. */
+/* PLACEHOLDER board "ref_m3": ref_m0 with the Cortex-M3 chip, and an identity of its own.
+ * 가상 보드 "ref_m3"은 ref_m0에 Cortex-M3 칩을 적용하고 자체 식별자를 부여한 구성이다. */
 #include <ref_m0/board.dts>
 
 / { kw,board-id = <0x0011>; };

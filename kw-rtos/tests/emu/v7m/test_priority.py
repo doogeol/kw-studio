@@ -120,6 +120,7 @@ class Model:
         self.priority.update({NMI: -2, HARD: -1})
         self.pending, self.enabled = set(), {NMI, HARD, USAGE, SVC, PENDSV, SYSTICK}
         self.active, self.group = [], 0             # active: innermost last
+                                                    # 활성 목록은 가장 안쪽이 마지막이다.
         self.basepri = self.primask = self.faultmask = 0
         self.log = []
 
@@ -155,6 +156,7 @@ class Model:
         masked = self.basepri or self.faultmask
         self.log.append(('in', number, len(self.active) == 1, None if masked else first or 0))
         self.settle()                               # nothing can, but a mistake in the model would show here
+                                                    # 가능한 것이 없어야 한다. 모델에 실수가 있으면 여기서 드러난다.
         self.run(number)
         self.active.remove(number)
         if number != NMI:
@@ -300,6 +302,7 @@ def execute(m, elf, scripts):
                 m.write32(at, 0)
                 at += 4
     # What a boot would set up: UsageFault enabled.
+    # 부팅할 때처럼 UsageFault를 활성화한다.
     m.cores[0].call(elf.symbol('poke'), SHCSR, FAULTS, sp=MSP)
     log.clear()
     reason = m.run(60000)

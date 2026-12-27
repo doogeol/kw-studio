@@ -1,4 +1,5 @@
-/* What the kernel calls when the options of component diag are on. The component is not linked: its functions are here. */
+/* What the kernel calls when the options of component diag are on. The component is not linked: its functions are here.
+ * diag 구성 요소의 옵션을 켰을 때 커널이 호출하는 함수다. 구성 요소를 링크하지 않고 여기에 함수를 둔다. */
 #include <kw/crash.h>
 #include <kw/kw_arch.h>
 #include <kw/log.h>
@@ -40,7 +41,7 @@ void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, 
     fatal_thread = thread;
     CHECK(name == NULL && aux0 != 0 && aux1 == 0);
     kw_arch_irq_restore(0);
-    kw_thread_exit();                   /* the hook would stop the core for good */
+    kw_thread_exit();                   /* the hook would stop the core for good / 훅을 실행하면 코어가 영구 정지한다 */
 }
 
 int kw_fault_hook(const kw_fault_info_t *info)
@@ -51,7 +52,8 @@ int kw_fault_hook(const kw_fault_info_t *info)
     return KW_FAULT_KILL_THREAD;
 }
 
-/* The tick and the idle loop of every core hand the log over. */
+/* The tick and the idle loop of every core hand the log over.
+ * 각 코어의 틱과 유휴 루프가 로그를 넘긴다. */
 static void test_log_kick(void)
 {
     uint32_t i;
@@ -59,11 +61,12 @@ static void test_log_kick(void)
     kw_thread_sleep(50);
     for (i = 0; i < NCORES; i++) {
         CHECK(kicks_idle[i] > 0);
-        CHECK(kicks[i] > 0 || KW_CFG_TICKLESS);     /* an idle core has no tick there */
+        CHECK(kicks[i] > 0 || KW_CFG_TICKLESS);     /* an idle core has no tick there / 그때 유휴 코어에는 틱이 없다 */
     }
 }
 
-/* A core that never idles has only its tick. */
+/* A core that never idles has only its tick.
+ * 유휴 상태가 되지 않는 코어에는 틱만 있다. */
 static void test_log_kick_busy(void)
 {
     uint32_t core, before;
@@ -78,7 +81,8 @@ static void test_log_kick_busy(void)
     CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
 }
 
-/* The log hears of every thread that has ended, once and before a joiner goes on, however it ended. */
+/* The log hears of every thread that has ended, once and before a joiner goes on, however it ended.
+ * 스레드가 어떻게 끝나든 로그는 모든 스레드의 종료를 한 번씩 통보받는다. join으로 기다리던 스레드가 재개되기 전이다. */
 static void ends_itself(void *arg) { (void)arg; }
 static void waits(void *arg) { (void)arg; (void)kw_thread_sleep(KW_FOREVER); }
 
@@ -111,7 +115,8 @@ static void test_fault_capture(void)
     t.name = "faulty";
     f.thread = &t;
     f.vector = KW_FAULT_HARD;
-    CHECK(kw_fault_handle(&f, 1) == KW_FAULT_HALT);         /* not recoverable: recorded all the same */
+    CHECK(kw_fault_handle(&f, 1) == KW_FAULT_HALT);         /* not recoverable: recorded all the same
+                                                             * 복구할 수 없어도 기록한다 */
     CHECK(captures == 1 && hooks == 1 && captured == &f && captured_at < hooked_at);
     t.stack_base = stack;
     t.stack_size = sizeof(stack);
@@ -136,7 +141,8 @@ static void test_fatal_capture(void)
     CHECK(fatals == 1 && fatal_cause == KW_CRASH_FATAL && fatal_code == 7 && fatal_thread == &t);
 }
 
-/* kw_thread_info_nth() against kw_thread_list(). */
+/* kw_thread_info_nth() against kw_thread_list().
+ * kw_thread_info_nth()를 kw_thread_list()와 비교한다. */
 static void test_info_nth(void)
 {
     static kw_thread_info_t all[16];
@@ -147,7 +153,7 @@ static void test_info_nth(void)
     for (i = 0; i < n; i++) {
         CHECK(kw_thread_info_nth(i, &one) == KW_OK);
         CHECK(one.thread == all[i].thread && strcmp(one.name, all[i].name) == 0 && one.stack_size == all[i].stack_size);
-        CHECK(one.stack_unused <= all[i].stack_unused);     /* it only gets less */
+        CHECK(one.stack_unused <= all[i].stack_unused);     /* it only gets less / 줄어들기만 한다 */
     }
     memset(&one, 0x5A, sizeof(one));
     CHECK(kw_thread_info_nth(n, &one) == KW_ENOENT && kw_thread_info_nth(~0u, &one) == KW_ENOENT);

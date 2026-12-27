@@ -15,6 +15,7 @@ import kwlint
 A, X = 2, 4
 GCC = shutil.which('arm-none-eabi-gcc')
 # A stand-in for gcc-nm where the format of its output is not the point: every object is a list of output lines.
+# 출력 형식이 중요하지 않은 경우의 gcc-nm 대역이다. 오브젝트 하나를 출력 줄 목록 하나로 나타낸다.
 NM = f'''#!{sys.executable}
 import os, sys
 for name in sys.argv[1:]:
@@ -55,6 +56,7 @@ class Lint(ToolTest):
         for words, text in bad.items():
             self.expect(self.lint(code(words)), 1, text)
             self.expect(self.lint(code(words, '$d')), 0)                      # the same bytes as data
+                # 같은 바이트를 데이터로 둔다.
 
     def test_code_ranges(self):
         self.expect(self.lint(code([0xBF00], '$a')), 1, 'ARM-state code')
@@ -88,9 +90,11 @@ class Lint(ToolTest):
         self.expect(self.lint(code([0xEE30, 0x0A20]), isa='v7m', cpu='cortex-m4f'), 1, 'never enables the FPU')
         self.expect(self.lint(code([0xEE30, 0x0A20]), isa='v7m-fp', cpu='cortex-m4f'), 0)
         for hw1 in (0xEC2D, 0xED2D, 0xEE07, 0xEF00, 0xFC00, 0xFD10, 0xFE00, 0xFF00):       # both halves of the coprocessor space
+            # 보조 프로세서 공간의 양쪽 절반
             self.expect(self.lint(code([hw1, 0x0B10]), isa='v7m', cpu='cortex-m3'), 1, 'coprocessor or floating-point')
             self.expect(self.lint(code([hw1, 0x0B10]), isa='v7m-fp', cpu='cortex-m4f'), 0)
         for hw1 in (0xEBAA, 0xFB90):                                                       # the neighbours: SUB.W, SDIV
+            # 인접한 명령은 SUB.W와 SDIV다.
             self.expect(self.lint(code([hw1, 0xF0F1]), isa='v7m', cpu='cortex-m3'), 0)
         have = {0, 1, 2, 3, 5, 6, 7, 8, 9, 16, 17, 18, 19, 20}
         for number in range(256):
@@ -157,6 +161,7 @@ class Lint(ToolTest):
         self.expect(go(table([0x100D, 0x100D, 0x100D]), ipi=None), 1, 'no word for it: --facts names no line KW_DT_IPI_IRQ')
         self.expect(go(table([0x100D, 0x100D, 0x100F], size=0)), 1, 'the vector table has no size')
         # an exception that ARMv6-M does not have
+        # ARMv6-M에 없는 예외
         self.expect(go(table([0x100D, 0x100D, 0x100F], reserved=0x1005)), 1, 'vector 4 is 0x1005: this CPU has no such exception')
         self.expect(go(table([0x100D, 0x100D, 0x100F], reserved=0x1005), isa='v7m'), 0)
 
@@ -169,6 +174,7 @@ class Lint(ToolTest):
         self.expect(self.lint(code([0xBF00], attrs=m0, flags=0x05000400), want), 1, 'hard-float file in a soft-float build')
         self.expect(self.lint(code([0xBF00]), want), 1, 'no build attributes')
         # the objects do not replace those of the ELF: they cannot show a wrong libgcc
+        # 오브젝트로는 잘못된 libgcc를 찾을 수 없어 ELF 검사를 대신할 수 없다.
         self.write('a.o', '         w x\n00000000 T x\n')
         self.expect(self.lint(code([0xBF00]), want, *self.objects('a.o')), 1, 'no build attributes')
         for wrong in ('--attrs=6', '--attrs=!6=1', '--attrs=x=1'):
@@ -205,10 +211,13 @@ class Lint(ToolTest):
         self.assertFalse(os.path.exists(self.path('lint.txt')))
         self.expect(self.lint(elf, *self.objects('w.o', 'd.o')), 0)
         self.expect(self.lint(elf, *self.objects('w.o', 'local.o')), 1, 'symbol absent')         # a static one satisfies nobody
+            # 정적 정의로는 다른 참조를 충족하지 못한다.
         self.expect(self.lint(elf, *self.objects('d.o', 'a b/w x.o')), 0)
         self.expect(self.lint(elf, *self.objects('local.o', 'a b/w x.o')), 1, 'symbol absent in .*/a b/w x.o:')      # only line ends separate
+            # 줄 끝에서만 구분한다.
         in_elf = code([0xBF00], symbols=[('absent', 0x1001, 2, 0x12, '.text'), ('data', 0x1000, 0, 0x10, '.text')])
         self.expect(self.lint(in_elf, *self.objects('w.o')), 0)                                  # linker script, archive
+            # 링커 스크립트와 아카이브
         riscv = build([('.text', 1, A | X, 0, 0, b'\0\0')], [('malloc', 0, 0, 0x12, '.text')], machine=243)
         self.expect(self.lint(riscv, *self.objects('d.o'), isa='none', cpu='rv32imc'), 0)
         self.expect(self.lint(riscv, *self.objects('w.o'), isa='none', cpu='rv32imc'), 1, 'symbol absent')
@@ -233,10 +242,14 @@ class Lint(ToolTest):
                 ('         U kw_spi_mem_owner\n', r'calls kw_spi_mem_owner\(\).*class "flash".*kw/drivers/flash.h'),
                 ('         U kw_spi_pass\n', r'calls kw_spi_pass\(\).*class "spi"'), ('         w kw_spi_pass\n', r'calls kw_spi_pass'),
                 ('00000000 r kw_drv_nor\n         U kw_spi_mem_owner\n', 'calls kw_spi_mem_owner'),             # static: no driver of the image
+                    # 정적이므로 이미지의 드라이버가 아니다.
                 ('00000000 R kw_drv_mine\n         U kw_spi_mem_owner\n', 'calls kw_spi_mem_owner'),            # no device has it
+                    # 어느 장치에도 없다.
                 ('00000000 R kw_drv_uart\n         U kw_spi_pass\n', 'calls kw_spi_pass'),                      # of another class
+                    # 다른 클래스에 속한다.
                 ('00000000 R kw_drv_late\n         U kw_spi_pass\n', 'calls kw_spi_pass'),
                 ('00000000 V kw_drv_nor\n         U kw_spi_mem_owner\n', 'calls kw_spi_mem_owner'),             # weak: beside the real one
+                    # weak 정의라 실제 정의와 함께 둘 수 있다.
                 ('         U kw_spi_flash_life\n', r'calls kw_spi_flash_life\(\).*class "flash"'),
                 *((f'         U kw_spi_dma_{f}\n', rf'calls kw_spi_dma_{f}\(\).*class "spi"') for f in ('init', 'exit', 'begin', 'end')),
                 ('         U kw_dma_start_owner\n', r'calls kw_dma_start_owner\(\), which only the object of kw_spi_dma_begin\(\) may: .*kw_dma_start\(\)'),
@@ -250,6 +263,7 @@ class Lint(ToolTest):
                 self.expect(r, 1, rf'main{i}\.o {said}')
                 self.assertIn('1 findings', r.stderr)
         # what the link has loaded beside the objects, and a second name from the command line of the linker
+        # 링크할 때 오브젝트 외에 로드한 항목과 링커 명령행의 두 번째 이름
         given = *self.objects(*good), '--devicetree', facts, '--map'
         self.write('lib/vendor one.a', '!<arch>\n..kw_spi_mem_owner..')
         self.write('lib/plain.a', '!<arch>\n..kw_spi_mem..kw_flash_cmd..')
@@ -309,6 +323,7 @@ class Lint(ToolTest):
             tree + 'drivers/mmc/dw_mshc.c.obj': '01 R dw_mshc_api\n02 R kw_drv_dw_mshc\n03 T dw_mshc_hw_init\n         U kw_mmc_pass\n         U kw_emmc_attach\n',
             tree + 'subsys/emmc/kw_emmc.c.obj': '01 T kw_emmc_attach\n02 T kw_emmc_cmd\n03 T kw_emmc_transfer\n04 T kw_emmc_quiesce\n         U kw_mmc_owner_request\n',
             'i.dir/0123abcd/kw_emmc_storage.c.obj': '01 T kw_emmc_read\n         U kw_emmc_transfer\n',        # a path that was too long
+                # 너무 길었던 경로
             'i.dir/other/root/drivers/mmc/more.c.obj': '01 T more_tune\n         U kw_mmc_pass\n',
             'gen/devicetree_generated.c.obj': '01 R kw_devices\n02 R kw_mmc_hosts\n         U dw_mshc_api\n         U kw_drv_dw_mshc\n',
             'i.dir/main.c.obj': '         U kw_emmc_read\n         U kw_emmc_quiesce\n         U kw_part_read\n'}
@@ -326,6 +341,7 @@ class Lint(ToolTest):
                     self.expect(r, 1, rf'{re.escape(file)} uses {name}, which belongs to the eMMC stack')
                     self.assertIn('1 findings', r.stderr)
         # An object that looks like one of the stack: by its path, or by a definition that the linker lets stand beside the real one.
+        # 경로나 링커가 실제 정의와 함께 허용하는 정의 때문에 스택의 오브젝트처럼 보이는 경우다.
         for i, (file, text, name) in enumerate((
                 (tree + 'app/drivers/mmc/mmc_core.c.obj', '', 'kw_mmc_owner_request'), (tree + 'app/drivers/mmc/dw_mshc.c.obj', '', 'kw_mmc_pass'),
                 (tree + 'app/subsys/emmc/kw_emmc_erase.c.obj', '', 'kw_emmc_cmd'),
@@ -338,9 +354,11 @@ class Lint(ToolTest):
                 self.expect(r, 1, rf'{re.escape(file)} uses {name}, which belongs to the eMMC stack')
                 self.assertIn('1 findings', r.stderr)
         # The generated file is one that has the devices, and it may name the two tables of a driver only.
+        # 생성 파일은 장치가 있는 파일이며 드라이버의 두 테이블만 지정할 수 있다.
         self.write('gen/devicetree_generated.c.obj', stack['gen/devicetree_generated.c.obj'] + '         U dw_mshc_hw_init\n')
         self.expect(self.lint(elf, *self.objects(*stack), '--devicetree', facts), 1, 'devicetree_generated.c.obj uses dw_mshc_hw_init')
         without = self.write('none.json', json.dumps({'devices': [], 'spi_flash_cs': [], 'dma_closed': [], 'mmc_hosts': [], 'mmc_sources': []}))      # an image without an eMMC
+            # eMMC가 없는 이미지
         self.write('app.c.obj', '         U kw_emmc_cmd\n')
         self.expect(self.lint(elf, *self.objects(*stack, 'app.c.obj'), '--devicetree', without), 0)
 
@@ -368,6 +386,7 @@ class Lint(ToolTest):
             self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', nm=nm)), 1, 'undefined weak symbol absent in .*w x.o')
             self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', 'static.o', nm=nm)), 1, 'undefined weak symbol absent')
         # Plain nm sees only a marker in an LTO object, unless the installation has given it the plugin of GCC (xPack 10.3).
+        # 설치할 때 GCC 플러그인을 제공한 경우(xPack 10.3)를 제외하면 일반 nm는 LTO 오브젝트에서 표시 하나만 본다.
         plain = os.path.join(os.path.dirname(GCC), 'arm-none-eabi-nm')
         blind = '__gnu_lto_slim' in subprocess.run([plain, self.path('w x.o')], capture_output=True, text=True).stdout
         self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', nm=plain)), *((2, 'give the gcc-nm') if blind else (1, 'symbol absent')))
@@ -375,6 +394,7 @@ class Lint(ToolTest):
     def test_functions_that_only_call(self):
         allow = self.write('allow.txt', '# names\n\nlayer    # the reason\n')
         bl, blx, end = [0xF000, 0xF800], [0x4798], [0xBD10]                         # bl .+4; blx r3; pop {r4, pc}
+            # bl .+4 다음 blx r3, pop {r4, pc} 순으로 실행한다.
 
         def elf(words, name='f', size=None, marks=()):
             body = b''.join(struct.pack('<H', w) for w in [*words, 0xBF00, 0xBF00])
@@ -384,13 +404,16 @@ class Lint(ToolTest):
         for words, want in (([0xB510, *bl, *end], 'function of 8 bytes'), ([0xB510, 0x4B01, *blx, *end], 'function of 8 bytes'),
                             ([0xB510, 0x2101, *bl, 0x2000, *end], 'function of 12 bytes'), ([0xB510, 0x2101, *bl, 0x2000, 0x3001, *end], None),
                             ([0x2000, 0x4770], None), ([0xE7FE], None), ([*bl, *bl], 'function of 8 bytes')):       # a branch is no call
+                                # 분기는 호출로 세지 않는다.
             for name, there in (('f', want), ('layer', None), ('layer.lto_priv.0', None)):
                 with self.subTest(words=words, name=name):
                     self.expect(self.lint(elf(words, name), '--thin', allow), 1 if there else 0,
                                 f'0x00001000 <{name}>: a {there} that only calls another one: make it inline' if there else '')
         self.expect(self.lint(elf([0xB510, *bl, *end])), 0)                         # only on demand
+            # 요청할 때만 처리한다.
         literal = elf([0x4770, 0xBF00, 0x4798, 0x4798], marks=[('$d', 0x1004, 0, 0, '.text')])
         self.expect(self.lint(literal, '--thin', allow), 0)                         # an address that looks like BLX
+            # BLX처럼 보이는 주소
         self.expect(self.lint(elf([0xB510, *bl, *end]), '--thin', self.path('none')), 2, 'none')
 
     @unittest.skipUnless(GCC, 'needs arm-none-eabi-gcc')

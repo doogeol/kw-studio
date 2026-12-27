@@ -1,5 +1,7 @@
 # Samples whose output stands in their folder, and in the page of the documentation that describes them.
 # trig_vsync: on the computer for one core and for two, on the machines of QEMU the image of samples/, through its console.
+# 출력이 폴더와 해당 문서 페이지에 있는 샘플이다. trig_vsync는 컴퓨터에서 코어 하나와 두 개로 각각 실행한다. QEMU 머신에서는
+# samples/의 이미지를 콘솔을 통해 실행한다.
 set(dir ${KW_ROOT}/samples/trig_vsync)
 set(run ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/run_snip.py ${dir}/expected.txt)
 if(KW_ARCH STREQUAL "sim")
@@ -22,6 +24,7 @@ elseif(TARGET trig_vsync AND KW_RUNNER_RUN MATCHES "-M (mps2-[a-z0-9]+)")
     set_tests_properties(doc.sample_trig_vsync PROPERTIES LABELS qemu TIMEOUT 600 RESOURCE_LOCK kw_qemu)
   endif()
   if(TARGET check-qemu)               # a board may leave out the tests on QEMU
+                                      # 보드에 따라 QEMU 테스트를 생략할 수 있다.
     add_dependencies(check-qemu trig_vsync)
   endif()
 endif()

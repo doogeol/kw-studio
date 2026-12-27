@@ -1,6 +1,8 @@
 /* Host test: the same drivers, class and application on a base board and on boards that are derived from it by a
  * devicetree overlay (boards/): a second port with another driver, a chip revision with an erratum, a chip with the port
- * elsewhere, a board without a console. */
+ * elsewhere, a board without a console.
+ * 기본 보드와 devicetree 오버레이(boards/)로 파생된 보드에서 같은 드라이버와 클래스, 애플리케이션을 호스트로 테스트한다.
+ * 드라이버가 다른 두 번째 포트, 정오표에 오류가 명시된 칩 리비전, 포트 위치가 다른 칩, 콘솔이 없는 보드가 대상이다. */
 #include "serial_bench.h"
 
 const void *kw_mod_base(const void *addr);
@@ -12,7 +14,8 @@ static struct xuart_model m0;
 static struct xuart_model m1;
 #endif
 
-/* What an application does with a port that it knows by name. */
+/* What an application does with a port that it knows by name.
+ * 애플리케이션이 이름으로 아는 포트에서 하는 작업 */
 static void use(const char *name, struct xuart_model *m)
 {
     const struct kw_device *dev = kw_dev_find_class(name, KW_CLASS_SERIAL);
@@ -69,7 +72,8 @@ static void test_ports(void)
     CHECK(kw_sim_violations == 0u && kw_irq_spurious == 0u);
 }
 #else
-/* No console: every call of kw/console.h is empty, and there is no trace of the class. */
+/* No console: every call of kw/console.h is empty, and there is no trace of the class.
+ * 콘솔이 없으면 kw/console.h의 모든 호출은 아무 일도 하지 않고 클래스의 흔적도 남지 않는다. */
 static void test_ports(void)
 {
     kw_console_putc('x');

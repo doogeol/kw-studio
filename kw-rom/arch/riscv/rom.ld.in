@@ -3,7 +3,11 @@
  * ROM: the reset code at the very start, code, read-only data, unused bytes (0xFF in rom.bin), end record in the last 16
  * bytes; so rom.bin always has exactly the size of the ROM.
  * RAM: only the loader data area, the last 4096 bytes of data RAM (contract 6): .bss at its start, the stack from its
- * end down. The rest of data RAM belongs to the firmware and may hold data that survives a warm reset. */
+ * end down. The rest of data RAM belongs to the firmware and may hold data that survives a warm reset.
+ * kw-rom RV32 링커 스크립트다(초안이며 링크한 적 없음). C 전처리기가 rom.ld를 만든다. ROM 맨 앞에는 리셋 코드가 오고 코드,
+ * 읽기 전용 데이터, 미사용 바이트(rom.bin에서 0xFF), 마지막 16바이트의 끝 레코드가 이어진다. 따라서 rom.bin 크기는 항상 ROM과
+ * 정확히 같다. RAM에서는 데이터 RAM의 마지막 4096바이트인 로더 데이터 영역만 사용한다(규약 6). 시작에 .bss를 두고 끝에서
+ * 아래로 스택을 쓴다. 나머지 데이터 RAM은 펌웨어 소유이며 웜 리셋 뒤에도 유지할 데이터가 있을 수 있다. */
 #include <devicetree_facts.h>
 #define LOADER_DATA 4096
 

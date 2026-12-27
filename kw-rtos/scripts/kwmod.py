@@ -28,17 +28,25 @@ from kwelf import (EM_ARM, EM_RISCV, ET_REL, SHF_ALLOC, SHN_ABS, SHN_UNDEF, SHT_
 from kwid import id32
 
 ABI = 2                         # KW_MOD_ABI
+                                # KW_MOD_ABI 값
 TAGALG = 1                      # version of the tag text below; 0 = no digests
+                                # 아래 태그 텍스트의 버전이다. 0이면 다이제스트가 없다.
 CRC_GOOD = 0x2144DF1C           # CRC-32 of a file that ends with its own CRC-32
+                                # 끝에 자신의 CRC-32가 붙은 파일의 CRC-32
 MAX_IMAGE, MAX_BSS = 0x20000, 0x3FFFC
 PRIO_DEFAULT = 0xFF             # KW_MOD_PRIO_DEFAULT: the firmware chooses
+                                # KW_MOD_PRIO_DEFAULT이면 펌웨어가 정한다.
 HEADER = struct.Struct("<2sBBHHHHHHHBBHBB")
 INFO = struct.Struct("<16sIHHIIII")                     # kw_mod_info_t
+                                                        # kw_mod_info_t 형식
 VENEERS_PER_TAIL = 250
 JSON_FORMAT = 1                 # of exports.json
+                                # exports.json의 값
 
 # The numbers are those of kw/cpu_kind.h (tests/subsys/module/test_kwmod.py compares them); an SDK carries this file.
 # kind: number, machine, veneer, ELF flags (mask, value), build attributes (None = absent)
+# 번호는 kw/cpu_kind.h와 같다(tests/subsys/module/test_kwmod.py에서 비교). SDK에는 이 파일이 들어 있다. 종류별로 번호, 머신,
+# veneer, ELF 플래그(마스크, 값), 빌드 속성(None이면 없음)을 둔다.
 SOFT, HARD = (0x600, 0x200), (0x600, 0x400)
 KINDS = {
     "cortex-m0":     (0x01, EM_ARM, "v6m", SOFT, {6: (11, 12), 10: None}),
@@ -54,6 +62,7 @@ KINDS = {
 }
 
 # relocation classes: "word", "branch", "pcrel", "low" (second half of a pcrel pair), "none"; others: refused
+# 재배치 종류는 "word", "branch", "pcrel", "low"(pcrel 쌍의 뒷부분), "none"이다. 그 외는 거부한다.
 RELOC = {
     EM_ARM: {2: "word", 38: "word", 10: "branch", 30: "branch", 51: "branch", 102: "branch", 103: "branch",
              3: "pcrel", 42: "pcrel", 11: "pcrel", 53: "pcrel", 54: "pcrel", 0: "none", 40: "none"},
@@ -103,6 +112,7 @@ def write_if_changed(path, data):
 
 
 # ---- key files --------------------------------------------------------------------------------------------
+# ---- 키 파일
 class Keys:
     """exports.keys: {name: (key, "func" | "data", v)}"""
 
@@ -113,6 +123,7 @@ class Keys:
             raise Fail(f"{path}: not a key file of version 1")
         self.path, self.cpu, self.tagalg, self.names = path, head[1], int(head[2]), {}
         self.prios = int(head[3]) if head[3] else 256       # priority levels of the firmware; 256: the file does not say
+                                                            # 펌웨어의 우선순위 단계 수다. 256이면 파일에 명시하지 않았다.
         for n, line in enumerate(lines[1:], 2):
             line = line.split("#")[0].strip()
             f = re.fullmatch(r"([0-9a-f]{8}) (func|data) ([A-Za-z_]\w*)(?: v=(\d+))?", line, re.ASCII)
@@ -151,6 +162,10 @@ def compare_keys(old, new):
 #   nofollow NAME...        types that other structures point to and modules never follow
 #   const NAME...           integer constants: their values enter every key of the group
 #   NAME [= TARGET] {data | nodecl | v=N | uses=TYPE[,TYPE...]}
+# ---- 내보내기 행. 이 도구는 그룹의 항목을 한 줄에 하나씩 텍스트로 다룬다. include HEADER는 그룹에서 내보낼 항목을 선언한다.
+# opaque NAME...은 모듈에 내부 배치를 공개하지 않는 구조체 태그나 typedef 이름이다. nofollow NAME...은 다른 구조체가 가리키지만
+# 모듈이 포인터를 따라가지 않는 타입이다. const NAME...은 값이 그룹의 모든 키에 들어가는 정수 상수다. 나머지 형식은 NAME [=
+# TARGET] {data | nodecl | v=N | uses=TYPE[,TYPE...]}이다.
 class Export:
     def __init__(self, name, target, group, where):
         self.name, self.target, self.group, self.where = name, target, group, where
@@ -164,6 +179,7 @@ class Manifests:
     def __init__(self, groups):
         self.exports, self.opaque, self.nofollow, self.files = [], set(), set(), []
         self.lines = {}                         # header or constant: (file, line) that names it first
+                                                # 헤더나 상수를 처음 명시한 (파일, 줄)
         seen = {}
         for group, lines in groups.items():
             headers, consts, mine, place = [], [], [], None
@@ -180,6 +196,7 @@ class Manifests:
                 elif w[0] == "const" and len(w) > 1 and w[1] != "=":
                     self.identifiers(w[1:], where)
                     if place and place[0] != path:      # else the keys would follow the order of the sources
+                                                        # 그렇지 않으면 소스 순서에 따라 키가 달라진다.
                         raise Fail(f"{where}: the constants of group {group} stand in {place[0]}:{place[1]}: write all "
                                    "const rules of a group into one file")
                     place = place or (path, n)
@@ -222,6 +239,7 @@ class Manifests:
 
 
 # ---- ABI text from GCC's -fdump-go-spec ------------------------------------------------------------------
+# ---- GCC의 -fdump-go-spec이 출력한 ABI 텍스트
 class Dump:
     TOKEN = re.compile(r"\s*(\.\.\.interface\{\}|[A-Za-z_][A-Za-z0-9_.\-]*|\d+|[*\[\]{}(),;+])")
     BASE = re.compile(r"(u?int(8|16|32|64)?|uintptr|float(32|64)|complex(64|128)|bool|byte)\Z")
@@ -231,10 +249,12 @@ class Dump:
         self.opaque, self.blind, self.blind_seen, self.trees = set(opaque), set(blind), set(), {}
         self.nofollow, self.links, self.found, self.unsaid = set(nofollow), {}, set(), set()
         self.shown = set()                          # structures whose layout is in the text of the export at work
+                                                    # 현재 내보내는 항목의 텍스트에 내부 배치가 포함된 구조체
         for line in text.splitlines():
             m = re.match(r'(// )?func _(\w+) (\(.*?)(?: __asm__\("(\w+)"\))?$', line)
             if m and m[1]:
                 self.unsaid.add(m[4] or m[2])   # commented out: GCC cannot express one of its types
+                                                # GCC가 타입 중 하나를 표현할 수 없어 주석으로 처리했다.
             elif m:
                 self.funcs[m[4] or m[2]] = "func" + m[3]
             elif line.startswith("// var _"):
@@ -273,6 +293,7 @@ class Dump:
             try:
                 tree = self._type(tok)
             except (IndexError, TypeError, ValueError):     # the text ended early
+                                                            # 텍스트가 도중에 끝났다.
                 tree = None
             if tree is None or tok != [None]:
                 raise Fail(f"cannot read '{text[:60]}'")
@@ -345,6 +366,7 @@ class Dump:
             name, tree = self.resolve(u)
             if tree[0] == "struct" and tree[1] and not {u[1], name} & (self.opaque | self.nofollow | set(stack)):
                 self.found.add(name)            # a link to a complete struct: this text does not cover it
+                                                # 완전한 구조체를 가리키지만 이 텍스트에는 그 구조체가 없다.
             return "*" + u[1]
         if kind == "array":
             return f"[{t[1]}]" + self.canon(t[2], direct, stack)
@@ -381,10 +403,12 @@ class Dump:
                 if u not in self.types:
                     raise Fail(f"no included header defines the type {u}")
                 opaque = self.opaque                # named here, the layout belongs to this export all the same
+                                                    # 여기에 이름이 있으므로 내부 배치도 이 항목에 포함한다.
                 self.opaque = opaque - {u, self.resolve(("named", u))[0]}
                 text += ";" + self.canon(("named", u), True)
                 self.opaque = opaque
             for name in self.found - self.shown:    # the type of a pointer may be laid open elsewhere in the text
+                                                    # 포인터가 가리키는 타입의 정의가 텍스트의 다른 곳에 나올 수 있다.
                 self.links.setdefault(name, e.name)
         except Fail as x:
             raise Fail(f"{e.where}: {x}; or mark the export nodecl") from None
@@ -411,6 +435,7 @@ def type_aliases(tok):
         target, i = tok[i], i + 1
         if not re.match(r"[A-Za-z_]", target):
             continue                            # a structure without a tag
+                                                # 태그 없는 구조체
         if tok[i] == "{":
             depth = 1
             while depth:
@@ -422,6 +447,7 @@ def type_aliases(tok):
             declarators.append([]) if tok[i] == "," else declarators[-1].append(tok[i])
             i += 1
         found += [(d[0], target) for d in declarators if len(d) == 1]       # not: a pointer, an array, a function
+            # 포인터, 배열, 함수는 제외한다.
     return found[::-1]
 
 
@@ -434,6 +460,7 @@ def blind_types(tok):
     """Names of the types in the tokens of preprocessed C whose definition holds a union or a bit-field: the dump
     shows neither. -> set of struct / union tags and typedef names"""
     blind, frames = set(), []                   # frame: [is struct or union, tag, blind, paren depth]
+                                                # 프레임은 [struct 또는 union 여부, 태그, blind, 괄호 깊이]다.
     for i, t in enumerate(tok):
         if t == "{":
             j, tag = i - 1, None
@@ -447,8 +474,10 @@ def blind_types(tok):
                 if tag:
                     blind.add(tag)
                 elif not frames:                # typedef struct { ... } name, *name2;
+                                                # typedef struct { ... } name, *name2; 형태의 선언
                     blind.update(n for n in tok[i + 1:tok.index(";", i)] if re.match(r"[A-Za-z_]", n))
                 if frames:                      # the struct around it is blind, too
+                                                # 바깥 구조체도 blind 상태다.
                     frames[-1][2] = True
         elif frames and frames[-1][0]:
             f = frames[-1]
@@ -459,6 +488,7 @@ def blind_types(tok):
 
 
 # ---- exports ---------------------------------------------------------------------------------------------
+# ---- 내보내기
 def compiler(*cmd):
     return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
 
@@ -504,6 +534,7 @@ def scan_sources(args, cflags, base):
     {group: [(text, file, line)]}, the files that were read)"""
     own, deps = base + ".c", {}
     # Without the options that shorten paths: __FILE__ of a line in a source is then the name that this tool gives.
+    # 경로를 줄이는 옵션을 뺀다. 그러면 소스의 각 줄에서 __FILE__이 이 도구가 지정한 이름과 같다.
     cc = [args.cc, *(a for a in cflags if not re.match(r"-f(file|macro)-prefix-map=", a)), "-w", "-E", "-P",
           "-DKW_EXPORT_SCAN=1", "-MD", "-MF", base + ".d", "-MT", "x"]
 
@@ -559,6 +590,7 @@ def probe(man, args, cflags, base):
     headers = list(dict.fromkeys(h for _, hs, _ in man.files for h in hs))
 
     def at(name):                               # the compiler reports errors for the export line
+                                                # 컴파일러가 내보내기 행을 기준으로 오류를 보고한다.
         path, n = man.lines[name]
         return '#line {} "{}"'.format(n, path.replace("\\", "\\\\").replace('"', '\\"'))
 
@@ -609,6 +641,7 @@ def sdk_headers(args, cflags, deps):
     for path in sorted({os.path.realpath(d) for d in deps}):
         for root in roots if not path.startswith(skip) else ():
             if path.startswith(root + os.sep):          # under every root: the name used is not known
+                                                        # 어떤 이름을 썼는지 몰라 모든 루트 아래에서 찾는다.
                 to = os.path.join(args.sdk_include, os.path.relpath(path, root))
                 data = read(path)
                 if not os.path.exists(to) or read(to) != data:
@@ -621,6 +654,7 @@ def check_libgcc(man, path):
     names = {e.name: e for e in man.exports}
     for member, elf in read_archive(path):
         at = {}                                  # strong global definitions by address: aliases are one function
+                                                 # 주소별 강한 전역 정의다. 별칭은 같은 함수로 센다.
         for y in elf.symbols:
             if y.bind == 1 and y.shndx not in (SHN_UNDEF, SHN_ABS) and y.name:
                 at.setdefault((y.shndx, y.value), []).append(y.name)
@@ -633,6 +667,7 @@ def check_libgcc(man, path):
 
 def cmd_exports(args):
     if os.path.exists(args.json):               # an error leaves none, so the next build runs this step again
+                                                # 오류가 나면 남기지 않아 다음 빌드 때 이 단계를 다시 실행한다.
         os.unlink(args.json)
     cflags = [a for a in read_text(args.cflags_file).splitlines() if a]
     base = os.path.join(os.path.dirname(os.path.abspath(args.json)), "kwabi_")
@@ -694,6 +729,7 @@ def cmd_exports(args):
 
 
 # ---- table -----------------------------------------------------------------------------------------------
+# ---- 테이블
 def read_exports(path):
     """exports.json -> (the whole object, its exports); a file of another shape is an error with its name."""
     try:
@@ -770,6 +806,7 @@ def write_table(args, d, exports, words):
     out += [] if order else ["    { 0u, 0 }                         /* C has no empty arrays */"]
     out += ["};", f"const uint32_t kw_export_count = {len(order)}u;", ""]
     write(args.output, "\n".join(out))          # always: a build tool compares its time stamp
+                                                # 빌드 도구가 타임스탬프를 비교하므로 매번 처리한다.
 
 
 # ---- stubs -----------------------------------------------------------------------------------------------
@@ -781,15 +818,25 @@ def write_table(args, d, exports, words):
 #   - for an import whose words all carry an addend (&table[1]): none of them can hold the key,
 #   - for an import that C code names through __kwi_NAME (KW_IMPORTED(), KW_IMPORT_DATA()),
 #   - for every import on RISC-V.
+# ---- 스텁. 가져올 항목의 주소를 담는 워드 중 하나가 slot이다. 파일에서는 키를 담고 로드 후에는 주소를 담는다. Arm에서는 보통
+# 모듈 자체의 워드로, 함수가 호출 전에 주소를 읽는 리터럴이다. stubs는 절대 심벌 __kwk_NAME으로 키만 넘기고 pack이 키를 쓴다. 다음
+# 경우에는 stubs가 키를 담을 __kwi_NAME 워드를 만든다. 분기 대상(어셈블리나 컴파일러가 분기로 호출하는 도우미)이면 veneer 뒤에
+# 만든다. 모든 워드에 가산값이 있어(&table[1]) 키를 담을 자리가 없는 경우와 C 코드가 __kwi_NAME으로 참조하는 경우(KW_IMPORTED(),
+# KW_IMPORT_DATA())에도 만든다. RISC-V에서는 가져오는 모든 항목에 만든다.
 class Use:
     """What the objects of a module do with one undefined name."""
 
     def __init__(self):
         self.weak = True                        # every reference is weak
+                                                # 모든 참조가 weak다.
         self.branch = False                     # target of a branch
+                                                # 분기 대상
         self.used = False                       # some loaded word or instruction refers to it
+                                                # 로드되는 워드나 명령 중 하나가 참조한다.
         self.slot = False                       # named through __kwi_NAME
+                                                # __kwi_NAME을 통해 지정했다.
         self.plain = False                      # there is a word that is its address without an addend
+                                                # 가산값 없이 주소만 담은 워드가 있다.
 
 
 def scan(elf, cpu, defined, und):
@@ -810,6 +857,7 @@ def scan(elf, cpu, defined, und):
         if not y.name or y.bind == 0:
             continue
         if not re.fullmatch(r"[A-Za-z_.$][\w.$]*", y.name, re.ASCII):       # it may go into the assembly file
+            # 어셈블리 파일에 들어갈 수 있다.
             raise Fail(f"{elf.path}: {y.name!r} is not a name that an assembler accepts")
         if y.shndx != SHN_UNDEF:
             defined.add(y.name)
@@ -827,6 +875,7 @@ def scan(elf, cpu, defined, und):
 
 
 # What kwmod.ld defines: the unwind tables of libgcc.a name them, and nothing else does.
+# kwmod.ld가 정의하며 libgcc.a의 언와인드 테이블만 참조한다.
 LINKER_GIVES = "__aeabi_unwind_cpp_pr0", "__aeabi_unwind_cpp_pr1"
 
 
@@ -840,6 +889,7 @@ def cmd_stubs(args):
     for path in args.object:
         todo |= scan(Elf(path), args.cpu, defined, und)
     if args.libgcc:                 # what the linker will take from libgcc may use exported helpers, too
+                                    # 링커가 libgcc에서 가져올 코드도 내보낸 도우미 함수를 쓸 수 있다.
         members = read_archive(args.libgcc)
         index = {}
         for n, (_, elf) in enumerate(members):
@@ -863,6 +913,7 @@ def cmd_stubs(args):
                 raise Fail(f"{name} is not exported by this firmware ({keys.path})")
             else:
                 continue            # from libgcc, or "undefined reference" at the link
+                                    # libgcc에서 가져오거나 링크할 때 "undefined reference" 오류가 난다.
         key, kind, _ = keys.names[name]
         if u.branch and kind == "data":
             raise Fail(f"{name} is exported as data but called as a function")
@@ -892,13 +943,16 @@ def stub_text(veneer, calls, slots, words, parked):
         out += ["\t.balign 4", f"\t.global {name}", f"\t.global __kwi_{name}", f"{name}:", f"__kwi_{name}:",
                 f"\t.word 0x{key:08x}"]
     for name, key in words:                     # pack writes the key into a word of the module
+                                                # pack이 모듈의 워드에 키를 쓴다.
         out += [f"\t.global {name}", f"\t.set {name}, 0", f"\t.global __kwk_{name}", f"\t.set __kwk_{name}, 0x{key:08x}"]
     for name, _ in parked:                      # mentioned by the compiler, used by nothing
+                                                # 컴파일러가 언급했지만 쓰는 곳은 없다.
         out += [f"\t.global {name}", f"\t.set {name}, 0"]
     return "\n".join(out) + "\n"
 
 
 # ---- pack ------------------------------------------------------------------------------------------------
+# ---- 패킹(pack)
 def check_target(elf, cpu):
     number, machine, _, (mask, value), tags = KINDS[cpu]
     if elf.machine != machine or elf.type != 2:
@@ -948,6 +1002,7 @@ def cmd_pack(args):
     given = {y.name[6:]: y.value for y in elf.symbols if y.name.startswith("__kwk_") and y.shndx == SHN_ABS}
     base, site = relocate(elf, image, slot, given, image_size, fail)
     for name in sorted(site.keys() - slot.keys()):      # the first word without an addend becomes the slot
+                                                        # 가산값이 없는 첫 워드가 slot이 된다.
         words = sorted(site[name])
         slot[name] = next((off for off in words if image[off:off + 4] == bytes(4)), None)
         if slot[name] is None:
@@ -1008,6 +1063,7 @@ def relocate(elf, image, slot, given, image_size, fail):
         word, = struct.unpack_from("<I", image, off)
         if imported:
             if addend is None:              # REL: the linker has stored S + A, with the Thumb bit of a function
+                                            # REL에서는 링커가 S + A를 저장했다. 함수라면 Thumb 비트도 포함한다.
                 addend = (word & ~1) - (sym.value & ~1) if sym.type == 2 else word - sym.value
             struct.pack_into("<I", image, off, addend & 0xFFFFFFFF)
             site.setdefault(sym.name, []).append(off)
@@ -1062,6 +1118,7 @@ def describe(elf, args, slot, text_size, fail):
 
 
 # ---- info, check, abidiff --------------------------------------------------------------------------------
+# ---- 정보, 검사, ABI 차이(info, check, abidiff)
 class Kwm:
     """A module file. `fault`: why the loader would refuse it as damaged (KW_ENOEXEC), or None."""
 
@@ -1081,6 +1138,7 @@ class Kwm:
         self.kind = next((k for k, v in KINDS.items() if v[0] == self.cpu), "unknown")
         self.entry, self.exit = 2 * entry, None if exit_ == 0xFFFF else 2 * exit_
         self.base, self.imports = [], []            # imports: [slot offset, key, [site offsets]]
+                                                    # 가져올 항목은 [slot 오프셋, 키, [참조 위치 오프셋]]이다.
         self.fault = self.judge(44 + self.image + 2 * nu)
         for u in struct.unpack_from(f"<{nu}H", d, 40 + self.image) if not self.fault else ():
             off = 4 * (u & 0x7FFF)
@@ -1167,6 +1225,7 @@ def cmd_check(args):
     elif keys.bad_prio(m.type, m.prio):
         bad.append(keys.bad_prio(m.type, m.prio))
     if m.cpu == number:                                 # else no key means anything
+                                                        # 그렇지 않으면 어떤 키도 의미가 없다.
         known = {k for k, _, _ in keys.names.values()}
         bad += [why_missing(key, keys, built) for _, key, _ in m.imports if key & 1 and key not in known]
     for text in bad:
@@ -1185,6 +1244,7 @@ def cmd_abidiff(args):
 
 
 # ---- command line ----------------------------------------------------------------------------------------
+# ---- 명령행
 def main():
     ap = argparse.ArgumentParser(prog="kwmod.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -1,14 +1,17 @@
-/* See pl330_model.h. */
+/* See pl330_model.h.
+ * pl330_model.h를 참고한다. */
 #include <string.h>
 #include "pl330_model.h"
 
-/* Registers. */
+/* Registers.
+ * 레지스터 */
 enum {
     R_DSR = 0x000, R_DPC = 0x004, R_INTEN = 0x020, R_RIS = 0x024, R_INTMIS = 0x028, R_INTCLR = 0x02C, R_FSRD = 0x030,
     R_FSRC = 0x034, R_FTRD = 0x038, R_FTR = 0x040, R_CSR = 0x100, R_CHAN = 0x400, R_DBGSTATUS = 0xD00, R_DBGCMD = 0xD04,
     R_DBGINST0 = 0xD08, R_DBGINST1 = 0xD0C, R_CR0 = 0xE00, R_CRD = 0xE14, R_WD = 0xE80, R_ID = 0xFE0
 };
-#define MEMORY          0x80000000u     /* bus addresses from here on are memory, below are registers of peripherals */
+#define MEMORY          0x80000000u     /* bus addresses from here on are memory, below are registers of peripherals
+                                         * 이 버스 주소부터는 메모리이고 그 아래는 주변 장치 레지스터다. */
 #define REQUEST_LEVELS  64u
 
 static void violation(struct pl330_model *m, const char *what, uint32_t a, uint32_t b)
@@ -16,7 +19,8 @@ static void violation(struct pl330_model *m, const char *what, uint32_t a, uint3
     m->env->violation(m->env->host, what, a, b);
 }
 
-/* ---- interrupt lines -------------------------------------------------------------------------------- */
+/* ---- interrupt lines --------------------------------------------------------------------------------
+ * 인터럽트 라인 */
 static int in_fault(uint32_t state) { return state == PL330M_FAULTING || state == PL330M_FAULTING_COMPLETING; }
 
 static uint32_t fsrc(const struct pl330_model *m)
@@ -35,7 +39,8 @@ static void update_irq(struct pl330_model *m)
 
     line = m->irq_abort - m->irq_event;
     if (m->irq_abort >= m->irq_event && line < 32u && (m->irq_wired >> line & 1u)) {
-        out |= aborted << line;                                 /* irq_abort shares a line with an event */
+        out |= aborted << line;                                 /* irq_abort shares a line with an event
+                                                                 * irq_abort가 이벤트와 라인을 공유한다. */
         aborted = 0u;
     }
     for (changed = out ^ m->out, line = 0u; changed != 0u; changed >>= 1, line++)
@@ -47,8 +52,10 @@ static void update_irq(struct pl330_model *m)
     m->out_abort = aborted;
 }
 
-/* ---- the write queue -------------------------------------------------------------------------------- */
-/* Writes of thread n that have not reached the bus. */
+/* ---- the write queue --------------------------------------------------------------------------------
+ * 쓰기 큐 */
+/* Writes of thread n that have not reached the bus.
+ * 아직 버스에 도달하지 않은 스레드 n의 쓰기 */
 static uint32_t writes_of(const struct pl330_model *m, uint32_t n)
 {
     uint32_t i, k = 0u;
@@ -71,11 +78,13 @@ static void drop_writes(struct pl330_model *m, const struct pl330m_chan *c)
     m->queued = k;
 }
 
-/* ---- threads ---------------------------------------------------------------------------------------- */
+/* ---- threads ----------------------------------------------------------------------------------------
+ * 스레드 */
 static void stopped(struct pl330_model *m, struct pl330m_chan *c)
 {
     c->state = PL330M_STOPPED;
-    c->pc = 0u;                     /* invalid from now on; the address registers keep their values */
+    c->pc = 0u;                     /* invalid from now on; the address registers keep their values
+                                     * 이제부터 유효하지 않지만 주소 레지스터는 값을 유지한다. */
     c->fill = 0u;
     memset(c->known, 0, sizeof c->known);
     m->progress++;
@@ -126,16 +135,19 @@ static void raise_event(struct pl330_model *m, uint32_t e)
             woken = 1u;
         }
     if (woken)
-        m->ris &= ~(1u << e);       /* without a waiter it stays for the next DMAWFE */
+        m->ris &= ~(1u << e);       /* without a waiter it stays for the next DMAWFE
+                                     * 기다리는 쪽이 없으면 다음 DMAWFE까지 남는다. */
 }
 
-/* ---- the debug interface: the only way in ------------------------------------------------------------ */
+/* ---- the debug interface: the only way in ------------------------------------------------------------
+ * 유일한 진입 경로인 디버그 인터페이스 */
 static void debug_go(struct pl330_model *m, uint32_t op, uint32_t arg)
 {
     struct pl330m_chan *c = &m->ch[arg & 7u];
 
     if (m->mgr_state == PL330M_FAULTING)
-        return;                     /* a faulting thread executes nothing but DMAKILL */
+        return;                     /* a faulting thread executes nothing but DMAKILL
+                                     * 결함 상태인 스레드는 DMAKILL만 실행한다. */
     m->gos++;
     m->last_go = m->dbg0;
     if (arg >= m->nchan) {
@@ -164,7 +176,7 @@ void pl330_debug_take(struct pl330_model *m)
         return;
     m->dbg_busy = 0u;
     m->progress++;
-    if (op == 0x01u) {                                          /* DMAKILL */
+    if (op == 0x01u) {                                          /* DMAKILL / DMAKILL 명령 */
         m->kills++;
         m->last_kill = m->dbg0;
         if ((m->dbg0 & 1u) == 0u) {
@@ -180,7 +192,7 @@ void pl330_debug_take(struct pl330_model *m)
         }
     } else if ((op == 0xA0u || op == 0xA2u) && (m->dbg0 & 1u) == 0u) {
         debug_go(m, op, arg);
-    } else if (op == 0x34u && (arg >> 3) < m->nevents) {        /* DMASEV */
+    } else if (op == 0x34u && (arg >> 3) < m->nevents) {        /* DMASEV / DMASEV 명령 */
         raise_event(m, arg >> 3);
     } else {
         violation(m, "pl330: debug instruction that a thread refuses", m->dbg0, m->dbg1);
@@ -192,8 +204,10 @@ void pl330_debug_take(struct pl330_model *m)
     update_irq(m);
 }
 
-/* ---- peripheral requests ---------------------------------------------------------------------------- */
-/* What an interface does by itself: it answers a flush, or takes the next request if the last one is done with. */
+/* ---- peripheral requests ----------------------------------------------------------------------------
+ * 주변 장치 요청 */
+/* What an interface does by itself: it answers a flush, or takes the next request if the last one is done with.
+ * 인터페이스 자체에서 플러시에 응답하거나 이전 요청이 끝났으면 다음 요청을 받는다. */
 static void take_request(struct pl330_model *m, uint32_t p)
 {
     struct pl330m_if *i = &m->iface[p];
@@ -218,7 +232,8 @@ static void take_request(struct pl330_model *m, uint32_t p)
         i->req = PL330M_SINGLE;
 }
 
-/* Interface p for a thread: 0, or the thread faults. */
+/* Interface p for a thread: 0, or the thread faults.
+ * 스레드가 쓸 인터페이스 p를 확인한다. 0이면 정상이고 아니면 스레드에 결함이 발생한다. */
 static int interface_fault(struct pl330_model *m, struct pl330m_chan *c, uint32_t arg)
 {
     uint32_t p = arg >> 3;
@@ -230,11 +245,13 @@ static int interface_fault(struct pl330_model *m, struct pl330m_chan *c, uint32_
     return 0;
 }
 
-/* ---- loads and stores ------------------------------------------------------------------------------- */
+/* ---- loads and stores -------------------------------------------------------------------------------
+ * 로드와 저장 */
 static uint32_t src_beats(const struct pl330m_chan *c) { return (c->ccr >> 4 & 0xFu) + 1u; }
 static uint32_t dst_beats(const struct pl330m_chan *c) { return (c->ccr >> 18 & 0xFu) + 1u; }
 
-/* One beat. Memory of any width; a register of a peripheral 1, 2 or 4 bytes. */
+/* One beat. Memory of any width; a register of a peripheral 1, 2 or 4 bytes.
+ * 전송 단위(beat) 하나다. 메모리는 어떤 폭도 가능하고 주변 장치 레지스터는 1, 2, 4바이트만 가능하다. */
 static int beat(struct pl330_model *m, uint32_t addr, uint8_t *data, uint32_t size, int write)
 {
     uint32_t i, v = 0u;
@@ -257,7 +274,8 @@ static int beat(struct pl330_model *m, uint32_t addr, uint8_t *data, uint32_t si
     return 0;
 }
 
-/* One AXI burst: an advancing one to memory is one access of the bus. */
+/* One AXI burst: an advancing one to memory is one access of the bus.
+ * AXI 버스트 하나다. 메모리 주소가 증가하는 버스트는 버스 접근 한 번으로 처리한다. */
 static int burst(struct pl330_model *m, uint32_t addr, uint8_t *data, uint32_t size, uint32_t beats, int inc, int write)
 {
     uint32_t i;
@@ -274,7 +292,10 @@ static int burst(struct pl330_model *m, uint32_t addr, uint8_t *data, uint32_t s
 
 /* MFIFO lines that `bytes` bytes need which the channel will store at its destination address: a line has one bus word, and
  * the data lie in it as the destination wants them. For a fixed address they are split into the beats that will be stored
- * (manual, appendix B.4.1): each of them takes a line, however narrow it is. */
+ * (manual, appendix B.4.1): each of them takes a line, however narrow it is.
+ * 채널이 목적지 주소에 저장할 bytes바이트에 필요한 MFIFO 라인 수다. 각 라인에는 버스 워드 하나가 들어가며 목적지가 요구하는
+ * 형태로 데이터가 배치된다. 고정 주소라면 저장할 beat 단위로 나눈다(설명서 부록 B.4.1). 폭이 아무리 좁아도 각 beat가 한 라인을
+ * 차지한다. */
 static uint32_t lines_for(const struct pl330_model *m, const struct pl330m_chan *c, uint32_t bytes)
 {
     uint32_t size = 1u << (c->ccr >> 15 & 7u);
@@ -284,27 +305,32 @@ static uint32_t lines_for(const struct pl330_model *m, const struct pl330m_chan 
     return bytes == 0u ? 0u : (bytes + (c->dar & (m->bus_bytes - 1u)) + m->bus_bytes - 1u) / m->bus_bytes;
 }
 
-/* The S and the B form run for their type of request only. */
+/* The S and the B form run for their type of request only.
+ * S 형식과 B 형식은 각자에 맞는 요청에만 실행된다. */
 static int skipped(const struct pl330m_chan *c, uint32_t bs)
 {
     return (bs == 1u && c->rt != PL330M_SINGLE) || (bs == 3u && c->rt != PL330M_BURST);
 }
 
-/* The acknowledge of a transfer: only the request that a DMAWFP has consumed is done with. */
+/* The acknowledge of a transfer: only the request that a DMAWFP has consumed is done with.
+ * 전송 확인은 DMAWFP가 소비한 요청만 완료 처리한다. */
 static void acknowledge(struct pl330_model *m, uint32_t port, uint32_t type)
 {
     if (type != PL330M_NONE && m->iface[port].ack == type)
         m->iface[port].ack = PL330M_NONE;
 }
 
-/* DMALD, bs = 0, and the S and the B form, 1 and 3. 0: it cannot run now; 1: it has, or the thread has faulted. */
+/* DMALD, bs = 0, and the S and the B form, 1 and 3. 0: it cannot run now; 1: it has, or the thread has faulted.
+ * DMALD는 bs = 0이고 S와 B 형식은 각각 1과 3이다. 반환값 0은 지금 실행할 수 없다는 뜻이고 1은 실행했거나 스레드에 결함이
+ * 발생했다는 뜻이다. */
 static int load(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs)
 {
     uint32_t size = 1u << (c->ccr >> 1 & 7u), beats = bs == 1u ? 1u : src_beats(c), bytes = beats * size;
     uint32_t i, lines, others = 0u;
 
     if (bs == 0u && m->budget < beats)
-        return 0;                                               /* for the test it has not come so far yet */
+        return 0;                                               /* for the test it has not come so far yet
+                                                                 * 테스트에서는 아직 이 지점까지 오지 않았다. */
     lines = lines_for(m, c, c->fill + bytes);
     if (lines > m->mfifo_lines || c->fill + bytes > sizeof c->fifo)
         return fault(m, c, PL330M_F_MFIFO);
@@ -312,7 +338,8 @@ static int load(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs)
         if (&m->ch[i] != c)
             others += lines_for(m, &m->ch[i], m->ch[i].fill);
     if (others + lines > m->mfifo_lines)
-        return 0;                                               /* waits for the stores of other channels */
+        return 0;                                               /* waits for the stores of other channels
+                                                                 * 다른 채널의 저장을 기다린다. */
     if (others + lines > m->max_lines)
         m->max_lines = others + lines;
     if (c->fill != 0u && !m->free_form)
@@ -329,7 +356,9 @@ static int load(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs)
 }
 
 /* DMAST in its three forms; zero: DMASTZ; ack: the acknowledge that interface `port` gets when the write is complete. The
- * thread goes on as soon as the write is in the queue. 0: the queue is full. */
+ * thread goes on as soon as the write is in the queue. 0: the queue is full.
+ * 세 가지 DMAST 형식이다. zero는 DMASTZ이고 ack는 쓰기 완료 시 port 인터페이스가 받는 확인 응답이다. 쓰기가 큐에 들어가면
+ * 스레드는 즉시 계속 진행한다. 0이면 큐가 가득 찼다. */
 static int store(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs, int zero, uint32_t ack, uint32_t port)
 {
     uint32_t size = 1u << (c->ccr >> 15 & 7u), beats = bs == 1u ? 1u : dst_beats(c), bytes = beats * size;
@@ -353,7 +382,8 @@ static int store(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs, int 
     return 1;
 }
 
-/* The oldest writes reach the bus. An error stops their thread wherever it is by then: an imprecise abort. */
+/* The oldest writes reach the bus. An error stops their thread wherever it is by then: an imprecise abort.
+ * 오래된 쓰기부터 버스에 도달한다. 오류가 나면 스레드가 그때 어디에 있든 정지시킨다. 비정밀 중단이다. */
 static void drain(struct pl330_model *m, uint32_t n)
 {
     struct pl330m_write w;
@@ -370,8 +400,10 @@ static void drain(struct pl330_model *m, uint32_t n)
     }
 }
 
-/* ---- the interpreter -------------------------------------------------------------------------------- */
-/* Copies `len` bytes at the program counter: from the instruction cache if they are there. */
+/* ---- the interpreter --------------------------------------------------------------------------------
+ * 인터프리터 */
+/* Copies `len` bytes at the program counter: from the instruction cache if they are there.
+ * 프로그램 카운터 위치에서 len바이트를 복사한다. 명령어 캐시에 있으면 거기서 가져온다. */
 static int fetch(struct pl330_model *m, struct pl330m_chan *c, uint8_t *to, uint32_t len)
 {
     uint32_t i, at;
@@ -393,7 +425,9 @@ static int fetch(struct pl330_model *m, struct pl330m_chan *c, uint8_t *to, uint
 }
 
 /* The cache makes it a matter of luck which version of a rewritten program a thread runs. Its first byte may become a DMAEND
- * at any time: that is how a start is taken back which the thread may have seen already. */
+ * at any time: that is how a start is taken back which the thread may have seen already.
+ * 캐시 때문에 다시 쓴 프로그램의 어느 버전을 스레드가 실행할지 알 수 없다. 첫 바이트는 언제든 DMAEND로 바뀔 수 있다. 이
+ * 방식으로 스레드가 이미 봤을 수도 있는 시작 요청을 취소한다. */
 static void check_unchanged(struct pl330_model *m, uint32_t n)
 {
     struct pl330m_chan *c = &m->ch[n];
@@ -434,19 +468,24 @@ static int wait_for_peripheral(struct pl330_model *m, struct pl330m_chan *c, uin
     c->wakeup = (uint8_t)(arg >> 3);
     c->wfp = (uint8_t)(op & 3u);
     if (m->budget < units)
-        return 0;                                               /* for the test the request has not come yet */
+        return 0;                                               /* for the test the request has not come yet
+                                                                 * 테스트에서는 아직 요청이 오지 않았다. */
     take_request(m, arg >> 3);
-    if (op == 0x32u && i->req == PL330M_SINGLE) {               /* it drops single requests until a burst request comes */
+    if (op == 0x32u && i->req == PL330M_SINGLE) {               /* it drops single requests until a burst request comes
+                                                                 * 버스트 요청이 올 때까지 단일 요청을 버린다. */
         i->req = PL330M_NONE;
         take_request(m, arg >> 3);
     }
     if (i->req == PL330M_NONE || (op == 0x32u && i->req == PL330M_SINGLE))
         return 0;
     if (op == 0x31u)
-        c->rt = i->req;                                         /* a request that says "last" is not modelled */
+        c->rt = i->req;                                         /* a request that says "last" is not modelled
+                                                                 * 마지막임을 표시하는 요청은 모델링하지 않는다. */
     else
         c->rt = op == 0x32u ? PL330M_BURST : PL330M_SINGLE;
-    if (c->rt == i->req) {                                      /* a burst request satisfies DMAWFP single and stays */
+    if (c->rt == i->req) {                                      /* a burst request satisfies DMAWFP single and stays
+                                                                 * 버스트 요청은 DMAWFP single의 조건을 충족하고도 그대로
+                                                                 * 남는다. */
         i->ack = i->req;
         i->req = PL330M_NONE;
     }
@@ -458,7 +497,8 @@ static int loop_end(struct pl330_model *m, struct pl330m_chan *c, uint32_t op, u
 {
     uint8_t *lc = &c->lc[op >> 2 & 1u];
 
-    if (op == 0x2Cu) {                                          /* DMALPFE: until the last request */
+    if (op == 0x2Cu) {                                          /* DMALPFE: until the last request
+                                                                 * DMALPFE는 마지막 요청까지 반복한다. */
         if (c->last)
             c->last = 0u;
         else
@@ -498,7 +538,9 @@ static int move(struct pl330_model *m, struct pl330m_chan *c, const uint8_t *b)
 }
 
 /* The shape of every program of this project: it begins with DMAMOV DAR, 0 (erratum 619517) and ends with DMAWMB, DMASEV of its
- * own channel, DMAEND; one that is only a DMAEND is a start that was taken back. */
+ * own channel, DMAEND; one that is only a DMAEND is a start that was taken back.
+ * 이 프로젝트의 모든 프로그램은 DMAMOV DAR, 0으로 시작하고(정오표 619517) DMAWMB, 자기 채널의 DMASEV, DMAEND 순으로 끝난다.
+ * DMAEND만 있는 프로그램은 취소된 시작 요청이다. */
 static void check_shape(struct pl330_model *m, uint32_t n, const uint8_t *b)
 {
     static const uint8_t first[6] = { 0xBC, 0x02, 0, 0, 0, 0 };
@@ -513,7 +555,8 @@ static void check_shape(struct pl330_model *m, uint32_t n, const uint8_t *b)
     c->ends = b[0] == 0x13u ? 1u : b[0] == 0x34u && b[1] == n << 3 && c->ends == 1u ? 2u : 0u;
 }
 
-/* One instruction of thread n. 0: it has to wait. */
+/* One instruction of thread n. 0: it has to wait.
+ * 스레드 n의 명령어 하나다. 0이면 기다려야 한다. */
 static int execute(struct pl330_model *m, uint32_t n)
 {
     struct pl330m_chan *c = &m->ch[n];
@@ -524,7 +567,7 @@ static int execute(struct pl330_model *m, uint32_t n)
     if (c->state == PL330M_BARRIER) {
         if (writes_of(m, n) != 0u)
             return 0;
-        c->state = PL330M_EXECUTING;                            /* the DMAWMB is complete */
+        c->state = PL330M_EXECUTING;                            /* the DMAWMB is complete / DMAWMB가 완료됐다. */
         c->pc++;
         m->progress++;
         return 1;
@@ -541,30 +584,32 @@ static int execute(struct pl330_model *m, uint32_t n)
     if (!m->free_form && c->state == PL330M_EXECUTING)
         check_shape(m, n, b);
     switch (op) {
-    case 0x00:                                                  /* DMAEND */
+    case 0x00:                                                  /* DMAEND / 종료 명령 DMAEND */
         end_thread(m, c, PL330M_COMPLETING, m->end_delay);
         return 1;
-    case 0x04: case 0x05: case 0x07:                            /* DMALD, DMALDS, DMALDB */
+    case 0x04: case 0x05: case 0x07:                            /* DMALD, DMALDS, DMALDB / DMALD, DMALDS, DMALDB 명령 */
         r = skipped(c, bs) ? 1 : load(m, c, bs);
         break;
-    case 0x08: case 0x09: case 0x0B:                            /* DMAST, DMASTS, DMASTB */
+    case 0x08: case 0x09: case 0x0B:                            /* DMAST, DMASTS, DMASTB / DMAST, DMASTS, DMASTB 명령 */
         r = skipped(c, bs) ? 1 : store(m, c, bs, 0, PL330M_NONE, 0u);
         break;
-    case 0x0C:                                                  /* DMASTZ */
+    case 0x0C:                                                  /* DMASTZ / DMASTZ 명령 */
         r = store(m, c, 0u, 1, PL330M_NONE, 0u);
         break;
-    case 0x13:                                                  /* DMAWMB */
+    case 0x13:                                                  /* DMAWMB / DMAWMB 명령 */
         if (writes_of(m, n) == 0u)
             break;
         c->state = PL330M_BARRIER;
         m->progress++;
         return 0;
-    case 0x12: case 0x18:                                       /* DMARMB, DMANOP: every read here is complete at once */
+    case 0x12: case 0x18:                                       /* DMARMB, DMANOP: every read here is complete at once
+                                                                 * DMARMB, DMANOP 명령이다. 여기서는 모든 읽기가 즉시 끝난다. */
         break;
-    case 0x20: case 0x22:                                       /* DMALP */
+    case 0x20: case 0x22:                                       /* DMALP / DMALP 명령 */
         c->lc[op >> 1 & 1u] = b[1];
         break;
-    case 0x25: case 0x27: case 0x29: case 0x2B:                 /* DMALDPS, DMALDPB, DMASTPS, DMASTPB */
+    case 0x25: case 0x27: case 0x29: case 0x2B:                 /* DMALDPS, DMALDPB, DMASTPS, DMASTPB
+                                                                 * DMALDPS, DMALDPB, DMASTPS, DMASTPB 명령 */
         if (interface_fault(m, c, b[1]))
             return 1;
         if (skipped(c, bs))
@@ -577,13 +622,13 @@ static int execute(struct pl330_model *m, uint32_t n)
         if (r && !in_fault(c->state))
             acknowledge(m, b[1] >> 3, bs == 3u ? PL330M_BURST : PL330M_SINGLE);
         break;
-    case 0x30: case 0x31: case 0x32:                            /* DMAWFP */
+    case 0x30: case 0x31: case 0x32:                            /* DMAWFP / DMAWFP 명령 */
         if (interface_fault(m, c, b[1]))
             return 1;
         r = wait_for_peripheral(m, c, op, b[1]);
         break;
-    case 0x34:                                                  /* DMASEV */
-    case 0x36:                                                  /* DMAWFE */
+    case 0x34:                                                  /* DMASEV / DMASEV 명령 */
+    case 0x36:                                                  /* DMAWFE / DMAWFE 명령 */
         if ((b[1] & (op == 0x34u ? 7u : 5u)) != 0u || (b[1] >> 3) >= m->nevents)
             return fault(m, c, PL330M_F_OPERAND);
         if (c->ns && (m->cr3 >> (b[1] >> 3) & 1u) == 0u)
@@ -594,7 +639,8 @@ static int execute(struct pl330_model *m, uint32_t n)
             if (b[1] & 2u)
                 memset(c->known, 0, sizeof c->known);
             if (((m->ris & ~m->inten) >> (b[1] >> 3) & 1u) == 0u) {
-                c->state = PL330M_WAIT_EVENT;                   /* raise_event() goes on behind it */
+                c->state = PL330M_WAIT_EVENT;                   /* raise_event() goes on behind it
+                                                                 * raise_event()가 그 뒤부터 계속 진행한다. */
                 c->wakeup = b[1] >> 3;
                 m->progress++;
                 return 0;
@@ -602,30 +648,32 @@ static int execute(struct pl330_model *m, uint32_t n)
             m->ris &= ~(1u << (b[1] >> 3));
         }
         break;
-    case 0x35:                                                  /* DMAFLUSHP */
+    case 0x35:                                                  /* DMAFLUSHP / DMAFLUSHP 명령 */
         if (interface_fault(m, c, b[1]))
             return 1;
         m->iface[b[1] >> 3] = (struct pl330m_if){ PL330M_NONE, PL330M_NONE, 1u, m->iface[b[1] >> 3].deaf };
         m->flushes++;
         break;
-    case 0x54: case 0x5C:                                       /* DMAADDH, DMAADNH */
+    case 0x54: case 0x5C:                                       /* DMAADDH, DMAADNH / DMAADDH, DMAADNH 명령 */
         c->sar += (op == 0x5Cu ? 0xFFFF0000u : 0u) | b[1] | (uint32_t)b[2] << 8;
         break;
     case 0x56: case 0x5E:
         c->dar += (op == 0x5Eu ? 0xFFFF0000u : 0u) | b[1] | (uint32_t)b[2] << 8;
         break;
-    case 0xBC:                                                  /* DMAMOV */
+    case 0xBC:                                                  /* DMAMOV / DMAMOV 명령 */
         r = move(m, c, b);
         break;
     default:
         if (op < 0x28u || op > 0x3Fu)
             return fault(m, c, PL330M_F_UNDEF);
-        r = loop_end(m, c, op, b[1]);                           /* DMALPEND; behind the DMASTP, whose bits look the same */
+        r = loop_end(m, c, op, b[1]);                           /* DMALPEND; behind the DMASTP, whose bits look the same
+                                                                 * DMASTP와 비트가 같아 보이므로 그 뒤에서 DMALPEND를 확인한다. */
     }
     if (r == 0)
         return 0;
     m->progress++;
-    if (!in_fault(c->state))                                    /* a fault leaves the counter at its instruction */
+    if (!in_fault(c->state))                                    /* a fault leaves the counter at its instruction
+                                                                 * 결함이 나면 카운터는 해당 명령어 위치에 남는다. */
         c->pc += len;
     return 1;
 }
@@ -640,7 +688,8 @@ static void delays(struct pl330_model *m)
         if (c->state != PL330M_COMPLETING && c->state != PL330M_KILLING && c->state != PL330M_FAULTING_COMPLETING)
             continue;
         if (c->delay == PL330M_FOREVER || writes_of(m, i) != 0u)
-            continue;                                           /* Completing waits for the writes */
+            continue;                                           /* Completing waits for the writes
+                                                                 * Completing 상태에서 쓰기를 기다린다. */
         m->progress++;
         if (--c->delay != 0u)
             continue;
@@ -667,12 +716,14 @@ static void tick(void *model)
             take_request(m, i);
         for (i = 0u, before = ~0ull; i < m->step && m->progress != before; i++) {
             for (n = 0u, before = m->progress; n < m->nchan; n++)
-                (void)execute(m, n);                            /* one instruction of each thread in turn */
+                (void)execute(m, n);                            /* one instruction of each thread in turn
+                                                                 * 각 스레드가 차례로 명령어 하나씩 실행한다. */
             if (m->slow == 0u)
                 drain(m, PL330M_QUEUE);
         }
     }
-    /* Behind the threads: a DMAGO that is taken in this tick moves nothing before the next one. */
+    /* Behind the threads: a DMAGO that is taken in this tick moves nothing before the next one.
+     * 스레드 처리 뒤에 실행한다. 이 틱에서 받아들인 DMAGO는 다음 틱 전까지 아무것도 옮기지 않는다. */
     if (m->dbg_busy && m->dbg_left != PL330M_FOREVER) {
         m->progress++;
         if (--m->dbg_left == 0u)
@@ -681,7 +732,8 @@ static void tick(void *model)
     update_irq(m);
 }
 
-/* ---- registers -------------------------------------------------------------------------------------- */
+/* ---- registers --------------------------------------------------------------------------------------
+ * 레지스터 */
 static uint32_t channel_status(const struct pl330m_chan *c)
 {
     return c->state | (uint32_t)c->wakeup << 4 | (c->wfp == 2u ? 1u << 14 : 0u) | (c->wfp == 1u ? 1u << 15 : 0u) |
@@ -725,8 +777,9 @@ static uint32_t rd(void *model, uint32_t off, uint32_t width)
     case R_FTRD:        return m->mgr_ftr;
     case R_DBGSTATUS:   return m->dbg_busy;
     case R_CR0:         return m->cr0;
-    case R_CR0 + 0x04:  return 0x74u;                           /* CR1: 8 cache lines of 16 bytes */
-    case R_CR0 + 0x08:  return 0u;                              /* CR2: boot address */
+    case R_CR0 + 0x04:  return 0x74u;                           /* CR1: 8 cache lines of 16 bytes
+                                                                 * CR1은 16바이트 캐시 라인 8개를 뜻한다. */
+    case R_CR0 + 0x08:  return 0u;                              /* CR2: boot address / CR2는 부팅 주소다. */
     case R_CR0 + 0x0C:  return m->cr3 & (0xFFFFFFFFu >> (32u - m->nevents));
     case R_CR0 + 0x10:  return m->nperiph != 0u ? m->cr4 & (0xFFFFFFFFu >> (32u - m->nperiph)) : 0u;
     case R_CRD:         return m->crd;
@@ -788,7 +841,8 @@ static void wr(void *model, uint32_t off, uint32_t width, uint32_t v)
     update_irq(m);
 }
 
-/* ---- for tests -------------------------------------------------------------------------------------- */
+/* ---- for tests --------------------------------------------------------------------------------------
+ * 테스트용 */
 void pl330_budget(struct pl330_model *m, uint32_t units)
 {
     m->budget = units;
@@ -805,7 +859,8 @@ void pl330_stuck(struct pl330_model *m, int on)
             m->ch[i].delay = 1u;
 }
 
-/* The program of the thread is one that no memory holds any more: a DMAWFP whose request does not come. */
+/* The program of the thread is one that no memory holds any more: a DMAWFP whose request does not come.
+ * 스레드의 프로그램은 더 이상 어떤 메모리에도 없다. 요청이 오지 않는 DMAWFP다. */
 void pl330_preset_running(struct pl330_model *m, uint32_t n, uint32_t pc)
 {
     struct pl330m_chan *c = &m->ch[n];

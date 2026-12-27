@@ -39,6 +39,7 @@ class Usage(Exception):
 
 
 # ---- files -----------------------------------------------------------------------------------------------------------
+# ---- 파일
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
@@ -99,6 +100,7 @@ def listing(files):
 
 
 # ---- facts of the chip -----------------------------------------------------------------------------------------------
+# ---- 칩 정보
 
 def number(value):
     if isinstance(value, bool) or not isinstance(value, (int, str)):
@@ -128,6 +130,7 @@ def load_chip(path):
 
 
 # ---- do they fit together --------------------------------------------------------------------------------------------
+# ---- 조합의 호환성 확인
 
 def stack_fault(image, chip):
     top = c.stack_top(image)
@@ -152,6 +155,7 @@ def bl1_verdict(bl1, chip_id, board, chip, rom_version):
     if not code and chip:
         first = sum(chip["code_ram"]) - chip["loader_area"]
         if bl1.load_addr < first:                       # the ROM would take it; the memory map of the contract does not [6]
+                                                        # ROM이 허용해도 규약의 메모리 맵이 허용하지 않는다 [6].
             return f"it is loaded to 0x{bl1.load_addr:08X}, below the loader area at 0x{first:08X}"
     return verdict_text(code, text) if code else stack_fault(bl1, chip) or "fits"
 
@@ -164,6 +168,7 @@ def firmware_verdict(firmware, bl1, chip_id, board, chip, rom_version):
         if refused != "fits":
             return "the BL1 does not start: " + refused
         high = bl1.load_addr                            # a BL1 loads below itself only [6]
+                                                        # BL1은 자신보다 낮은 주소에만 로드한다 [6].
     code, text = c.check(firmware, c.FIRMWARE, rom_version, bl1=bl1.version if bl1 else None, chip=chip_id, board=board,
                          accept=chip and chip["cpu_kinds"], window=(low, high))
     return verdict_text(code, text) if code else stack_fault(firmware, chip) or "fits"
@@ -213,6 +218,7 @@ def image_faults(images, kind):
 
 
 # ---- components ------------------------------------------------------------------------------------------------------
+# ---- 구성 요소
 
 def header_fields(image):
     """The header for a manifest: addresses and check values as text, everything else as numbers."""
@@ -248,6 +254,7 @@ class Product:
         faults = image_faults(firmware, c.FIRMWARE) + image_faults(bl1, c.BL1)
         rows = []
         if not faults:                                  # the combinations of a broken file say nothing
+                                                        # 파일이 손상되면 해당 파일이 포함된 조합을 판단할 수 없다.
             rows, faults = build_matrix(firmware, bl1, self.chip, self.rom_version)
         faults += self.rom_faults()
         if faults:
@@ -313,6 +320,7 @@ def add_bl1(product, path):
     target = product.free_name(image_folder("bl1", c.Image(data)))
     product.add("bl1", f"{target}/bl1.img", data, "image")
     for role in ("elf", "map") if built else ():        # what a debugger and a reader need, if the build left it
+                                                        # 빌드 후 파일이 남아 있으면 디버거와 읽는 사람에게 필요한 항목을 챙긴다.
         extra = os.path.join(path, "bl1." + role)
         if os.path.isfile(extra):
             product.add("bl1", f"{target}/bl1.{role}", read_file(extra), role)
@@ -374,6 +382,7 @@ def check_firmware_release(files, what):
 
 
 # ---- gates -----------------------------------------------------------------------------------------------------------
+# ---- 통과 조건
 
 def gate_lines(template, product, rows):
     """The command as lists of words, once for every pair of BL1 and firmware it names. A zero byte stands where the directory of
@@ -413,6 +422,7 @@ def run_gate(words, seconds):
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):   # nothing of the group is left
+                                                        # 그룹에 아무것도 남지 않았다.
             pass
     timer = threading.Timer(seconds, lambda: (late.set(), end()))
     timer.start()
@@ -446,6 +456,7 @@ def run_gates(templates, product, rows, directory, seconds):
 
 
 # ---- commands --------------------------------------------------------------------------------------------------------
+# ---- 명령
 
 def not_checked(product):
     """What the contract asks for and this release could not be asked, in words."""
@@ -483,6 +494,7 @@ def assemble(args):
             write_file(os.path.join(staging, path), data)
         gates = run_gates(args.gate, product, rows, staging, args.gate_seconds)
         if read_tree(staging) != product.files:         # the gates got the files themselves
+                                                        # 검사에 파일 자체를 넘겼다.
             raise Refused("a gate changed the files of the release")
         manifest = {"format": 1, "project": "product", "name": args.name or os.path.basename(out), "chip": product.chip,
                     "rom_version": product.rom_version, "components": product.components, "matrix": rows, "gates": gates,
@@ -493,6 +505,7 @@ def assemble(args):
         mask = os.umask(0)
         os.umask(mask)
         os.chmod(staging, 0o777 & ~mask)                # mkdtemp() makes a directory for this user only
+                                                        # mkdtemp()는 이 사용자만 쓸 수 있는 디렉터리를 만든다.
         if os.path.lexists(out):
             raise Refused(f"{args.output} appeared while the release was made")
         os.rename(staging, out)
@@ -623,6 +636,7 @@ def medium(args):
     bl1 = {slot: image for slot, image in images.items() if c.SLOT_TYPE[slot] == c.BL1}
     firmware = {slot: image for slot, image in images.items() if slot not in bl1}
     for pair in shared:                                 # both copies of a BL1 must start both copies of a firmware [4.2]
+                                                        # BL1 사본 두 개가 각각 펌웨어 사본 두 개를 모두 시작해야 한다 [4.2].
         for name, verdict in (
                 [(f"slot {one}", bl1_verdict(bl1[one], *pair, chip, args.rom_version)) for one in bl1 if not firmware] +
                 [(f"slot {two}" + (f" started by slot {one}" if one else " without a BL1"),
@@ -634,6 +648,7 @@ def medium(args):
         raise Refused(*faults)
 
     contents = [bytearray(b"\xFF" * size) for _, _, size in parts]          # an empty slot is erased, whatever the device held
+        # 장치에 무엇이 있었든 빈 slot은 지운 상태로 둔다.
     rows = [("slot", "file", "from", "bytes", "version", "state", "image")]
     for slot, image in images.items():
         image = image.confirmed() if slot in args.confirm else image
@@ -651,6 +666,7 @@ def medium(args):
 
 
 # ---- command line ----------------------------------------------------------------------------------------------------
+# ---- 명령행
 
 def build_parser():
     def value(text):

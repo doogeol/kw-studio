@@ -9,6 +9,7 @@ from test_driver_headers import CLANG, GCC, KINDS, ROOT, STUB, WARN, cores
 from tooltest import ToolTest
 
 # Not alone: a part of a source, and the header that needs the include path and an option of its component.
+# 단독으로 검사하지 않는 경우다. 소스의 일부인 파일과 해당 구성 요소의 include 경로 및 옵션이 필요한 헤더다.
 PARTS = {'kw/heap_impl.h': 'needs the names that malloc.c gives it', 'kw/kw_fs.h': 'KW_CFG_FS and littlefs'}
 
 
@@ -46,6 +47,7 @@ class Alone(ToolTest):
         self.expect(self.run_tool('kwdtgen.py', 'bindings', '-b', os.path.join(ROOT, 'dts', 'bindings'), '-o', self.path('gen')), 0)
         classes = [h for h in self.names if h.startswith('kw/drivers/')] + ['kw/device.h', 'kw/emmc.h', 'kw/fmt.h', 'kw/kw.h', 'kw/storage.h']
         # Without the driver model there is no device to call: a source of such a firmware includes no class header.
+        # 드라이버 모델이 없으면 호출할 장치도 없다. 그런 펌웨어의 소스는 클래스 헤더를 포함하지 않는다.
         others = [h for h in self.names if h not in classes] + ['kw/drivers/storage.h', 'kw/fmt.h', 'kw/kw.h', 'kw/storage.h']
         for kind in KINDS:
             for names, flags in ((self.names, ()), (others, ('-DKW_CFG_DRIVER_MODEL=0',)), (classes, ('-DKW_MODULE_BUILD',))):

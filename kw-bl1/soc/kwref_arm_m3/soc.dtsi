@@ -1,12 +1,17 @@
 /* PLACEHOLDER reference chip "kwref_arm_m3" (Cortex-M3): every address, size and clock number here is invented until a real part
  * exists, by the data sheet of the placeholder, "chip-kwref_arm_m3.md". The ROM and the firmware hold copies of their own.
- * soc/kwref_arm/soc.dtsi explains the numbers one by one. */
+ * soc/kwref_arm/soc.dtsi explains the numbers one by one.
+ * 가상 참조 칩 "kwref_arm_m3"(Cortex-M3)이다. 실제 부품이 나올 때까지 모든 주소, 크기, 클록은 가상 칩의 데이터시트
+ * "chip-kwref_arm_m3.md"에 따라 가정한 값이다. ROM과 펌웨어는 자체 복사본을 갖는다. 각 값은 soc/kwref_arm/soc.dtsi에 설명되어
+ * 있다. */
 #include <armv7-m.dtsi>
 
 / {
     kw,chip-id = <0x4B03>;
     kw,cpu-accept = <0x00000008>;               /* kind 3 only. The ROM of this chip relays no exception, so firmware for a
-                                                 * Cortex-M0 cannot run here */
+                                                 * Cortex-M0 cannot run here
+                                                 * 종류 3만 지원한다. 이 칩의 ROM은 예외를 중계하지 않으므로 Cortex-M0용
+                                                 * 펌웨어는 여기서 실행할 수 없다. */
     chosen {
         kw,code-ram = &code_ram;
         kw,data-ram = &data_ram;
@@ -17,14 +22,17 @@
 
     cpus: cpus {
         kw,cpu-kind = <0x03>;
-        kw,clock-hz = <8000000>;                /* the clock controller of this chip stays as the reset leaves it */
-        kw,poll-cycles = <6>;                   /* estimate, low on purpose: a bound may only get longer */
+        kw,clock-hz = <8000000>;                /* the clock controller of this chip stays as the reset leaves it
+                                                 * 이 칩의 클록 컨트롤러는 리셋 직후 상태로 둔다. */
+        kw,poll-cycles = <6>;                   /* estimate, low on purpose: a bound may only get longer
+                                                 * 일부러 낮게 잡은 추정치다. 시간 한도는 길어지기만 해야 한다. */
         kw,loop-cycles = <8>;
         cpu0: cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };
     };
 
     soc: soc {
-        clkc: clock-controller@40000000 {       /* no driver here for this unit: BL1 leaves the clocks as they are */
+        clkc: clock-controller@40000000 {       /* no driver here for this unit: BL1 leaves the clocks as they are
+                                                 * 여기에 이 장치의 드라이버가 없어 BL1은 클록을 그대로 둔다. */
             compatible = "kw,reg-clocks";
             reg = <0x40000000 0x1000>;
             status = "disabled";
@@ -32,23 +40,24 @@
         uart0: serial@40001000 {
             compatible = "kw,placeholder-uart";
             reg = <0x40001000 0x1000>;
-            kw,divider = <69>;                  /* 115200 baud from 8 MHz */
+            kw,divider = <69>;                  /* 115200 baud from 8 MHz / 8 MHz에서 115200 baud를 얻는다. */
             status = "disabled";
         };
         spi0: spi@40004000 {
             compatible = "kw,placeholder-spi";
             reg = <0x40004000 0x1000>;
-            kw,divider = <0>;                   /* 8 MHz / 2 = 4 MHz */
+            kw,divider = <0>;                   /* 8 MHz / 2 = 4 MHz / 클록은 8 MHz / 2 = 4 MHz다. */
             status = "disabled";
         };
         emmc0: mmc@40005000 {
             compatible = "snps,dw-mshc";
             reg = <0x40005000 0x1000>;
             kw,fifo-offset = <0x200>;
-            kw,input-hz = <24000000>;           /* the card clock comes from the oscillator, not from the CPU clock */
-            kw,div-id = <30>;                   /* 24 MHz / (2 * 30) = 400 kHz */
-            kw,div-xfer = <1>;                  /* 24 MHz / 2 = 12 MHz */
-            kw,power-ms = <1>;                  /* the ROM has waited for the supply */
+            kw,input-hz = <24000000>;           /* the card clock comes from the oscillator, not from the CPU clock
+                                                 * 카드 클록은 CPU 클록 대신 발진기에서 가져온다. */
+            kw,div-id = <30>;                   /* 24 MHz / (2 * 30) = 400 kHz / 클록은 24 MHz / (2 * 30) = 400 kHz다. */
+            kw,div-xfer = <1>;                  /* 24 MHz / 2 = 12 MHz / 클록은 24 MHz / 2 = 12 MHz다. */
+            kw,power-ms = <1>;                  /* the ROM has waited for the supply / ROM이 전원 공급을 기다렸다. */
             status = "disabled";
         };
     };

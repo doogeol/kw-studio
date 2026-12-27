@@ -1,5 +1,7 @@
 # A shell on the console of the simulator, with every option of component diag: the firmware at the other end of the tools that
 # talk to a device (scripts/kwcli/link.py, scripts/kwemu/__main__.py).
+# diag 구성 요소의 모든 옵션을 켠 시뮬레이터 콘솔 셸이다. 장치와 통신하는 도구(scripts/kwcli/link.py, scripts/kwemu/__main__.py)의
+# 상대편 펌웨어다.
 kw_add_image(diag_shell
   COMPONENTS kernel work arch arch_kernel arch_common soc boot libc libgcc crc fmt err mline shell diag
   SOURCES    main.c
@@ -16,6 +18,7 @@ add_test(NAME emu.status
 set_tests_properties(emu.status PROPERTIES LABELS emu TIMEOUT 600)
 # The log of a real firmware: its texts are in the ELF file only, and it survives a warm reset. The ring
 # holds the records of two starts.
+# 실제 펌웨어 로그다. 텍스트는 ELF 파일에만 있고 로그는 웜 리셋 후에도 남는다. 링에 두 번의 시동 기록이 들어간다.
 kw_add_image(diag_log
   COMPONENTS kernel work arch arch_kernel arch_common soc boot libc libgcc crc fmt err mline shell diag
   SOURCES    log_main.c

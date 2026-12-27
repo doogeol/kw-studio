@@ -1,4 +1,5 @@
-/* kw-rtos driver core: interrupt lines of the devices and their dispatch. */
+/* kw-rtos driver core: interrupt lines of the devices and their dispatch.
+ * kw-rtos 드라이버 코어에서 장치의 인터럽트 라인과 핸들러 호출을 처리한다. */
 #include "devicetree_generated.h"
 #include <kw/drv_arch.h>
 #include "kw_core.h"
@@ -16,7 +17,14 @@
  * Measured by tests/emu/kernel/run_stack.py, whose limits are these numbers: 424 B on a Cortex-M3 and 460 B on a Cortex-M0
  * for the kernel on two cores with one level, 128 and 176 B for a line that calls the kernel four times.
  * With the time from a device tests/emu/kernel/run_systimer.py finds 328 B in the handler of the timer on two cores of a
- * Cortex-M0; with a line of 184 B and its frame on top 548 B, and 64 B to spare. An estimate still: the FPU. */
+ * Cortex-M0; with a line of 184 B and its frame on top 548 B, and 64 B to spare. An estimate still: the FPU.
+ * 핸들러 스택은 커널 핸들러와 장치 인터럽트 한 우선순위 레벨의 핸들러(184 B)를 수용한다. 다른 레벨의 라인은 선점하므로
+ * 레벨마다 184 B와 32 B의 예외 프레임이 추가로 필요하다. FPU가 있으면 프레임은 104 B다. 커널 시간을 장치에서
+ * 받으면("kw,system-timer") 그 장치 핸들러도 중첩된다. 핸들러가 중첩되지 않는 RISC-V와 호스트에는 적용하지 않는다. 트리거의
+ * 소프트 단계 라인(kw/kw_trig.h)도 다른 레벨처럼 KW_DT_IRQ_DEV_LEVELS에 포함한다. tests/emu/kernel/run_stack.py로 측정했고 이
+ * 수치를 한도로 쓴다. 두 코어와 한 레벨에서 커널은 Cortex-M3에서 424 B, Cortex-M0에서 460 B다. 커널을 네 번 호출하는 라인은
+ * 각각 128 B와 176 B다. 장치에서 시간을 받을 때 tests/emu/kernel/run_systimer.py가 Cortex-M0 두 코어의 타이머 핸들러에서
+ * 측정한 값은 328 B다. 여기에 184 B 라인과 프레임을 더하면 548 B이며 64 B 여유를 둔다. FPU는 아직 추정치다. */
 #if defined(__arm__) && !KW_CFG_SIM_BUS
 #ifdef KW_DT_SYSTEM_TIMER
 #define IRQ_STACK_BASE 640u
@@ -35,7 +43,9 @@ uint16_t kw_irq_spurious_line;
 #if KW_DT_NUM_IRQS > 0 && KW_DT_NUM_DEVICES > 0
 /* Per line: consecutive interrupts whose handler found nothing to do. The dispatch of the line
  * counts, on the one core that takes device interrupts; the count is set back only while the
- * line is off. */
+ * line is off.
+ * 라인별로 핸들러가 처리할 일이 없었던 연속 인터럽트 횟수를 센다. 장치 인터럽트를 받는 유일한 코어에서 라인을 분배할 때 세고
+ * 라인이 꺼져 있을 때만 초기화한다. */
 static uint8_t idle_count[KW_DT_NUM_IRQS];
 #endif
 
@@ -49,7 +59,9 @@ static void irq_flag(const struct kw_device *dev, uint32_t on)
 }
 
 /* what: 0 disable, 1 enable, 2 wait for running handlers, 3 only count. Returns
- * the number of lines of the device, or the first error of an enable. */
+ * the number of lines of the device, or the first error of an enable.
+ * what은 0이면 끄기, 1이면 켜기, 2면 실행 중인 핸들러 대기, 3이면 개수만 세기다. 장치 라인 수 또는 켜는 중 발생한 첫 오류를
+ * 반환한다. */
 static int irq_lines(const struct kw_device *dev, uint32_t what)
 {
     int n = 0;
@@ -63,7 +75,9 @@ static int irq_lines(const struct kw_device *dev, uint32_t what)
             continue;
         if (what == 1u) {
             /* What was polled in probe() or resume() may still be pending at the controller: one empty
-             * run for each time the line goes on, which must not add up over many suspends. */
+             * run for each time the line goes on, which must not add up over many suspends.
+             * probe()나 resume()에서 폴링으로 처리해도 컨트롤러에는 아직 대기 중일 수 있다. 라인을 켤 때마다 한 번씩 빈 실행이
+             * 생길 수 있으므로 여러 번 일시 중지해도 이 횟수가 쌓이지 않게 한다. */
             idle_count[line] = 0;
             e = kw_arch_irq_enable(line, kw_irq_prio[line]);
         } else if (what == 0u) {
@@ -110,11 +124,12 @@ int kw_core_lines_on(const struct kw_device *dev)
 {
     int n;
 
-    irq_flag(dev, KW_DEV_F_IRQ);    /* first: while the flag is clear a wait polls the handler itself */
+    irq_flag(dev, KW_DEV_F_IRQ);    /* first: while the flag is clear a wait polls the handler itself
+                                     * 먼저 처리한다. 플래그가 꺼져 있는 동안 대기 함수가 직접 핸들러를 폴링한다. */
     n = irq_lines(dev, 1u);
     if (n > 0)
         return KW_OK;
-    kw_core_lines_off(dev);         /* the device has no line, or one was refused */
+    kw_core_lines_off(dev);         /* the device has no line, or one was refused / 장치에 라인이 없거나 라인 하나가 거부됐다. */
     return n;
 }
 #endif
@@ -131,7 +146,8 @@ void kw_irq_dispatch(uint32_t line)
                 return;
             }
             if (++idle_count[line] < KW_IRQ_IDLE_LIMIT)
-                return;             /* once in a while is normal: the cause was served before */
+                return;             /* once in a while is normal: the cause was served before
+                                     * 가끔은 정상이기도 하다. 원인이 이미 처리됐기 때문이다. */
             idle_count[line] = 0;
         }
     }
@@ -143,12 +159,14 @@ void kw_irq_dispatch(uint32_t line)
     }
 #endif
 #if KW_DT_NUM_HW_IRQS > 0
-    if (kw_soc_irq(line) != 0)      /* hardware without a driver ("driver": null) that has a line */
+    if (kw_soc_irq(line) != 0)      /* hardware without a driver ("driver": null) that has a line
+                                     * 드라이버는 없지만("driver": null) 라인이 있는 하드웨어다. */
         return;
 #endif
     kw_irq_spurious++;
     kw_irq_spurious_line = (uint16_t)line;
-    kw_arch_irq_disable(line);      /* a line nobody serves must not fire for ever */
+    kw_arch_irq_disable(line);      /* a line nobody serves must not fire for ever
+                                     * 아무도 처리하지 않는 라인이 계속 인터럽트를 일으켜서는 안 된다. */
 }
 
-#endif /* KW_CFG_DRIVER_MODEL */
+#endif /* KW_CFG_DRIVER_MODEL / KW_CFG_DRIVER_MODEL 설정 */

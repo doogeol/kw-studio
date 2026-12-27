@@ -1,4 +1,5 @@
-/* The board with its DMA controller and without anything that is closed to DMA: no flash chip, and no eMMC controller. */
+/* The board with its DMA controller and without anything that is closed to DMA: no flash chip, and no eMMC controller.
+ * DMA 컨트롤러가 있고 DMA 접근을 막은 대상이 없는 보드다. 플래시 칩과 eMMC 컨트롤러가 모두 없다. */
 / {
 	aliases {
 		/delete-property/ nor0;

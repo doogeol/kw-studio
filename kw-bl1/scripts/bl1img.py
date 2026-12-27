@@ -27,11 +27,14 @@ TYPE_BL1, TYPE_FW = 1, 2
 SLOT_SIZE = {TYPE_BL1: 0x10000, TYPE_FW: 0x70000}
 PAYLOAD_OFF = 0x1000
 MAX_PAYLOAD = SLOT_SIZE[TYPE_BL1] - PAYLOAD_OFF         # payload and signature block of a BL1 together
+                                                        # BL1 하나의 페이로드와 서명 블록을 합친 크기
 MAX_SIG = 4096
 K_CONFIRM, K_TRIAL, K_TRIED = 0x4B4F4B4F, 0x4C495254, 0x44495254
 STATE_KEYS = (K_CONFIRM, K_TRIAL, K_TRIED)
 OFF_CONFIRM, OFF_TRIAL, OFF_TRIED = 0, 16, (32, 48, 64, 80)     # inside the state block
+                                                                # 상태 블록 안
 HEADER = struct.Struct('<I4B2H6I2H2I')                  # up to and with payload_crc; ids, reserved and hdr_crc follow
+                                                        # payload_crc까지 포함한다. 뒤에 ids, reserved, hdr_crc가 이어진다.
 FIELDS = ('magic', 'hdr_version', 'type', 'cpu', 'n_ids', 'flags_opt', 'flags_req', 'payload_size', 'load_addr',
           'entry', 'version', 'rollback', 'min_bl1', 'min_rom', 'sig_size', 'stamp', 'payload_crc')
 CPU_KINDS = {0x01: 'Cortex-M0', 0x02: 'Cortex-M0+', 0x03: 'Cortex-M3', 0x04: 'Cortex-M4', 0x05: 'Cortex-M4 FPv4-SP',
@@ -72,19 +75,24 @@ class Elf:
         phoff, shoff = struct.unpack_from('<2I', data, 28)
         phsize, phnum, shsize, shnum, shstr = struct.unpack_from('<5H', data, 42)
         self.segments = []          # loadable: (paddr, file bytes, size in memory)
+                                    # 적재할 수 있는 항목은 (paddr, 파일 바이트, 메모리 크기)다.
         for i in range(phnum):
             kind, off, _, paddr, filesz, memsz = struct.unpack_from('<6I', data, phoff + i * phsize)
             if kind == 1:
                 if filesz and off + filesz > len(data):     # .bss has no bytes, and its offset may be anywhere
+                                                            # .bss에는 파일 바이트가 없으므로 오프셋은 어디든 될 수 있다.
                     raise ValueError('segment %d lies outside the file' % i)
                 self.segments.append((paddr, data[off:off + filesz], memsz))
         raw = [struct.unpack_from('<10I', data, shoff + i * shsize) for i in range(shnum)]
         self.sections = []          # (name, type, flags, address, bytes)
+                                    # (이름, 타입, 플래그, 주소, 바이트)
         for s in raw:
             body = b'' if s[1] == 8 else data[s[4]:s[4] + s[5]]
             self.sections.append((self._str(raw[shstr], s[0]), s[1], s[2], s[3], body))
         self.symbols = []           # (name, value, section index)
+                                    # (이름, 값, 섹션 인덱스)
         self.offered = []           # names this file defines for others: global or weak
+                                    # 다른 파일을 위해 이 파일이 정의한 전역 또는 약한 심벌 이름
         for s in raw:
             if s[1] == 2:
                 for o in range(s[4], s[4] + s[5], 16):
@@ -107,6 +115,7 @@ class Elf:
 def elf_payload(elf):
     """(load address, bytes): from the lowest to the highest byte that has file content, gaps filled with 0."""
     parts = [(addr, body) for addr, body, _ in elf.segments if body]     # .bss and stack are no part of the image
+        # .bss와 스택은 이미지에 포함되지 않는다.
     if not parts:
         raise ImageError('the ELF file has no loadable content')
     low = min(a for a, _ in parts)
@@ -169,6 +178,7 @@ def build(payload, load, entry, cpu, version, ids, rollback=0, min_rom=0, stamp=
              payload_size=len(payload), load_addr=load, entry=entry, version=version, rollback=rollback, min_bl1=0,
              min_rom=min_rom, sig_size=len(sig), stamp=stamp, payload_crc=crc32(payload))
     while True:         # a state word must never look like erased or cleared storage (contract 2.5)
+                        # 상태 워드는 저장장치를 지우거나 0으로 비운 값과 절대 같아서는 안 된다(규약 2.5).
         header = make_header(f, ids)
         hdr_crc, = struct.unpack_from('<I', header, 124)
         if all(hdr_crc ^ k not in (0, 0xFFFFFFFF) for k in STATE_KEYS):
@@ -298,6 +308,7 @@ def cmd_pack(a):
             raise ImageError('--raw needs --load')
         load, payload = a.load, read(a.raw)
         entry = load                    # the vector table or the first instruction is the first thing of the image
+                                        # 이미지의 맨 앞에는 벡터 테이블 또는 첫 명령어가 온다.
     else:
         elf = Elf(read(a.elf))
         riscv = a.cpu in RISCV_KINDS

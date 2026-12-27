@@ -1,10 +1,12 @@
-/* Host tests: moved.overlay for the other eMMC host: another address, power byte, dividers and supply ramp. */
+/* Host tests: moved.overlay for the other eMMC host: another address, power byte, dividers and supply ramp.
+ * 호스트 테스트에서 다른 eMMC 호스트에 적용하는 moved.overlay다. 주소, 전원 바이트, 분주기와 전원 상승 시간이 다르다. */
 /delete-node/ &emmc0;
 &soc {
     emmc0: mmc@50030000 {
         compatible = "snps,dwcmshc-sdhci";
         reg = <0x50030000 0x1000>;
-        kw,power-byte = <0x1F>;         /* 3.3 V on; bit 4 is a second supply, which means nothing to the model */
+        kw,power-byte = <0x1F>;         /* 3.3 V on; bit 4 is a second supply, which means nothing to the model
+                                         * 3.3 V를 켠다. 비트 4는 두 번째 전원으로 이 모델에서는 의미가 없다. */
         kw,div-id = <12>;
         kw,div-xfer = <2>;
         kw,power-ms = <40>;

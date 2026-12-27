@@ -1,5 +1,7 @@
 /* A firmware with a device of every class: what a complete set of drivers costs, and what a module may call of it. It has no
- * work of its own. Built without the driver model, too: then no line here changes, and no driver is left. */
+ * work of its own. Built without the driver model, too: then no line here changes, and no driver is left.
+ * 각 클래스의 장치 하나씩을 갖춘 펌웨어다. 전체 드라이버의 비용과 모듈에서 호출 가능한 기능을 확인한다. 자체 작업은 없다.
+ * 드라이버 모델 없이도 이 코드 한 줄 바꾸지 않고 빌드하며 이때는 드라이버가 남지 않는다. */
 #include "devicetree_generated.h"
 #include <kw/console.h>
 #include <kw/device.h>
@@ -23,7 +25,8 @@ static void first(void *arg)
 #endif
 #if KW_CFG_MODULES
     if (kw_mod_init(arena, sizeof arena) == KW_OK)
-        (void)kw_mod_load(arena, 0, 0, NULL);   /* no file; but only an image that loads modules keeps the table for them */
+        (void)kw_mod_load(arena, 0, 0, NULL);   /* no file; but only an image that loads modules keeps the table for them
+                                                 * 파일은 없다. 모듈을 로드하는 이미지만 모듈용 표를 유지한다 */
 #endif
     kw_console_puts("ready\n");
     (void)kw_storage_sync_all();

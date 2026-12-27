@@ -23,6 +23,7 @@ from collections import namedtuple
 from pathlib import Path
 
 # property, name of the number, least, most, written in hexadecimal; all but kw,coreid-reg are required
+# 속성, 수치 이름, 최솟값, 최댓값, 16진수 표기 여부다. kw,coreid-reg를 제외하고 모두 필수다.
 ROOT = (('kw,chip-id', 'CHIP_ID', 1, 0xFFFE, True), ('kw,rom-version', 'ROM_VERSION', 1, 0xFFFF, False),
         ('kw,cpu-accept', 'CPU_ACCEPT', 1, 0xFFFFFFFF, True), ('kw,board-id', 'BOARD_ID', 0, 0xFFFF, True))
 CPUS = (('kw,reset-hz', 'RESET_HZ', 1000, 0xFFFFFFFF, False), ('kw,poll-cycles', 'POLL_CYCLES', 1, 0xFFFF, False),
@@ -32,14 +33,18 @@ ROLES = (('kw,boot-mmc', 'BOOT_MMC', 'mmc'), ('kw,boot-flash', 'BOOT_FLASH', 'fl
          ('kw,recovery-uart', 'RECOVERY_UART', 'serial'), ('kw,watchdog', 'WATCHDOG', 'watchdog'))
 # KW_CPU (without its extensions for RISC-V) -> CPU kinds of contract 9.1, bit n = kind n: those that are this CPU, and all
 # whose images it can execute
+# KW_CPU(RISC-V는 확장 제외)를 규약 9.1의 CPU 종류로 변환한다. 비트 n은 종류 n이며 해당 CPU와 그 CPU가 이미지를 실행할 수 있는
+# 모든 종류를 표시한다.
 KINDS = {'cortex-m0': (0x2, 0x6), 'cortex-m0plus': (0x6, 0x6), 'cortex-m3': (0x8, 0xE), 'cortex-m4': (0x30, 0x3E),
          'cortex-m7': (0x1C0, 0x1FE), 'riscv': (0x10000, 0x10000)}
 FOR_CMAKE = ('ROM_SIZE', 'BOOT_STREAM', 'VECTOR_RELAY', 'NUM_CPUS')
 IGNORED = ('model', 'device_type', 'ranges', '#address-cells', '#size-cells')      # accepted without a meaning here
+    # 허용하지만 여기서는 의미를 부여하지 않는다
 TYPES = {'u8': ('uint8_t ', 0xFF), 'u16': ('uint16_t ', 0xFFFF), 'u32': ('uint32_t ', 0xFFFFFFFF),
          'dev': ('const struct kw_device *', 0)}
 U32 = {'type': 'u32'}
 # The keys that each kind of entry in a binding file has, with the type of the value.
+# 바인딩 파일에서 항목 종류별로 쓰는 키와 값의 타입이다.
 NONE = {'compatible': str, 'class': str}
 DRIVER = {**NONE, 'driver': str, 'source': str, 'cfg': list, 'defines': list}
 CLASS = {'ops': str, 'header': str, 'sources': list, 'cfg': list}
@@ -80,14 +85,18 @@ def calculate(node):
 
 
 # ---- source text -> tree ---------------------------------------------------------------------------------------------
+# 소스 텍스트를 트리로 변환
 Prop = namedtuple('Prop', 'kind value where')                       # kind: boolean, cells, string, ref
+    # 종류는 boolean, cells, string, ref다
 
 
 class Node:
     def __init__(self, name, where):
         self.name, self.where, self.label, self.props, self.children = name, where, None, {}, {}
         self.binding, self.driver, self.cls = {}, None, None        # a device: its binding, driver and class,
+            # 장치의 바인딩, 드라이버와 클래스,
         self.on, self.bus, self.values, self.defines = False, None, [], []      # enabled, node of its bus, its numbers
+            # 활성화 여부, 버스 노드와 수치
 
     def walk(self):
         yield self
@@ -139,6 +148,7 @@ class Parser:
                 continue
             file, number = self.shown(m[2]), int(m[1])
             wrapper = wrapper or file                               # the first file only includes the others
+                # 첫 파일은 다른 파일들을 포함하기만 한다
             if file not in (wrapper, *self.inputs) and file[0] != '<':
                 self.inputs.append(file)
         self.text, self.tree, self.labels = '\n'.join(lines), Node('/', ([*self.inputs, file][0], 1)), {}
@@ -243,6 +253,7 @@ class Parser:
 
 
 # ---- bindings --------------------------------------------------------------------------------------------------------
+# 바인딩
 class Bindings:
     """classes: name -> entry of classes.json, in the order of the file; known: compatible -> binding."""
 
@@ -261,6 +272,7 @@ class Bindings:
             check(b['compatible'] not in self.known, self, 'E18', 'a second binding for "%s"', b['compatible'])
             self.known[b['compatible']] = b
             if b['class'] == 'none':                                # no driver: a hook needs the address
+                # 드라이버가 없다. 훅이 주소를 필요로 한다.
                 b['cfg'], b['defines'] = [{'name': 'base', 'type': 'u32', 'reg': 0}], []
                 continue
             check(b['class'] in self.classes, self, 'E18', 'class "%s" is not in classes.json', b['class'])
@@ -298,6 +310,7 @@ class Bindings:
 
 
 # ---- tree -> devices and numbers -------------------------------------------------------------------------------------
+# 트리에서 장치와 수치 추출
 class Board:
     def __init__(self, parser, bindings, cpu):
         self.labels, self.bindings, self.facts, self.places, self.devices = parser.labels, bindings, {}, {}, []
@@ -305,6 +318,7 @@ class Board:
         chosen, cpus, soc = (tree.children.pop(n, None) or Node(n, tree.where) for n in ('chosen', 'cpus', 'soc'))
         self.numbers(tree, ROOT, ())
         for node in tree.children.values():                         # what is left are memory regions
+            # 남은 것은 메모리 영역이다
             node.known(('reg',))
             node.reg(2)
             node.named()
@@ -442,6 +456,7 @@ class Board:
 
 
 # ---- output ----------------------------------------------------------------------------------------------------------
+# 출력
 def outputs(board, inputs):
     """File name -> text."""
     first = 'generated by scripts/kwdtgen.py from %s: do not edit' % next(

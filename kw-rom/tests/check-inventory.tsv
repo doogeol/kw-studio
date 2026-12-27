@@ -1,6 +1,9 @@
 # Test cases that the project must keep: build, ctest name, case, what the case reported when the line was written.
 # tests/tools/test_tree.py compares it with the present tests; a host test that runs fewer cases than its line says fails. A line
 # is never removed; check-inventory.renames tells what has another name today.
+# 프로젝트가 유지해야 할 테스트 사례다. 빌드, ctest 이름, 사례, 행을 작성할 때 사례가 보고한 값 순이다. tests/tools/test_tree.py가
+# 현재 테스트와 대조한다. 행에 적힌 것보다 적은 사례를 실행하는 호스트 테스트는 실패한다. 행은 삭제하지 않으며 바뀐 이름은
+# check-inventory.renames에 적는다.
 host	host.dw.T1	T1	26 cases, 0 failed, 24 starts
 host	host.dw.T2	T2	6734 cases, 0 failed, 6734 starts
 host	host.dw.T3	T3	431 cases, 0 failed, 431 starts

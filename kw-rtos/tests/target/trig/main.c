@@ -1,13 +1,17 @@
 /* A standing list on the CPU: 3 functions, 2 wake-ups and 1 work item, each exactly once per frame and in the order of the
  * array. The frame starts in the handler of a device line that software pends. Same as test_list_every_frame of
- * tests/kernel/test_trig.c, in machine code. */
+ * tests/kernel/test_trig.c, in machine code.
+ * CPU에서 상시 목록을 시험한다. 함수 3개, 깨우기 2개, 작업 항목 1개를 프레임마다 정확히 한 번씩 배열 순서대로 실행한다.
+ * 소프트웨어가 요청한 장치 라인의 핸들러에서 프레임을 시작한다. tests/kernel/test_trig.c의 test_list_every_frame과 같은 검사를
+ * 기계어로 한다. */
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 #include <kw/kw_trig.h>
 
 #define FRAMES 200u
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, frames, steps, sem_runs, bits_runs, work_runs, reports;
 
 static kw_trig_t trig;
@@ -39,7 +43,8 @@ static void nth(const kw_trig_ctx_t *c, void *arg)
     steps++;
 }
 
-/* Who is woken in a frame finds what its functions wrote. */
+/* Who is woken in a frame finds what its functions wrote.
+ * 프레임에서 깨어난 쪽이 해당 프레임의 함수들이 쓴 내용을 확인한다. */
 static void look(volatile uint32_t *runs)
 {
     MUST(steps == kw_trig_frame(&trig) * 3u);

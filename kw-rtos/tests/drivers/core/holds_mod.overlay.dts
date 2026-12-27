@@ -1,6 +1,6 @@
 /*
  * The same with a timer whose driver is a module.
- */
+ * 드라이버가 모듈인 타이머를 둔 경우도 같다. */
 &bus {
 	tm2: tm2 { compatible = "kw,sim-hotmod"; interrupts = <6 1>; };
 };

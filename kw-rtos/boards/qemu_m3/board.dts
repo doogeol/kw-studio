@@ -1,4 +1,5 @@
-/* The MPS2 machine of QEMU, or the board V2M-MPS2 of Arm itself: the chip, with its first UART as the console. */
+/* The MPS2 machine of QEMU, or the board V2M-MPS2 of Arm itself: the chip, with its first UART as the console.
+ * QEMU의 MPS2 머신 또는 실제 Arm V2M-MPS2 보드다. 칩의 첫 UART를 콘솔로 쓴다. */
 /dts-v1/;
 #include "soc.dtsi"
 

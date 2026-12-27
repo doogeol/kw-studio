@@ -1,4 +1,5 @@
-/* The host of fake.overlay.dts for the suites of the eMMC subsystem, see mmc_fixture.h. It has no registers. */
+/* The host of fake.overlay.dts for the suites of the eMMC subsystem, see mmc_fixture.h. It has no registers.
+ * eMMC 서브시스템 테스트 모음에 쓰는 fake.overlay.dts의 호스트다. 레지스터가 없다. mmc_fixture.h를 참조한다. */
 #include "fake_mmc.h"
 #include "mmc_fixture.h"
 

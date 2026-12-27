@@ -54,6 +54,7 @@ class Core:
 
     def shift(self, kind, value, count):
         for _ in range(count):                    # one bit at a time: slow, and obviously right
+                                                  # 한 번에 한 비트씩 처리한다. 느리지만 정확성을 쉽게 확인할 수 있다.
             if kind == 0:
                 self.c, value = value >> 31, value << 1 & M
             elif kind == 1:
@@ -83,12 +84,15 @@ class Core:
         imm5, imm8 = op >> 6 & 31, op & 255
         group = op >> 12
         if group < 2 and op >> 11 != 3:                               # shift by immediate
+            # 즉시값만큼 시프트한다.
             kind = op >> 11
             r[lo] = self.shift(kind, r[mid], imm5 if kind == 0 else imm5 or 32)
         elif group == 1:                                              # ADDS / SUBS, register or 3-bit immediate
+            # 레지스터 또는 3비트 즉시값을 쓰는 ADDS / SUBS
             operand = hi if op & 0x400 else r[hi]
             r[lo] = self.add(r[mid], operand ^ M, 1) if op & 0x200 else self.add(r[mid], operand)
         elif group in (2, 3):                                         # MOVS, CMP, ADDS, SUBS with 8-bit immediate
+            # 8비트 즉시값을 쓰는 MOVS, CMP, ADDS, SUBS
             kind = op >> 11 & 3
             if kind == 0:
                 r[r8] = self.nz(imm8)
@@ -101,6 +105,7 @@ class Core:
         elif op >> 10 == 16:
             self.alu(op >> 6 & 15, lo, r[mid])
         elif op >> 10 == 17:                                          # high registers, BX, BLX
+            # 상위 레지스터, BX, BLX
             kind, rm, rd = op >> 8 & 3, op >> 3 & 15, op >> 4 & 8 | lo
             value = here if rm == 15 else r[rm]
             if kind == 3:
@@ -115,9 +120,11 @@ class Core:
             r[rd] = value & ~1 if rd == 15 else value & ~3 if rd == 13 else value
             return 3 if rd == 15 else 1
         elif op >> 11 == 9:                                           # LDR literal
+            # 리터럴을 읽는 LDR
             r[r8] = mem.read((here & ~3) + 4 * imm8, 4)
             return 2
         elif group == 5:                                              # load / store, register offset
+            # 레지스터 오프셋을 쓰는 읽기와 저장
             kind, addr = op >> 9 & 7, r[mid] + r[hi] & M
             size = (4, 2, 1, 1, 4, 2, 1, 2)[kind]
             if kind < 3:
@@ -127,6 +134,7 @@ class Core:
                 r[lo] = signed(value, 8 * size) & M if kind in (3, 7) else value
             return 2
         elif group in (6, 7, 8):                                      # load / store, immediate offset
+            # 즉시값 오프셋을 쓰는 읽기와 저장
             size = {6: 4, 7: 1, 8: 2}[group]
             addr = r[mid] + imm5 * size & M
             if op & 0x800:
@@ -135,6 +143,7 @@ class Core:
                 mem.write(addr, size, r[lo])
             return 2
         elif group == 9:                                              # SP relative
+            # SP 기준 상대 주소
             addr = r[13] + 4 * imm8 & M
             if op & 0x800:
                 r[r8] = mem.read(addr, 4)
@@ -142,10 +151,12 @@ class Core:
                 mem.write(addr, 4, r[r8])
             return 2
         elif group == 10:                                             # ADR, ADD Rd, SP
+            # ADR과 ADD Rd, SP 명령
             r[r8] = ((r[13] if op & 0x800 else here & ~3) + 4 * imm8) & M
         elif group == 11:
             return self.miscellaneous(op, pc)
         elif group == 12:                                             # STMIA, LDMIA
+            # STMIA, LDMIA 명령
             regs, addr = [i for i in range(8) if op >> i & 1], r[r8]
             for i in regs:
                 if op & 0x800:
@@ -172,6 +183,7 @@ class Core:
     def alu(self, kind, d, y):
         r, x = self.r, self.r[d]
         if kind in (2, 3, 4, 7):                                      # LSLS, LSRS, ASRS, RORS by register
+            # 레지스터로 이동량을 정하는 LSLS, LSRS, ASRS, RORS
             r[d] = self.shift({2: 0, 3: 1, 4: 2, 7: 3}[kind], x, y & 255)
         elif kind == 5:
             r[d] = self.add(x, y, self.c)
@@ -197,12 +209,14 @@ class Core:
             value = r[mid] % 2 ** bits
             r[lo] = value if op & 0x80 else signed(value, bits) & M
         elif kind in (4, 5):                                          # PUSH
+            # PUSH 명령
             regs = [i for i in range(8) if op >> i & 1] + [14] * (kind & 1)
             r[13] = r[13] - 4 * len(regs) & M
             for i, reg in enumerate(regs):
                 mem.write(r[13] + 4 * i, 4, r[reg])
             return 1 + len(regs)
         elif kind in (12, 13):                                        # POP
+            # POP 명령
             regs = [i for i in range(8) if op >> i & 1]
             for i, reg in enumerate(regs):
                 r[reg] = mem.read(r[13] + 4 * i, 4)
@@ -218,8 +232,10 @@ class Core:
                      int.from_bytes(data[1::-1] + data[:1:-1], 'little'), None,
                      int.from_bytes(data[:2], 'big', signed=True) & M)[op >> 6 & 3]
         elif op in (0xBF00, 0xBF10, 0xBF40):                          # NOP, YIELD, SEV
+            # NOP, YIELD, SEV 명령
             pass
         elif op == 0xBF30:                                            # WFI: nothing in this model wakes the core
+            # WFI 명령이다. 이 모델에는 코어를 깨울 것이 없다.
             self.asleep = True
             return 2
         else:
@@ -228,8 +244,10 @@ class Core:
 
     def wide(self, op, second, pc):
         if op == 0xF3BF and second & 0xFF00 == 0x8F00:                # DMB, DSB, ISB
+            # DMB, DSB, ISB 명령
             self.r[15] = pc + 4
         elif op >> 11 == 30 and second & 0xD000 == 0xD000:            # BL
+            # BL 명령
             s, j1, j2 = op >> 10 & 1, second >> 13 & 1, second >> 11 & 1
             offset = s << 24 | (1 ^ j1 ^ s) << 23 | (1 ^ j2 ^ s) << 22 | (op & 0x3FF) << 12 | (second & 0x7FF) << 1
             self.r[14] = pc + 4 | 1

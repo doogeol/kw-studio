@@ -10,7 +10,9 @@ from .errors import EmuError
 from .machine import Machine
 
 FILL = 0xA5                                             # of RAM before the first start: shows who reads what nobody wrote
+                                                        # 첫 기동 전의 RAM 값으로 아무도 쓰지 않은 곳을 누가 읽는지 확인한다.
 VECTORS = 48                                            # words of an ARMv6-M vector table
+                                                        # ARMv6-M 벡터 테이블의 워드
 
 
 def build_facts(dt):
@@ -36,7 +38,9 @@ def cpu_of(facts, options):
         return {'mpu': bool(options['MPU_STACK_GUARD']), 'vtor': options['VECTOR_MODE'] == 'KW_VECTOR_VTOR'}
     return {'cpu': 'cortex-m3', 'irqs': facts['KW_DT_IRQ_LINES'], 'prio_bits': facts['KW_DT_IRQ_PRIO_BITS'], 'mpu': True,
             'ici': True,                                                        # the frame of a faulting STM says so
+                # 결함을 일으킨 STM의 프레임이 이를 나타낸다.
             # Only for an image that needs it: with every other lock the image works on a bus without.
+            # 필요한 이미지에만 쓴다. 다른 잠금을 쓰면 이 기능이 없는 버스에서도 이미지가 동작한다.
             'global_monitor': options['ATOMIC_BACKEND'] == 'KW_ATOMIC_NATIVE' and options['NUM_CORES'] > 1}
 
 
@@ -44,14 +48,23 @@ def relay_rom(share):
     """What the boot contract wants at address 0 of a chip whose CPU cannot move its vector table: every exception goes to
     the handler that the table at the relay word, the first of the shared block, names. Before there is one: BKPT 0xFE."""
     code = struct.pack('<10HI', 0xF3EF, 0x8005,         # mrs  r0, ipsr
+                                                        # mrs r0, ipsr 명령
                        0x0080,                          # lsls r0, r0, #2
+                                                        # lsls r0, r0, #2 명령
                        0x4903,                          # ldr  r1, =share
+                                                        # ldr r1, =share로 share 주소를 읽는다.
                        0x6809,                          # ldr  r1, [r1]
+                                                        # ldr r1, [r1] 명령
                        0x2900,                          # cmp  r1, #0
+                                                        # cmp r1, #0 명령
                        0xD001,                          # beq  1f
+                                                        # beq 1f로 같으면 앞쪽 레이블 1로 분기한다.
                        0x5808,                          # ldr  r0, [r1, r0]
+                                                        # ldr r0, [r1, r0]로 r1에 r0을 더한 주소에서 읽는다.
                        0x4700,                          # bx   r0
+                                                        # bx r0으로 r0이 가리키는 곳으로 분기한다.
                        0xBEFE, share)                   # 1: bkpt 0xFE
+                                                        # 레이블 1에서 bkpt 0xFE를 실행한다.
     return struct.pack(f'<{VECTORS}I', share + 0x100, *[4 * VECTORS | 1] * (VECTORS - 1)) + code
 
 

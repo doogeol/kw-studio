@@ -34,14 +34,20 @@ CFLAGS = ('-mthumb -std=c11 -ffreestanding -fno-common -ffunction-sections -fdat
           '-Wstrict-prototypes -DKW_CFG_NUM_CORES=1 -DKW_CFG_DRIVER_MODEL=0').split()
 RAM, HEAP = 0x20000000, 0x20000400
 SCRATCH = 0x2001F000                                            # behind every heap
+                                                                # 각 힙의 뒤쪽
 REGIONS = ((0, 8192), (256, 1024), (0, 512), (64, 96), (128, 20000), (0, 2048), (40, 256), (16, 4096))     # gap in front, bytes
+    # 앞쪽 간격(바이트)
 # (CPU, engine): clocks at most with interrupts masked in an allocation and in a free, bytes of code of kw_heap_init(),
 # kw_heap_alloc() and kw_heap_free() with everything that they call. The list has no bound for the clocks.
+# (CPU, 구현)별로 할당과 해제 시 인터럽트를 마스킹한 최대 클록 수, kw_heap_init(), kw_heap_alloc(), kw_heap_free() 및 이들이
+# 호출하는 모든 함수의 코드 바이트 수를 둔다. 리스트 방식에는 클록 수 한도가 없다.
 LIMITS = {('cortex-m3', 'TLSF'): (460, 640, 1700), ('cortex-m0', 'TLSF'): (720, 900, 1900),
           ('cortex-m3', 'list'): (None, None, 800), ('cortex-m0', 'list'): (None, None, 810)}
 # CPU: clocks at most with interrupts masked in each of the calls of rare() with TLSF.
+# CPU별로 TLSF를 써서 rare()의 각 호출에서 인터럽트를 마스킹한 최대 클록 수를 둔다.
 RARE = {'cortex-m3': 690, 'cortex-m0': 1100}
 # What the heap calls of the kernel. The lock is that of one core: it only masks interrupts, inside the calls.
+# 힙이 호출하는 커널 기능이다. 단일 코어 잠금이라 호출 안에서 인터럽트만 마스킹한다.
 REST = '''
 #include "kw_internal.h"
 struct kw_cpu kw_cpus[1];
@@ -66,6 +72,7 @@ def must(command):
             text, _ = child.communicate(timeout=600)
         except subprocess.TimeoutExpired:
             os.killpg(child.pid, signal.SIGKILL)        # the compiler has children
+                                                        # 컴파일러에 자식 프로세스가 있다.
             raise
     if child.returncode:
         raise SystemExit(' '.join(command) + '\n' + text)
@@ -89,6 +96,7 @@ def build(out, cpu, engine, optimize):
         return int(must(['arm-none-eabi-size', elf]).splitlines()[1].split()[0])
     must([*link, '-Wl,-u,kw_heap_add,-u,kw_heap_info,-u,kw_heap_alloc_aligned,-u,kw_heap_resize,-u,heap,-u,fatal', name + '.o', name + '-rest.o', '-lgcc', '-o', name + '.elf'])
     # Alone, with addresses in place of what the kernel has.
+    # 단독으로 사용하며 커널이 제공하는 항목은 주소로 대신한다.
     calls = [w[1] for w in (x.split() for x in must(['arm-none-eabi-nm', '-u', name + '.o']).splitlines()) if not w[1].startswith('__')]
     must([*link, *(f'-Wl,--defsym={c}=0x100' for c in calls), name + '.o', '-lgcc', '-o', name + '-alone.elf'])
     return name + '.elf', text(name + '-alone.elf')
@@ -100,6 +108,7 @@ class Code:
         self.m.map_rom(0, 0x4000)
         self.m.map_ram(RAM, 0x20000, fill=0xA5)
         self.m.write_bytes(RAM, bytes(0x200))                    # .bss
+            # .bss 영역
         self.elf, self.core = self.m.load_elf(elf), self.m.cores[0]
         self.core.sp = RAM + 0x400
         self.heap = self.elf.symbol('heap')
@@ -119,6 +128,7 @@ class Code:
         self.clocks = 0
         r = self.core.call(self.elf.symbol(name), self.heap, *args, max_steps=2000000)
         assert self.clocks or name == 'kw_heap_init'            # which has no other core to fear
+                                                                # 다른 코어를 신경 쓸 필요가 없다.
         return r, self.clocks
 
     def fresh(self, regions):
@@ -186,6 +196,7 @@ def rare(code):
     """{call: clocks}: the most work that each of the other calls can have in TLSF."""
     result = {}
     # A request of 1,100 bytes: nothing in a higher class, and of its own class only the fourth block is large enough.
+    # 1,100바이트를 요청한다. 상위 클래스에 블록이 없고 해당 클래스에서도 네 번째 블록만 충분히 크다.
     code.fresh(((0, 8192),))
     row = []
     for n in (1140, 1028, 1028, 1028):
@@ -200,6 +211,7 @@ def rare(code):
     assert p == row[0]
     assert code.alloc(1141)[0] == 0
     # The others in the last of 8 regions.
+    # 나머지는 8개 영역 중 마지막 영역에 있다.
     code.fresh(REGIONS)
     while (p := code.alloc(64)[0]) < code.last:
         assert p

@@ -1,4 +1,5 @@
-/* A tiny printf-like formatter (%d %u %x %X %c %s %%, flags '-' and '0', width, precision, ll) and its use. */
+/* A tiny printf-like formatter (%d %u %x %X %c %s %%, flags '-' and '0', width, precision, ll) and its use.
+ * 작은 printf 스타일 포매터와 사용 예다. %d %u %x %X %c %s %%, 플래그 '-'와 '0', 폭, 정밀도, ll을 지원한다. */
 #include <stdarg.h>
 #include "out.h"
 

@@ -1,4 +1,5 @@
-/* The chip of the base with one device more. The device and its place are made up for this test. */
+/* The chip of the base with one device more. The device and its place are made up for this test.
+ * 기반 칩에 장치를 하나 더했다. 장치와 위치 모두 이 테스트용으로 임의로 정했다. */
 #include <kwref_arm/soc.dtsi>
 
 &{/soc} {

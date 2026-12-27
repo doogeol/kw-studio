@@ -1,9 +1,11 @@
-/* kw-rtos host tests: threads, scheduling, synchronisation objects, timers. */
+/* kw-rtos host tests: threads, scheduling, synchronisation objects, timers.
+ * kw-rtos의 스레드, 스케줄링, 동기화 객체, 타이머 호스트 테스트. */
 #include "kw_test_pool.h"
 #include <kw/kw_atomic.h>
 #include <kw/kw_arch.h>
 
-/* ---- 1. semaphore, timeout, sleep -------------------------------------- */
+/* ---- 1. semaphore, timeout, sleep --------------------------------------
+ * 1. 세마포어, 시간 초과, sleep */
 static void test_sem_timeout(void)
 {
     kw_sem_t s;
@@ -15,7 +17,7 @@ static void test_sem_timeout(void)
     CHECK(kw_sem_take(&s, 20) == KW_ETIMEOUT);
     CHECK(kw_tick_get() - t0 >= 20);
     CHECK(kw_sem_give(&s) == KW_OK);
-    CHECK(kw_sem_give(&s) == KW_EAGAIN);        /* max reached */
+    CHECK(kw_sem_give(&s) == KW_EAGAIN);        /* max reached / 최댓값에 도달했다 */
     CHECK(kw_sem_take(&s, 20) == KW_OK);
 
     t0 = kw_tick_get();
@@ -26,18 +28,20 @@ static void test_sem_timeout(void)
     CHECK(kw_tick_get() >= t0 + 7);
 }
 
-/* ---- wake-up from an interrupt ----------------------------------------- */
+/* ---- wake-up from an interrupt -----------------------------------------
+ * 인터럽트에서 깨우기 */
 static void isr_give(void *arg) { kw_sem_give((kw_sem_t *)arg); }
 
 static void test_isr_wakeup(void)
 {
     kw_sem_t s;
     kw_sem_init(&s, 0, 1);
-    kw_sim_isr(NCORES - 1, isr_give, &s);       /* give from "interrupt" */
+    kw_sim_isr(NCORES - 1, isr_give, &s);       /* give from "interrupt" / "인터럽트"에서 세마포어를 준다 */
     CHECK(kw_sem_take(&s, 100) == KW_OK);
 }
 
-/* ---- 2. all cores run threads at the same time ------------------------- */
+/* ---- 2. all cores run threads at the same time -------------------------
+ * 2. 모든 코어가 스레드를 동시에 실행한다 */
 static int active, max_active;
 static uint32_t cores_seen;
 
@@ -70,7 +74,8 @@ static void test_parallel(void)
     CHECK(cores_seen == (NCORES == 32 ? 0xFFFFFFFFu : (1u << NCORES) - 1u));
 }
 
-/* ---- 3. mutex mutual exclusion under contention ------------------------ */
+/* ---- 3. mutex mutual exclusion under contention ------------------------
+ * 3. 경합 중 mutex의 상호 배제 */
 static kw_mutex_t mtx;
 static volatile uint32_t shared_counter;
 #define MUTEX_THREADS 8
@@ -83,7 +88,7 @@ static void mutex_worker(void *arg)
     for (i = 0; i < MUTEX_ITERS; i++) {
         uint32_t v;
         kw_mutex_lock(&mtx, KW_FOREVER);
-        kw_mutex_lock(&mtx, KW_FOREVER);        /* recursive */
+        kw_mutex_lock(&mtx, KW_FOREVER);        /* recursive / 재귀 잠금 */
         v = shared_counter;
         if ((i & 63) == 0)
             kw_thread_yield();
@@ -108,7 +113,8 @@ static void test_mutex(void)
     CHECK(mtx.owner == NULL);
 }
 
-/* kw_mutex_idle(): what the driver core asks before a loadable driver goes. */
+/* kw_mutex_idle(): what the driver core asks before a loadable driver goes.
+ * kw_mutex_idle()은 로드한 드라이버가 제거되기 전에 드라이버 코어가 확인하는 값이다. */
 static int idle_seen;
 
 static void idle_waiter(void *arg)
@@ -131,7 +137,8 @@ static void test_mutex_idle(void)
     CHECK(kw_mutex_lock(&mtx, KW_FOREVER) == KW_OK && kw_mutex_lock(&mtx, KW_FOREVER) == KW_OK && kw_mutex_idle(&mtx) == 0);
     CHECK(kw_mutex_unlock(&mtx) == KW_OK && kw_mutex_idle(&mtx) == 0);
     CHECK(kw_mutex_unlock(&mtx) == KW_OK && kw_mutex_idle(&mtx) == 1);
-    /* a thread waits, then the mutex is handed to it and it does not run yet, because it is less urgent than this one */
+    /* a thread waits, then the mutex is handed to it and it does not run yet, because it is less urgent than this one
+     * 기다리던 스레드가 mutex를 넘겨받아도 이 스레드보다 우선순위가 낮아 아직 실행되지 않는다 */
     CHECK(kw_thread_set_affinity(kw_thread_self(), KW_CORE(0)) == KW_OK);
     idle_seen = -1;
     CHECK(kw_mutex_lock(&mtx, KW_FOREVER) == KW_OK);
@@ -142,7 +149,8 @@ static void test_mutex_idle(void)
     CHECK(kw_mutex_unlock(&mtx) == KW_OK && kw_mutex_idle(&mtx) == 0 && idle_seen == -1);
     wait_done(1);
     CHECK(idle_seen == 0 && kw_mutex_idle(&mtx) == 1);
-    /* the time of a waiting thread is up, and it has not run since: nobody owns the mutex, but the thread is still inside */
+    /* the time of a waiting thread is up, and it has not run since: nobody owns the mutex, but the thread is still inside
+     * 대기 시간이 끝난 스레드가 아직 실행되지 않았다. mutex 소유자는 없지만 그 스레드는 아직 호출 안에 있다 */
     CHECK(kw_mutex_lock(&mtx, KW_FOREVER) == KW_OK);
     t = spawn("idle", idle_waiter, (void *)(uintptr_t)3u, 14, KW_CORE(0));
     while (kw_thread_state(t) != KW_THREAD_BLOCKED)
@@ -154,7 +162,8 @@ static void test_mutex_idle(void)
     CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
 }
 
-/* ---- 4. message queue: blocking producers / consumers ------------------ */
+/* ---- 4. message queue: blocking producers / consumers ------------------
+ * 4. 메시지 큐에서 대기하는 생산자와 소비자 */
 static kw_msgq_t mq;
 static uint32_t mq_buf[4];
 static uint32_t mq_sum;
@@ -194,17 +203,18 @@ static void test_msgq(void)
     spawn("prod", producer, (void *)(uintptr_t)5000, 13, KW_AFFINITY_ANY);
     spawn("cons", consumer, NULL, 12, KW_AFFINITY_ANY);
     spawn("cons", consumer, NULL, 11, KW_AFFINITY_ANY);
-    wait_done(2);                               /* producers */
+    wait_done(2);                               /* producers / 생산자 */
     kw_msgq_send(&mq, &zero, KW_FOREVER);
     kw_msgq_send(&mq, &zero, KW_FOREVER);
-    wait_done(2);                               /* consumers */
+    wait_done(2);                               /* consumers / 소비자 */
     expect = MQ_ITEMS * 1000u + MQ_ITEMS * 5000u +
              2u * (MQ_ITEMS * (MQ_ITEMS + 1u) / 2u);
     CHECK(mq_sum == expect);
     CHECK(kw_msgq_count(&mq) == 0);
 }
 
-/* ---- 5. event flags ---------------------------------------------------- */
+/* ---- 5. event flags ----------------------------------------------------
+ * 5. 이벤트 플래그 */
 static kw_evt_t evt;
 static volatile int evt_woke;
 static uint32_t evt_got;
@@ -227,17 +237,18 @@ static void test_evt(void)
     kw_thread_sleep(5);
     kw_evt_set(&evt, 0x1);
     kw_thread_sleep(5);
-    CHECK(evt_woke == 0);                       /* needs both bits */
+    CHECK(evt_woke == 0);                       /* needs both bits / 두 비트 모두 필요하다 */
     kw_evt_set(&evt, 0x2 | 0x10);
     wait_done(1);
     CHECK(evt_woke == 1 && evt_got == 0x3);
-    CHECK(evt.bits == 0x10);                    /* 0x3 consumed */
+    CHECK(evt.bits == 0x10);                    /* 0x3 consumed / 0x3을 소비했다 */
     CHECK(kw_evt_wait(&evt, 0x30, KW_EVT_ANY, KW_NO_WAIT, &got) == KW_OK);
     CHECK(got == 0x10);
     CHECK(kw_evt_wait(&evt, 0x30, KW_EVT_ALL, 5, &got) == KW_ETIMEOUT);
 }
 
-/* ---- 6. strict priority preemption on one core ------------------------- */
+/* ---- 6. strict priority preemption on one core -------------------------
+ * 6. 단일 코어에서 우선순위에 따른 엄격한 선점 */
 static volatile int stop_flag;
 static volatile uint32_t low_progress;
 static kw_sem_t go;
@@ -263,7 +274,7 @@ static void high_thread(void *arg)
     before = low_progress;
     end = kw_tick_get() + 20;
     while (kw_tick_get() < end) { }
-    high_ok = (low_progress == before);         /* low never ran meanwhile */
+    high_ok = (low_progress == before);         /* low never ran meanwhile / 그동안 low는 한 번도 실행되지 않았다 */
     kw_sem_give(&done);
 }
 
@@ -280,13 +291,14 @@ static void test_priority(void)
     p0 = low_progress;
     CHECK(p0 > 0);
     kw_sem_give(&go);
-    wait_done(1);                               /* high finished */
+    wait_done(1);                               /* high finished / high가 끝났다 */
     CHECK(high_ran && high_ok);
     stop_flag = 1;
     wait_done(1);
 }
 
-/* ---- 7. round robin among equal priorities on one core ----------------- */
+/* ---- 7. round robin among equal priorities on one core -----------------
+ * 7. 단일 코어에서 같은 우선순위끼리 라운드 로빈 실행 */
 static volatile uint32_t rr_count[3];
 
 static void rr_spinner(void *arg)
@@ -311,10 +323,11 @@ static void test_round_robin(void)
     stop_flag = 1;
     wait_done(3);
     for (i = 0; i < 3; i++)
-        CHECK(rr_count[i] > 0);                 /* nobody starved */
+        CHECK(rr_count[i] > 0);                 /* nobody starved / 실행 기회를 얻지 못한 스레드는 없다 */
 }
 
-/* ---- 8. priority inheritance ------------------------------------------- */
+/* ---- 8. priority inheritance -------------------------------------------
+ * 8. 우선순위 상속 */
 static kw_mutex_t pi_mtx;
 static kw_sem_t pi_locked;
 static volatile int pi_high_got;
@@ -325,10 +338,13 @@ static void pi_low_fn(void *arg)
     (void)arg;
     kw_mutex_lock(&pi_mtx, KW_FOREVER);
     kw_sem_give(&pi_locked);
-    /* Starved by the medium spinner unless the high waiter boosts us. */
+    /* Starved by the medium spinner unless the high waiter boosts us.
+     * 높은 우선순위의 대기자가 우선순위를 올려 주지 않으면 중간 우선순위로 계속 도는 스레드 때문에 실행할 수 없다. */
     while (kw_thread_self()->prio != 5) { }
     kw_sem_give(&done);     /* while still boosted: after unlock we are
-                             * rightly starved by the medium spinner */
+                             * rightly starved by the medium spinner
+                             * 우선순위가 올라간 동안 확인한다. 잠금을 풀면 중간 우선순위 스레드에 밀려 실행되지 않는 것이
+                             * 정상이다 */
     kw_mutex_unlock(&pi_mtx);
 }
 
@@ -352,14 +368,15 @@ static void test_priority_inheritance(void)
     spawn("pi-med", low_spinner, NULL, 15, KW_CORE(0));
     kw_thread_sleep(5);
     spawn("pi-high", pi_high_fn, NULL, 5, KW_CORE(0));
-    wait_done(2);                               /* low and high */
+    wait_done(2);                               /* low and high / low와 high */
     CHECK(pi_high_got == 1);
-    CHECK(pi_low->prio == 20);                  /* boost dropped */
+    CHECK(pi_low->prio == 20);                  /* boost dropped / 우선순위 상승이 해제됐다 */
     stop_flag = 1;
     wait_done(1);
 }
 
-/* ---- 9. software timers ------------------------------------------------ */
+/* ---- 9. software timers ------------------------------------------------
+ * 9. 소프트웨어 타이머 */
 static volatile uint32_t periodic_hits, oneshot_hits;
 static void periodic_cb(void *arg) { (void)arg; periodic_hits++; }
 static void oneshot_cb(void *arg) { (void)arg; oneshot_hits++; }
@@ -377,10 +394,11 @@ static void test_timers(void)
     CHECK(periodic_hits == 5);
     CHECK(oneshot_hits == 1);
     kw_thread_sleep(30);
-    CHECK(periodic_hits == 5);                  /* stopped */
+    CHECK(periodic_hits == 5);                  /* stopped / 중지됨 */
 }
 
-/* ---- 10. affinity is respected ----------------------------------------- */
+/* ---- 10. affinity is respected -----------------------------------------
+ * 10. 코어 선호도 준수 */
 static volatile int affinity_bad;
 
 static void pinned_fn(void *arg)
@@ -409,7 +427,8 @@ static void test_affinity(void)
     CHECK(affinity_bad == 0);
 }
 
-/* ---- 12. suspend / resume ---------------------------------------------- */
+/* ---- 12. suspend / resume ----------------------------------------------
+ * 12. 일시 중지와 재개 */
 static volatile uint32_t susp_count;
 static kw_sem_t susp_sem;
 static volatile int susp_woke;
@@ -435,7 +454,7 @@ static void susp_blocker(void *arg)
 static void susp_self(void *arg)
 {
     (void)arg;
-    CHECK(kw_thread_suspend(NULL) == KW_OK);    /* parks itself */
+    CHECK(kw_thread_suspend(NULL) == KW_OK);    /* parks itself / 스스로 대기 상태로 들어간다 */
     susp_woke = 2;
     kw_sem_give(&done);
 }
@@ -446,25 +465,27 @@ static void test_suspend_resume(void)
     kw_thread_info_t info;
     uint32_t c0;
 
-    /* A running thread (on another core when there is one) stops. */
+    /* A running thread (on another core when there is one) stops.
+     * 실행 중인 스레드를 멈춘다. 다른 코어가 있으면 그 코어에서 실행한다. */
     stop_flag = 0;
     susp_count = 0;
     t = spawn("susp-run", susp_spinner, NULL, 14, KW_AFFINITY_ANY);
     kw_thread_sleep(5);
     CHECK(susp_count > 0);
     CHECK(kw_thread_suspend(t) == KW_OK);
-    kw_thread_sleep(3);                         /* let its core switch it out */
+    kw_thread_sleep(3);                         /* let its core switch it out / 해당 코어가 다른 스레드로 전환할 시간을 준다 */
     CHECK(kw_thread_state(t) == KW_THREAD_SUSPENDED);
     c0 = susp_count;
     kw_thread_sleep(10);
-    CHECK(susp_count == c0);                    /* really not running */
+    CHECK(susp_count == c0);                    /* really not running / 실제로 실행되지 않는다 */
     CHECK(kw_thread_resume(t) == KW_OK);
     kw_thread_sleep(5);
     CHECK(susp_count > c0);
     stop_flag = 1;
     wait_done(1);
 
-    /* A blocked thread stays blocked, then parks when its wait completes. */
+    /* A blocked thread stays blocked, then parks when its wait completes.
+     * 블로킹된 스레드는 계속 대기하다 대기 조건이 충족되면 일시 중지 상태가 된다. */
     kw_sem_init(&susp_sem, 0, 1);
     susp_woke = 0;
     t = spawn("susp-blk", susp_blocker, NULL, 9, KW_AFFINITY_ANY);
@@ -477,12 +498,13 @@ static void test_suspend_resume(void)
     kw_thread_sleep(5);
     CHECK(susp_woke == 0);
     CHECK(kw_thread_state(t) == KW_THREAD_SUSPENDED);
-    CHECK(susp_sem.count == 0);                 /* it did receive the token */
+    CHECK(susp_sem.count == 0);                 /* it did receive the token / 토큰은 실제로 받았다 */
     kw_thread_resume(t);
     wait_done(1);
     CHECK(susp_woke == 1);
 
-    /* Self-suspend. */
+    /* Self-suspend.
+     * 자기 자신을 일시 중지한다. */
     t = spawn("susp-self", susp_self, NULL, 9, KW_AFFINITY_ANY);
     kw_thread_sleep(5);
     CHECK(kw_thread_state(t) == KW_THREAD_SUSPENDED && susp_woke == 1);
@@ -492,7 +514,8 @@ static void test_suspend_resume(void)
     CHECK(kw_thread_suspend(t) == KW_OK || kw_thread_state(t) == KW_THREAD_DEAD);
 }
 
-/* ---- 13. join and thread states ---------------------------------------- */
+/* ---- 13. join and thread states ----------------------------------------
+ * 13. join과 스레드 상태 */
 static kw_sem_t join_gate;
 
 static void join_target(void *arg)
@@ -538,14 +561,15 @@ static void test_join_states(void)
     kw_sem_give(&join_gate);
     CHECK(kw_thread_join(t, 2000) == KW_OK);
     CHECK(kw_thread_state(t) == KW_THREAD_DEAD);
-    CHECK(kw_thread_join(t, KW_NO_WAIT) == KW_OK);  /* already gone */
+    CHECK(kw_thread_join(t, KW_NO_WAIT) == KW_OK);  /* already gone / 이미 사라졌다 */
     CHECK(kw_thread_join(s, 2000) == KW_OK);
     n = kw_thread_list(list, MAX_THREADS + 2);
     for (i = 0; i < n; i++)
-        CHECK(list[i].thread != t && list[i].thread != s);  /* reaped */
+        CHECK(list[i].thread != t && list[i].thread != s);  /* reaped / 회수됐다 */
 }
 
-/* ---- 14. core migration ------------------------------------------------ */
+/* ---- 14. core migration ------------------------------------------------
+ * 14. 코어 이동 */
 static volatile uint32_t mig_core_seen;
 static volatile int mig_bad;
 
@@ -556,7 +580,7 @@ static void self_migrator(void *arg)
     for (round = 0; round < 20; round++)
         for (c = 0; c < NCORES; c++) {
             CHECK(kw_thread_migrate(NULL, c) == KW_OK);
-            if (kw_core_id() != c)              /* must already be there */
+            if (kw_core_id() != c)              /* must already be there / 이미 그 코어에 있어야 한다 */
                 mig_bad = 1;
         }
     kw_sem_give(&done);
@@ -588,7 +612,8 @@ static void test_migration(void)
     CHECK(kw_thread_migrate(t, NCORES) == KW_EINVAL);
     CHECK(kw_thread_set_affinity(t, 0) == KW_EINVAL);
 
-    /* Move a thread that is busy running on some other core. */
+    /* Move a thread that is busy running on some other core.
+     * 다른 코어에서 계속 실행 중인 스레드를 옮긴다. */
     stop_flag = 0;
     t = spawn("mig-run", mig_spinner, NULL, 14, KW_CORE(0));
     for (c = 0; c < NCORES; c++) {
@@ -598,7 +623,8 @@ static void test_migration(void)
         kw_thread_get_info(t, &info);
         CHECK(info.cpu == c && info.affinity == KW_CORE(c));
     }
-    /* A ready thread waiting for a busy core moves to a free one. */
+    /* A ready thread waiting for a busy core moves to a free one.
+     * 바쁜 코어를 기다리던 준비 상태의 스레드가 빈 코어로 이동한다. */
     CHECK(kw_thread_set_affinity(t, KW_AFFINITY_ANY) == KW_OK);
     CHECK(kw_thread_get_affinity(t) ==
           (NCORES == 32 ? 0xFFFFFFFFu : (1u << NCORES) - 1u));
@@ -606,7 +632,8 @@ static void test_migration(void)
     wait_done(1);
 }
 
-/* ---- 15. IPI: cross-core calls and core status -------------------------- */
+/* ---- 15. IPI: cross-core calls and core status --------------------------
+ * 15. IPI를 통한 코어 간 호출과 코어 상태 */
 static uint32_t call_cores, call_count;
 
 static void call_fn_record(void *arg)
@@ -636,14 +663,15 @@ static void test_ipi_call(void)
     call_cores = call_count = 0;
     CHECK(kw_smp_call(KW_AFFINITY_ANY, call_fn_record,
                       (void *)(uintptr_t)1) == KW_OK);
-    CHECK(call_cores == all && call_count == NCORES);   /* done on return */
+    CHECK(call_cores == all && call_count == NCORES);   /* done on return / 복귀할 때 이미 완료됐다 */
 
     call_cores = call_count = 0;
     CHECK(kw_smp_call(KW_CORE(NCORES - 1), call_fn_record,
                       (void *)(uintptr_t)7) == KW_OK);
     CHECK(call_cores == KW_CORE(NCORES - 1) && call_count == 7);
 
-    /* Concurrent callers from several cores must not deadlock. */
+    /* Concurrent callers from several cores must not deadlock.
+     * 여러 코어에서 동시에 호출해도 교착 상태가 발생하면 안 된다. */
     call_count = 0;
     for (c = 0; c < 4; c++)
         spawn("caller", call_storm, NULL, 12, KW_AFFINITY_ANY);
@@ -657,7 +685,8 @@ static void test_ipi_call(void)
     CHECK(kw_core_get_info(NCORES, &ci) == KW_EINVAL);
 }
 
-/* ---- 16. events preempt, from thread and from interrupt ---------------- */
+/* ---- 16. events preempt, from thread and from interrupt ----------------
+ * 16. 스레드와 인터럽트에서 발생한 이벤트로 선점 */
 static kw_evt_t pre_evt;
 static volatile uint32_t pre_hits;
 static uint32_t pre_core;
@@ -687,21 +716,22 @@ static void test_event_preempt(void)
     kw_thread_sleep(5);
     for (i = 1; i <= 2; i++) {
         if (i == 1)
-            kw_evt_set(&pre_evt, 1);                    /* from a thread */
+            kw_evt_set(&pre_evt, 1);                    /* from a thread / 스레드에서 발생 */
         else
-            kw_sim_isr(pre_core, pre_isr, NULL);        /* from an ISR */
+            kw_sim_isr(pre_core, pre_isr, NULL);        /* from an ISR / ISR에서 발생 */
         kw_thread_sleep(3);
-        CHECK(pre_hits == i);       /* ran although the spinner never yields */
+        CHECK(pre_hits == i);       /* ran although the spinner never yields / 계속 도는 스레드가 양보하지 않아도 실행됐다 */
     }
     stop_flag = 1;
     wait_done(2);
 }
 
-/* ---- 17. no ready thread is left behind when events pile up ------------- */
+/* ---- 17. no ready thread is left behind when events pile up -------------
+ * 17. 이벤트가 몰려도 준비된 스레드가 누락되지 않는다 */
 #if KW_CFG_NUM_CORES >= 3
 static volatile int hold_x, release_all, a_ran;
 
-static void hold_spinner(void *arg)      /* no kernel calls while held */
+static void hold_spinner(void *arg)      /* no kernel calls while held / 유지하는 동안 커널 호출이 없다 */
 {
     (void)arg;
     while (hold_x) { }
@@ -740,7 +770,7 @@ static void test_no_stranded_thread(void)
     release_all = 0;
     a_ran = 0;
     kw_thread_set_priority(kw_thread_self(), 1);
-    kw_thread_migrate(NULL, 0);                 /* the test owns core 0 */
+    kw_thread_migrate(NULL, 0);                 /* the test owns core 0 / 테스트가 코어 0을 점유한다 */
     spawn("x-low", hold_spinner, NULL, 25, KW_CORE(1)); spawned++;
     spawn("y-mid", busy_spinner, NULL, 20, KW_CORE(2)); spawned++;
     for (c = 3; c < NCORES; c++) {
@@ -748,14 +778,18 @@ static void test_no_stranded_thread(void)
         spawned++;
     }
     kw_thread_sleep(5);
-    /* A goes to core 1 (least urgent); core 1 has not switched yet. */
+    /* A goes to core 1 (least urgent); core 1 has not switched yet.
+     * A가 우선순위가 가장 낮은 코어 1로 간다. 코어 1은 아직 전환 전이다. */
     spawn("A", a_fn, NULL, 10, KW_CORE(1) | KW_CORE(2)); spawned++;
-    /* B, more urgent and only allowed on core 1, arrives meanwhile. */
+    /* B, more urgent and only allowed on core 1, arrives meanwhile.
+     * 그사이 우선순위가 더 높고 코어 1에서만 실행 가능한 B가 도착한다. */
     spawn("B", b_fn, NULL, 5, KW_CORE(1)); spawned++;
     hold_x = 0;
     /* A must preempt y-mid on core 2. The simulated cores are host threads
      * and the host may be slow to run one, so allow time; a thread that is
-     * really stranded never runs, however long we wait. */
+     * really stranded never runs, however long we wait.
+     * A는 코어 2의 y-mid를 선점해야 한다. 모의 코어는 호스트 스레드라 호스트가 늦게 실행할 수 있으므로 시간을 준다. 실제로
+     * 누락된 스레드는 아무리 기다려도 실행되지 않는다. */
     for (c = 0; c < 100 && !a_ran; c++)
         kw_thread_sleep(10);
     CHECK(a_ran == 1);
@@ -767,10 +801,12 @@ static void test_no_stranded_thread(void)
 }
 
 /* ======================================================================== */
-/* further kernel services                                                  */
+/* further kernel services
+ * 추가 커널 서비스 */
 /* ======================================================================== */
 
-/* ---- 25. scheduler lock ------------------------------------------------ */
+/* ---- 25. scheduler lock ------------------------------------------------
+ * 25. 스케줄러 잠금 */
 static kw_sem_t sl_go, sl_locked;
 static volatile int sl_high_ran, sl_ok;
 
@@ -787,14 +823,14 @@ static void sl_low(void *arg)
     kw_tick_t end;
     (void)arg;
     kw_sched_lock();
-    kw_sched_lock();                            /* nests */
+    kw_sched_lock();                            /* nests / 중첩된다 */
     kw_sem_give(&sl_locked);
     end = kw_tick_get() + 15;
     while (kw_tick_get() < end) { }
-    sl_ok = (sl_high_ran == 0);                 /* not preempted while locked */
+    sl_ok = (sl_high_ran == 0);                 /* not preempted while locked / 잠금 중에는 선점되지 않는다 */
     kw_sched_unlock();
     sl_ok = sl_ok && (sl_high_ran == 0);
-    kw_sched_unlock();                          /* preempted right here */
+    kw_sched_unlock();                          /* preempted right here / 바로 여기서 선점된다 */
     sl_ok = sl_ok && (sl_high_ran == 1);
     kw_sem_give(&done);
 }
@@ -808,12 +844,14 @@ static void test_sched_lock(void)
     spawn("sl-high", sl_high, NULL, 3, KW_CORE(core));
     spawn("sl-low", sl_low, NULL, 20, KW_CORE(core));
     CHECK(kw_sem_take(&sl_locked, 2000) == KW_OK);
-    kw_sem_give(&sl_go);                        /* high is ready, low holds the lock */
+    kw_sem_give(&sl_go);                        /* high is ready, low holds the lock
+                                                 * high는 준비 상태이고 low는 잠금을 잡고 있다 */
     wait_done(2);
     CHECK(sl_ok == 1);
 }
 
-/* ---- 26. abort, wakeup, thread data ------------------------------------ */
+/* ---- 26. abort, wakeup, thread data ------------------------------------
+ * 26. 중단, 깨우기, 스레드 데이터 */
 static kw_sem_t never;
 static volatile int ab_reached;
 
@@ -863,8 +901,8 @@ static void test_abort_wakeup(void)
     CHECK(kw_thread_join(s, 2000) == KW_OK);
     CHECK(kw_thread_join(r, 2000) == KW_OK);
     CHECK(kw_thread_state(s) == KW_THREAD_DEAD);
-    CHECK(kw_thread_abort(s) == KW_OK);         /* already dead */
-    kw_sem_give(&never);                        /* nobody left to take it */
+    CHECK(kw_thread_abort(s) == KW_OK);         /* already dead / 이미 종료됐다 */
+    kw_sem_give(&never);                        /* nobody left to take it / 더 이상 받을 쪽이 없다 */
     kw_thread_sleep(3);
     CHECK(ab_reached == 0 && never.count == 1);
 
@@ -872,13 +910,14 @@ static void test_abort_wakeup(void)
     kw_thread_sleep(3);
     CHECK(kw_thread_wakeup(z) == KW_OK);
     wait_done(1);
-    CHECK(ab_reached == 2);                     /* woke long before 100000 ticks */
+    CHECK(ab_reached == 2);                     /* woke long before 100000 ticks / 100000틱이 되기 훨씬 전에 깨어났다 */
 
     kw_thread_set_data(kw_thread_self(), &tag);
     CHECK(kw_thread_get_data(kw_thread_self()) == &tag);
 }
 
-/* ---- 27. timers, time, misc -------------------------------------------- */
+/* ---- 27. timers, time, misc --------------------------------------------
+ * 27. 타이머, 시간, 기타 */
 static kw_spinlock_t spin;
 static volatile uint32_t spin_counter;
 static kw_atomic_t atom;
@@ -935,7 +974,8 @@ static void ring_consumer(void *arg)
     kw_sem_give(&done);
 }
 
-/* The same without a copy. */
+/* The same without a copy.
+ * 복사 없이 같은 작업을 한다. */
 static void ring_span_consumer(void *arg)
 {
     uint32_t got = 0;
@@ -973,9 +1013,10 @@ static void test_timer_time_misc(void)
     kw_atomic_t bits[2] = { 0, 0 };
     int i;
 
-    /* Timer used as a periodic wait, no callback. */
+    /* Timer used as a periodic wait, no callback.
+     * 콜백 없이 주기적 대기에 쓰는 타이머. */
     kw_timer_init(&t, NULL, NULL);
-    CHECK(kw_timer_status_sync(&t) == 0);       /* not running: no wait */
+    CHECK(kw_timer_status_sync(&t) == 0);       /* not running: no wait / 실행 중이 아니므로 기다리지 않는다 */
     kw_timer_start(&t, 5, 5);
     t0 = kw_tick_get();
     CHECK(kw_timer_status_sync(&t) >= 1);
@@ -984,7 +1025,8 @@ static void test_timer_time_misc(void)
     CHECK(kw_timer_status_get(&t) >= 2);
     kw_timer_stop(&t);
 
-    /* Tickless support: jump time forward to the next timeout. */
+    /* Tickless support: jump time forward to the next timeout.
+     * 틱리스 지원을 위해 다음 제한 시간 만료 시점으로 시간을 건너뛴다. */
     spawn("long", long_sleeper, NULL, 9, KW_AFFINITY_ANY);
     kw_thread_sleep(3);
     CHECK(kw_tick_next_timeout() <= 50000);
@@ -995,7 +1037,8 @@ static void test_timer_time_misc(void)
     CHECK(kw_uptime_ms() == kw_tick_get() * 1000u / KW_CFG_TICK_HZ ||
           kw_uptime_ms() > 0);
 
-    /* Message queue peek and purge. */
+    /* Message queue peek and purge.
+     * 메시지 큐 들여다보기와 비우기. */
     kw_msgq_init(&q, qb, sizeof(qb[0]), 3);
     CHECK(kw_msgq_peek(&q, &v) == KW_EAGAIN);
     v = 77; kw_msgq_send(&q, &v, KW_NO_WAIT);
@@ -1005,7 +1048,8 @@ static void test_timer_time_misc(void)
     kw_msgq_purge(&q);
     CHECK(kw_msgq_count(&q) == 0);
 
-    /* Spinlock and atomics across cores. */
+    /* Spinlock and atomics across cores.
+     * 코어 간 스핀락과 원자 연산. */
     spin.locked = 0;
     spin_counter = 0;
     kw_atomic_set(&atom, 0);
@@ -1023,8 +1067,9 @@ static void test_timer_time_misc(void)
     kw_irq_unlock(key);
     kw_busy_wait(200);
 
-    /* Lock-free ring between two threads. */
-    CHECK(kw_ring_init(&ring, ring_buf, 30) == KW_EINVAL);  /* not a power of 2 */
+    /* Lock-free ring between two threads.
+     * 두 스레드 사이의 잠금 없는 링. */
+    CHECK(kw_ring_init(&ring, ring_buf, 30) == KW_EINVAL);  /* not a power of 2 / 2의 거듭제곱이 아니다 */
     CHECK(kw_ring_init(&ring, ring_buf, sizeof(ring_buf)) == KW_OK);
     ring_bad = 0;
     spawn("ring-p", ring_producer, NULL, 12, KW_AFFINITY_ANY);
@@ -1041,12 +1086,14 @@ static void test_ring_span(void)
 
     CHECK(kw_ring_init(&ring, ring_buf, sizeof(ring_buf)) == KW_OK);
     CHECK(kw_ring_span(&ring, &n) == ring_buf && n == 0);
-    CHECK(kw_ring_skip(&ring, 5) == 0 && kw_ring_used(&ring) == 0);         /* empty: nothing to drop */
+    CHECK(kw_ring_skip(&ring, 5) == 0 && kw_ring_used(&ring) == 0);         /* empty: nothing to drop
+         * 비어 있어 버릴 것이 없다 */
     CHECK(kw_ring_put(&ring, text, 20) == 20);
     CHECK(kw_ring_span(&ring, &n) == ring_buf && n == 20);
     CHECK(kw_ring_skip(&ring, 0) == 0 && kw_ring_skip(&ring, 18) == 18 && kw_ring_used(&ring) == 2);
 
-    /* Round the end of the buffer: two spans, then full. */
+    /* Round the end of the buffer: two spans, then full.
+     * 버퍼 끝을 돌아 두 구간을 채우면 가득 찬다. */
     CHECK(kw_ring_put(&ring, text + 20, 16) == 16);
     CHECK(kw_ring_span(&ring, &n) == ring_buf + 18 && n == 14 && memcmp(ring_buf + 18, text + 18, 14) == 0);
     CHECK(kw_ring_skip(&ring, n) == 14);
@@ -1056,7 +1103,8 @@ static void test_ring_span(void)
     CHECK(kw_ring_skip(&ring, 4) == 4 && kw_ring_get(&ring, out, 3) == 3 && memcmp(out, text, 3) == 0);
     CHECK(kw_ring_skip(&ring, 0xFFFFFFFFu) == 25 && kw_ring_used(&ring) == 0);
 
-    /* The counters of the ring run over: 32-bit numbers of bytes. */
+    /* The counters of the ring run over: 32-bit numbers of bytes.
+     * 링 카운터가 오버플로한다. 바이트 수는 32비트다. */
     ring.head = ring.tail = 0xFFFFFFFEu;
     CHECK(kw_ring_put(&ring, text, 5) == 5 && kw_ring_span(&ring, &n) == ring_buf + 30 && n == 2);
     CHECK(kw_ring_skip(&ring, 2) == 2 && kw_ring_span(&ring, &n) == ring_buf && n == 3);

@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 JOBS = 2                                # never more than two processes at a time
+                                        # 동시에 실행하는 프로세스는 최대 두 개
 
 
 class Failed(Exception):
@@ -25,6 +26,7 @@ def run(command, cwd, seconds=1800, env=None):
     try:
         output, _ = process.communicate(timeout=seconds)
     except BaseException as error:              # time-out, Ctrl-C, SIGTERM (see stop_on_sigterm)
+                                                # 시간 초과, Ctrl-C, SIGTERM 처리(stop_on_sigterm 참고)
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
         if isinstance(error, subprocess.TimeoutExpired):

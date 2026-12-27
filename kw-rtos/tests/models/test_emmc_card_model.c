@@ -1,5 +1,7 @@
 /* Self test of the eMMC device model against the standard: transitions, status bits, EXT_CSD, data, faults, and the rules
- * whose violation it reports. The host here is a few lines, so nothing of the firmware takes part. */
+ * whose violation it reports. The host here is a few lines, so nothing of the firmware takes part.
+ * eMMC 장치 모델이 표준을 따르는지 자체 테스트한다. 상태 전이와 상태 비트, EXT_CSD, 데이터, 결함, 위반을 보고하는 규칙을
+ * 확인한다. 여기서는 호스트를 몇 줄로 구현하므로 펌웨어는 전혀 관여하지 않는다. */
 #include <stdio.h>
 #include <string.h>
 #include "emmc_card_model.h"
@@ -21,9 +23,11 @@ static int cmd(uint8_t index, uint32_t arg) { return emmc_card_cmd(&c, index, ar
 static int rd(void) { return emmc_card_read_block(&c, out, now); }
 static int wr(void) { return emmc_card_write_block(&c, in, now); }
 static int low(void) { return emmc_card_dat0_low(&c, now); }
-static uint32_t state(void) { return rsp[0] >> 9 & 15u; }       /* of the last R1: before that command */
+static uint32_t state(void) { return rsp[0] >> 9 & 15u; }       /* of the last R1: before that command
+                                                                 * 마지막 R1에 담긴 해당 명령 전의 상태 */
 
-/* New bus conditions, with the time that a host has to leave before them and behind them. */
+/* New bus conditions, with the time that a host has to leave before them and behind them.
+ * 버스 조건을 변경하며 전후에 호스트가 지켜야 할 대기 시간을 둔다. */
 static void bus(uint32_t hz, uint8_t width, uint8_t hs)
 {
     now += 1000;
@@ -32,7 +36,8 @@ static void bus(uint32_t hz, uint8_t width, uint8_t hs)
     now += 1000;
 }
 
-/* Lets the busy phase end. */
+/* Lets the busy phase end.
+ * 사용 중인 구간이 끝날 때까지 시간을 진행한다. */
 static void settle(void)
 {
     int n;
@@ -40,16 +45,19 @@ static void settle(void)
     for (n = 0; n < 100 && low(); n++)
         now += 100;
 }
-/* R1 of a CMD13: state after everything so far. */
+/* R1 of a CMD13: state after everything so far.
+ * CMD13의 R1은 지금까지의 모든 처리가 끝난 상태다. */
 static uint32_t status(void) { return cmd(13, RCA) == EMMC_RSP_48 ? rsp[0] : 0xFFFFFFFFu; }
-/* CMD6 with its busy phase and the check. */
+/* CMD6 with its busy phase and the check.
+ * CMD6 실행과 사용 중 구간, 결과 확인 */
 static uint32_t sw(uint32_t arg)
 {
     cmd(6, arg);
     settle();
     return status();
 }
-/* From any state to stand-by, one line, 400 kHz. */
+/* From any state to stand-by, one line, 400 kHz.
+ * 어떤 상태에서든 라인 하나와 400 kHz를 사용해 대기 상태로 전환한다. */
 static void identify(void)
 {
     bus(400000, 1, 0);
@@ -60,7 +68,8 @@ static void identify(void)
     bus(20000000, 1, 0);
 }
 static void select_card(void) { identify(); cmd(7, RCA); }
-/* Violations since the last question. */
+/* Violations since the last question.
+ * 마지막 조회 이후의 위반 횟수 */
 static uint32_t seen;
 static uint32_t broken(void)
 {
@@ -102,21 +111,24 @@ static void test_identification(void)
 {
     fixture('A');
     CHECK(cmd(0, 0) == EMMC_RSP_NONE);
-    BROKEN(1u);                                         /* no clock */
+    BROKEN(1u);                                         /* no clock / 클록 없음 */
     bus(400000, 1, 0);
     CHECK(cmd(0, 0) == EMMC_RSP_NONE);
-    CHECK(cmd(1, 0) == EMMC_RSP_48 && rsp[0] == 0x40FF8080u);           /* a question changes nothing */
+    CHECK(cmd(1, 0) == EMMC_RSP_48 && rsp[0] == 0x40FF8080u);           /* a question changes nothing
+         * 조회로는 아무것도 바뀌지 않는다. */
     c.fault.cmd1_busy_polls = 2;
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48 && rsp[0] == 0x40FF8080u && crc_ok == 0);
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48 && rsp[0] == 0x40FF8080u);
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48 && rsp[0] == 0xC0FF8080u);
-    CHECK(cmd(1, OCR_ARG) == EMMC_RSP_NONE);            /* ready: illegal now */
+    CHECK(cmd(1, OCR_ARG) == EMMC_RSP_NONE);            /* ready: illegal now / 준비 상태가 돼 이제는 허용되지 않는다. */
     CHECK(cmd(2, 0) == EMMC_RSP_136 && crc_ok && rsp[3] == 0x11014B4Bu && memcmp(rsp, emmc_card_cid(&c), 16) == 0);
     CHECK(cmd(2, 0) == EMMC_RSP_NONE && cmd(9, RCA) == EMMC_RSP_NONE && cmd(13, RCA) == EMMC_RSP_NONE);
     CHECK(cmd(3, RCA) == EMMC_RSP_48 && state() == EMMC_IDENT);
-    CHECK((rsp[0] & 0x00400000u) != 0u);                /* the illegal ones are told once */
+    CHECK((rsp[0] & 0x00400000u) != 0u);                /* the illegal ones are told once
+                                                         * 허용되지 않는 명령은 한 번만 알린다. */
     CHECK(status() == (EMMC_STBY << 9 | 0x100u));
-    CHECK(cmd(1, OCR_ARG) == EMMC_RSP_NONE && cmd(3, RCA) == EMMC_RSP_NONE);        /* not after the address */
+    CHECK(cmd(1, OCR_ARG) == EMMC_RSP_NONE && cmd(3, RCA) == EMMC_RSP_NONE);        /* not after the address
+         * 주소 뒤에는 해당하지 않는다. */
     CHECK(cmd(9, RCA) == EMMC_RSP_136 && (rsp[3] >> 26 & 15u) == 4u && (rsp[3] & 0xFFu) == 0x32u);
     CHECK(cmd(9, 0x00020000u) == EMMC_RSP_NONE && cmd(10, RCA) == EMMC_RSP_136 && rsp[3] == 0x11014B4Bu);
     CHECK(cmd(17, 0) == EMMC_RSP_NONE && cmd(6, 0x03B90100u) == EMMC_RSP_NONE);
@@ -125,11 +137,12 @@ static void test_identification(void)
     CHECK(cmd(9, RCA) == EMMC_RSP_NONE && cmd(7, RCA) == EMMC_RSP_NONE && cmd(12, 0) == EMMC_RSP_NONE);
     CHECK(status() == (EMMC_TRAN << 9 | 0x100u | 0x00400000u) && status() == (EMMC_TRAN << 9 | 0x100u));
     CHECK(cmd(16, 512) == EMMC_RSP_48 && rsp[0] == 0x900u && cmd(16, 1024) == EMMC_RSP_48 && (rsp[0] & 0x20000000u));
-    CHECK(cmd(7, 0) == EMMC_RSP_NONE && (status() & 0x1E00u) == EMMC_STBY << 9);    /* deselected */
-    CHECK(cmd(55, 0) == EMMC_RSP_NONE);                 /* no SD card */
+    CHECK(cmd(7, 0) == EMMC_RSP_NONE && (status() & 0x1E00u) == EMMC_STBY << 9);    /* deselected / 선택 해제됨 */
+    CHECK(cmd(55, 0) == EMMC_RSP_NONE);                 /* no SD card / SD 카드가 아니다. */
     CLEAN();
 
-    /* An argument without sector addresses switches a large device off until its power goes. */
+    /* An argument without sector addresses switches a large device off until its power goes.
+     * 대용량 장치에 섹터 주소를 쓰지 않는 인자를 보내면 전원이 끊길 때까지 비활성화된다. */
     fixture('A');
     bus(400000, 1, 0);
     CHECK(cmd(1, 0x00FF8080u) == EMMC_RSP_NONE && cmd(0, 0) == EMMC_RSP_NONE && cmd(1, OCR_ARG) == EMMC_RSP_NONE);
@@ -141,7 +154,8 @@ static void test_identification(void)
     CHECK(cmd(1, 0x00FF8080u) == EMMC_RSP_48 && rsp[0] == 0x80FF8080u);
     CLEAN();
 
-    /* No device, a supply that rises, a device that is never ready. */
+    /* No device, a supply that rises, a device that is never ready.
+     * 장치가 없거나 전압이 올라가는 중이거나 장치가 끝내 준비되지 않는 경우 */
     fixture('A');
     c.fault.absent = 1;
     select_card();
@@ -150,7 +164,7 @@ static void test_identification(void)
     c.fault.silent_us = 30000;
     bus(400000, 1, 0);
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_NONE);
-    now += 28999;                                       /* bus() has taken 1000 */
+    now += 28999;                                       /* bus() has taken 1000 / bus()에서 이미 1000이 지났다. */
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_NONE);
     now += 1;
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48);
@@ -166,14 +180,16 @@ static void test_status(void)
 {
     ready('A');
     c.fault.silent_cmd = 1;
-    CHECK(status() == 0x900u && status() == 0xFFFFFFFFu);       /* the second one is lost */
+    CHECK(status() == 0x900u && status() == 0xFFFFFFFFu);       /* the second one is lost / 두 번째 항목은 사라진다. */
     CHECK(status() == (0x900u | 0x00800000u) && status() == 0x900u);
     c.fault.rsp_crc_cmd = 0;
     CHECK(cmd(23, 4) == EMMC_RSP_48 && !crc_ok);
-    CHECK(status() == 0x900u && crc_ok);                /* no violation: the host does not know that the count was taken */
+    CHECK(status() == 0x900u && crc_ok);                /* no violation: the host does not know that the count was taken
+                                                         * 호스트는 개수가 수락된 것을 알지 못하므로 위반이 아니다. */
     c.fault.rsp_crc_cmd = 0;
-    CHECK(cmd(6, 0x03B70100u) == EMMC_RSP_48 && !crc_ok && rsp[0] == 0x900u);       /* the state before it */
-    CHECK(low() && status() == EMMC_PRG << 9);          /* it was executed all the same; not ready */
+    CHECK(cmd(6, 0x03B70100u) == EMMC_RSP_48 && !crc_ok && rsp[0] == 0x900u);       /* the state before it / 그 직전의 상태 */
+    CHECK(low() && status() == EMMC_PRG << 9);          /* it was executed all the same; not ready
+                                                         * 그래도 명령은 실행됐다. 아직 준비되지 않았다. */
     settle();
     CHECK(status() == 0x900u && emmc_card_ext_csd(&c)[183] == 1u);
     CHECK(c.fault.rsp_crc_cmd == -1 && c.fault.silent_cmd == -1);
@@ -192,11 +208,13 @@ static void test_ext_csd(void)
     CHECK(out[192] == 8u && out[196] == 0x57u && out[226] == 4u && out[248] == 0x0Au && out[199] == 0x0Au && out[231] == 0x55u);
     CHECK(out[216] == 0x0Au && out[162] == 0u && out[166] == 0x15u && out[61] == 0u);
 
-    /* The three access modes on byte 179, and the values that select the areas. */
+    /* The three access modes on byte 179, and the values that select the areas.
+     * 바이트 179에 대한 세 가지 접근 모드와 영역을 선택하는 값 */
     CHECK(sw(0x01B30100u) == 0x900u && (e[179] & 7u) == 1u);
     CHECK(sw(0x02B30700u) == 0x900u && e[179] == 0u);
     CHECK(sw(0x01B30200u) == 0x900u && e[179] == 2u && sw(0x02B30700u) == 0x900u);
-    CHECK(sw(0x01B30400u) == 0x980u && e[179] == 0u);   /* no such area: SWITCH_ERROR, unchanged */
+    CHECK(sw(0x01B30400u) == 0x980u && e[179] == 0u);   /* no such area: SWITCH_ERROR, unchanged
+                                                         * 해당 영역이 없어 SWITCH_ERROR가 나고 값은 그대로다. */
     CLEAN();
     e[179] = 0x48;
     CHECK(sw(0x01B30100u) == 0x900u && e[179] == 0x49u && sw(0x02B30700u) == 0x900u && e[179] == 0x48u);
@@ -205,20 +223,23 @@ static void test_ext_csd(void)
     BROKEN(1u);
     CHECK(sw(0x02B34000u) == 0x900u && e[179] == 0x09u);
     BROKEN(1u);
-    CHECK(sw(0x03B30100u) == 0x900u && e[179] == 0x01u);        /* it does not name the boot source, and clears it */
+    CHECK(sw(0x03B30100u) == 0x900u && e[179] == 0x01u);        /* it does not name the boot source, and clears it
+                                                                 * 부팅 소스를 지정하지 않아 부팅 소스가 지워진다. */
     BROKEN(1u);
     e[179] = 0x09;
 
     CHECK(sw(0x03B90100u) == 0x900u && sw(0x03B70200u) == 0x900u && sw(0x03BB0100u) == 0x900u && sw(0x03AF0100u) == 0x900u);
     CHECK(e[185] == 1u && e[183] == 2u && e[187] == 1u && e[175] == 1u);
     bus(52000000, 8, 1);
-    CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == 1 && out[183] == 0u && out[185] == 1u);       /* the width cannot be read */
+    CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == 1 && out[183] == 0u && out[185] == 1u);       /* the width cannot be read
+         * 버스 폭은 읽을 수 없다. */
     CHECK(sw(0x03B70300u) == 0x980u && sw(0x03B90500u) == 0x980u && sw(0x03BB1000u) == 0x980u && sw(0x03AF0200u) == 0x980u);
     CHECK(e[185] == 1u && e[183] == 2u && e[187] == 1u && e[175] == 1u);
     CLEAN();
-    CHECK(sw(0x03C00100u) == 0x980u && e[192] == 8u);   /* read-only */
+    CHECK(sw(0x03C00100u) == 0x980u && e[192] == 8u);   /* read-only / 읽기 전용 */
     BROKEN(1u);
-    CHECK(sw(0x03A20100u) == 0x900u && e[162] == 1u);   /* one time only, and only once */
+    CHECK(sw(0x03A20100u) == 0x900u && e[162] == 1u);   /* one time only, and only once
+                                                         * 한 번만 프로그램할 수 있으며 실제로 한 번만 된다. */
     BROKEN(1u);
     CHECK(sw(0x03A20200u) == 0x980u && e[162] == 1u);
     BROKEN(1u);
@@ -226,7 +247,8 @@ static void test_ext_csd(void)
     CHECK(sw(0x03B90000u) == 0x980u && sw(0x03B90000u) == 0x980u && e[185] == 1u && sw(0x03B70100u) == 0x900u);
     c.fault.switch_error_index = 0;
 
-    /* CMD0 clears the volatile bytes and only those; power also the bits that last until then. */
+    /* CMD0 clears the volatile bytes and only those; power also the bits that last until then.
+     * CMD0은 휘발성 바이트만 지운다. 전원을 끄면 그때까지 유지되는 비트도 지워진다. */
     e[173] = 0x01;
     identify();
     CHECK(e[185] == 0u && e[183] == 0u && e[187] == 0u && e[175] == 0u && e[179] == 0x08u);
@@ -234,10 +256,11 @@ static void test_ext_csd(void)
     emmc_card_rst_n(&c, now);
     CHECK(e[173] == 0u && e[162] == 1u && e[179] == 0x08u);
     bus(400000, 1, 0);
-    CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48);              /* it is idle again */
+    CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48);              /* it is idle again / 다시 유휴 상태다. */
     CLEAN();
 
-    /* RST_n that the device ignores. */
+    /* RST_n that the device ignores.
+     * 장치가 무시하는 RST_n 신호 */
     ready('A');
     emmc_card_rst_n(&c, now);
     CHECK(status() == 0x900u);
@@ -247,7 +270,8 @@ static void test_ext_csd(void)
     CHECK(status() == 0x900u);
     CLEAN();
 
-    /* Boot areas and high speed that a part does not have; a byte of a later revision. */
+    /* Boot areas and high speed that a part does not have; a byte of a later revision.
+     * 이 부품에 없는 부팅 영역과 고속 모드, 나중 리비전의 바이트 */
     ready('B');
     CHECK(sw(0x01B30100u) == 0x980u && sw(0x03B90100u) == 0x900u && sw(0x03210100u) == 0x980u && sw(0x03220100u) == 0x980u);
     bus(26000000, 1, 1);
@@ -266,7 +290,8 @@ static void test_transfers(void)
     uint32_t i;
 
     ready('A');
-    /* Single blocks. The device is busy after a write, and the state is that before the command. */
+    /* Single blocks. The device is busy after a write, and the state is that before the command.
+     * 단일 블록을 검사한다. 쓰기 뒤에는 장치가 사용 중이고 표시된 상태는 명령 전의 상태다. */
     pattern(1);
     CHECK(cmd(24, 100) == EMMC_RSP_48 && rsp[0] == 0x900u && (status() & 0x1E00u) == EMMC_RCV << 9);
     CHECK(wr() == 2 && low() && status() == EMMC_PRG << 9 && wr() == 0);
@@ -275,10 +300,12 @@ static void test_transfers(void)
     now += 1;
     CHECK(!low() && status() == 0x900u);
     CHECK(cmd(17, 100) == EMMC_RSP_48 && rd() == 1 && memcmp(in, out, 512) == 0 && rd() == 0 && status() == 0x900u);
-    CHECK(cmd(17, 101) == EMMC_RSP_48 && rd() == 1 && out[0] == 0u && out[511] == 0u);      /* never written */
+    CHECK(cmd(17, 101) == EMMC_RSP_48 && rd() == 1 && out[0] == 0u && out[511] == 0u);      /* never written
+         * 한 번도 쓰지 않았다. */
     CHECK(c.nchunks == 1u);
 
-    /* A counted transfer ends by itself; CMD12 is illegal then. */
+    /* A counted transfer ends by itself; CMD12 is illegal then.
+     * 개수를 지정한 전송은 스스로 끝난다. 그때는 CMD12를 허용하지 않는다. */
     CHECK(cmd(23, 3) == EMMC_RSP_48 && cmd(25, 30) == EMMC_RSP_48);
     for (i = 0; i < 3u; i++) {
         pattern((uint8_t)(10u + i));
@@ -288,7 +315,8 @@ static void test_transfers(void)
     CHECK(status() == 0x900u && holds(0, 30, 10) && holds(0, 31, 11) && holds(0, 32, 12));
     CHECK(cmd(23, 3) == EMMC_RSP_48 && cmd(18, 30) == EMMC_RSP_48 && rd() == 1 && rd() == 1 && rd() == 1 && rd() == 0);
     CHECK(cmd(12, 0) == EMMC_RSP_NONE && status() == (0x900u | 0x00400000u));
-    /* The count is for the next command only. */
+    /* The count is for the next command only.
+     * 개수는 바로 다음 명령에만 적용된다. */
     CHECK(cmd(18, 30) == EMMC_RSP_48 && rd() == 1 && rd() == 1 && rd() == 1 && rd() == 1);
     CHECK((status() & 0x1E00u) == EMMC_DATA << 9 && cmd(12, 0) == EMMC_RSP_48 && state() == EMMC_DATA && status() == 0x900u);
     CHECK(cmd(25, 40) == EMMC_RSP_48 && wr() == 2);
@@ -297,17 +325,20 @@ static void test_transfers(void)
     settle();
     CHECK(status() == 0x900u);
 
-    /* Addresses. Out of range: bit 31 in this response, no data, the state stays. */
+    /* Addresses. Out of range: bit 31 in this response, no data, the state stays.
+     * 주소를 검사한다. 범위를 넘으면 이번 응답에 비트 31이 설정되고 데이터가 없으며 상태가 유지된다. */
     CHECK(cmd(17, 30535679u) == EMMC_RSP_48 && rd() == 1);
     CHECK(cmd(17, 30535680u) == EMMC_RSP_48 && rsp[0] == 0x80000900u && rd() == 0 && status() == 0x900u);
     CHECK(cmd(24, 30535680u) == EMMC_RSP_48 && rsp[0] == 0x80000900u && wr() == 0 && status() == 0x900u);
-    CHECK(cmd(18, 30535679u) == EMMC_RSP_48 && rd() == 1 && rd() == 0 && (status() & 0x80000000u));     /* past the end */
+    CHECK(cmd(18, 30535679u) == EMMC_RSP_48 && rd() == 1 && rd() == 0 && (status() & 0x80000000u));     /* past the end
+         * 끝을 벗어났다. */
     CHECK((status() & 0x1E00u) == EMMC_DATA << 9 && cmd(12, 0) == EMMC_RSP_48);
     c.fault.range_err_cmd = 1;
     CHECK(cmd(17, 0) == EMMC_RSP_48 && rsp[0] == 0x900u && rd() == 1);
     CHECK(cmd(17, 0) == EMMC_RSP_48 && rsp[0] == 0x80000900u && rd() == 0 && cmd(17, 0) == EMMC_RSP_48 && rd() == 1);
 
-    /* The boot areas have blocks of their own. */
+    /* The boot areas have blocks of their own.
+     * 부팅 영역에는 각각 별도 블록이 있다. */
     pattern(20);
     sw(0x01B30100u);
     CHECK(cmd(24, 100) == EMMC_RSP_48 && wr() == 2);
@@ -315,9 +346,11 @@ static void test_transfers(void)
     CHECK(cmd(17, 1024) == EMMC_RSP_48 && rsp[0] >> 31 && cmd(17, 1023) == EMMC_RSP_48 && rd() == 1);
     sw(0x02B30700u);
     CHECK(holds(1, 100, 20) && holds(0, 100, 1) && !holds(2, 100, 20));
-    BROKEN(3u);                         /* answered as the standard says, and counted: a driver knows where the end is */
+    BROKEN(3u);                         /* answered as the standard says, and counted: a driver knows where the end is
+                                         * 표준에 따라 응답하고 위반으로도 센다. 드라이버가 끝 위치를 알고 있기 때문이다. */
 
-    /* Write protection: the data are dropped, and the status after the write says so. */
+    /* Write protection: the data are dropped, and the status after the write says so.
+     * 쓰기 보호 상태에서는 데이터를 버리고 쓰기 뒤 상태로 이를 알린다. */
     c.cfg.boot_wp = 2;
     sw(0x01B30200u);
     CHECK(cmd(24, 0) == EMMC_RSP_48 && rsp[0] == 0x900u && wr() == 2);
@@ -325,7 +358,8 @@ static void test_transfers(void)
     CHECK(status() == 0x04000900u && status() == 0x900u && !holds(2, 0, 20));
     CLEAN();
 
-    /* Byte addresses; no multi-block transfer of 4 KiB sectors is short of one. */
+    /* Byte addresses; no multi-block transfer of 4 KiB sectors is short of one.
+     * 바이트 주소를 검사한다. 4 KiB 섹터의 다중 블록 전송은 섹터 하나라도 모자라면 안 된다. */
     ready('B');
     pattern(30);
     CHECK(cmd(24, 5u * 512u) == EMMC_RSP_48 && wr() == 2);
@@ -359,7 +393,8 @@ static void test_data_faults(void)
     settle();
     CHECK(status() == 0x900u && holds(0, 0, 2) && holds(0, 1, 1));
 
-    /* The power goes: block 1 is garbage, 0 is new, 2 old. A reliable write leaves the old block. */
+    /* The power goes: block 1 is garbage, 0 is new, 2 old. A reliable write leaves the old block.
+     * 전원이 끊기면 블록 1은 쓰레기 값, 0은 새 값, 2는 이전 값이다. 신뢰성 쓰기는 이전 블록을 유지한다. */
     pattern(3);
     c.fault.power_cut_block = 1;
     CHECK(cmd(23, 3) == EMMC_RSP_48 && cmd(25, 0) == EMMC_RSP_48 && wr() == 2);
@@ -380,7 +415,8 @@ static void test_data_faults(void)
     CHECK(wr() == 0 && holds(0, 0, 4) && holds(0, 1, 5));
     CLEAN();
 
-    /* A broken line spoils every width that uses it, and only data. */
+    /* A broken line spoils every width that uses it, and only data.
+     * 고장 난 라인을 쓰는 모든 버스 폭에서 데이터만 손상된다. */
     ready('A');
     c.fault.broken_line_mask = 0x10;
     CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == 1 && sw(0x03B70200u) == 0x900u);
@@ -391,7 +427,8 @@ static void test_data_faults(void)
     CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == 1);
     CLEAN();
 
-    /* A programming phase that never ends: only a reset helps, and the next phase is healthy. */
+    /* A programming phase that never ends: only a reset helps, and the next phase is healthy.
+     * 끝나지 않는 프로그램 단계는 리셋으로만 복구된다. 다음 단계는 정상이다. */
     c.fault.stuck_prg = 1;
     CHECK(cmd(6, 0x03AF0100u) == EMMC_RSP_48);
     now += 1000000000u;
@@ -420,7 +457,8 @@ static void test_options(void)
     select_card();
     pattern(1);
     emmc_card_poke(&c, 0, 7, in);
-    /* Without a flush CMD0 drops what is only in the cache. */
+    /* Without a flush CMD0 drops what is only in the cache.
+     * 플러시하지 않으면 CMD0이 캐시에만 있는 데이터를 버린다. */
     CHECK(sw(0x03210100u) == 0x900u && e[33] == 1u);
     pattern(2);
     CHECK(cmd(24, 7) == EMMC_RSP_48 && wr() == 2);
@@ -428,7 +466,8 @@ static void test_options(void)
     CHECK(cmd(17, 7) == EMMC_RSP_48 && rd() == 1 && memcmp(in, out, 512) == 0);
     select_card();
     CHECK(e[33] == 0u && holds(0, 7, 1));
-    /* A flush keeps it, and a flush that fails says so. */
+    /* A flush keeps it, and a flush that fails says so.
+     * 플러시하면 데이터가 유지된다. 플러시가 실패하면 그 사실을 알린다. */
     sw(0x03210100u);
     CHECK(cmd(24, 7) == EMMC_RSP_48 && wr() == 2);
     settle();
@@ -438,7 +477,8 @@ static void test_options(void)
     CHECK(sw(0x03200100u) == 0x900u && c.ncached == 0u && e[32] == 0u);
     select_card();
     CHECK(holds(0, 7, 2));
-    /* One that fails and has lost the data: told once, and the next has nothing to do. */
+    /* One that fails and has lost the data: told once, and the next has nothing to do.
+     * 실패하며 데이터까지 잃은 경우 한 번만 알리고 다음 플러시에는 할 일이 없다. */
     sw(0x03210100u);
     pattern(6);
     CHECK(cmd(24, 7) == EMMC_RSP_48 && wr() == 2);
@@ -448,7 +488,8 @@ static void test_options(void)
     CHECK(sw(0x03200100u) == 0x900u && status() == 0x900u);
     c.fault.not_ready = 1;
     CHECK(status() == 0x800u && status() == 0x900u);
-    /* A reliable write goes past the cache. */
+    /* A reliable write goes past the cache.
+     * 신뢰성 쓰기는 캐시를 거치지 않는다. */
     sw(0x03210100u);
     pattern(3);
     CHECK(cmd(24, 7) == EMMC_RSP_48 && wr() == 2);
@@ -460,7 +501,8 @@ static void test_options(void)
     CHECK(holds(0, 7, 4));
     CLEAN();
 
-    /* The power-off notification: every command takes it back, on the way to sleep not. */
+    /* The power-off notification: every command takes it back, on the way to sleep not.
+     * 전원 차단 통지는 명령이 올 때마다 취소된다. 절전 상태로 들어가는 중에는 취소되지 않는다. */
     CHECK(sw(0x03220100u) == 0x900u && e[34] == 1u);
     CHECK(sw(0x03220000u) == 0x980u && e[34] == 1u);
     CHECK(cmd(6, 0x03220200u) == EMMC_RSP_48);
@@ -475,24 +517,28 @@ static void test_options(void)
     CHECK(cmd(7, RCA) == EMMC_RSP_48 && state() == EMMC_STBY);
     CLEAN();
 
-    /* Trim and discard, and the order of the three commands. */
+    /* Trim and discard, and the order of the three commands.
+     * trim과 discard, 세 명령의 순서를 검사한다. */
     CHECK(cmd(35, 7) == EMMC_RSP_48 && cmd(36, 7) == EMMC_RSP_48 && cmd(38, 1) == EMMC_RSP_48 && low());
     settle();
     CHECK(cmd(17, 7) == EMMC_RSP_48 && rd() == 1 && out[0] == 0u && out[1] == 0u && status() == 0x900u);
     CHECK(cmd(35, 7) == EMMC_RSP_48 && cmd(38, 1) == EMMC_RSP_48 && rsp[0] == 0x10000900u);
     CHECK(cmd(35, 7) == EMMC_RSP_48 && cmd(36, 6) == EMMC_RSP_48 && rsp[0] == 0x08000900u);
     CHECK(cmd(35, 7) == EMMC_RSP_48 && status() == 0x900u && cmd(16, 512) == EMMC_RSP_48 && rsp[0] == (0x900u | 0x2000u));
-    CHECK(cmd(36, 7) == EMMC_RSP_48 && rsp[0] == 0x10000900u);          /* another command ends the sequence */
+    CHECK(cmd(36, 7) == EMMC_RSP_48 && rsp[0] == 0x10000900u);          /* another command ends the sequence
+         * 다른 명령이 오면 시퀀스가 끝난다. */
     e[181] = 1;
     CHECK(cmd(35, 7) == EMMC_RSP_48 && cmd(36, 8) == EMMC_RSP_48 && cmd(38, 1) == EMMC_RSP_48);
     settle();
     CHECK(cmd(17, 8) == EMMC_RSP_48 && rd() == 1 && out[0] == 0xFFu);
     e[231] = 0;
     CHECK(cmd(35, 7) == EMMC_RSP_48 && cmd(36, 8) == EMMC_RSP_48 && cmd(38, 1) == EMMC_RSP_48 && rsp[0] == 0x08000900u);
-    BROKEN(3u);                         /* CMD38 without CMD36, an end before the start, CMD36 without CMD35 */
+    BROKEN(3u);                         /* CMD38 without CMD36, an end before the start, CMD36 without CMD35
+                                         * CMD36 없는 CMD38, 시작보다 앞선 끝, CMD35 없는 CMD36 */
 }
 
-/* What no host here has a use for, and a transfer that its host has kept back. */
+/* What no host here has a use for, and a transfer that its host has kept back.
+ * 여기서 호스트가 쓸 일이 없는 명령과 호스트가 보류한 전송 */
 static void test_harm(void)
 {
     static const uint8_t harm[] = { 4, 15, 26, 27, 28, 29, 42, 56, 60, 61, 62, 63 };
@@ -504,11 +550,11 @@ static void test_harm(void)
     BROKEN(12u);
     ready('A');
     CHECK(cmd(35, 7) == EMMC_RSP_48 && cmd(36, 7) == EMMC_RSP_48);
-    (void)cmd(38, 0x80000000u);                                         /* secure */
+    (void)cmd(38, 0x80000000u);                                         /* secure / 보안 모드 */
     BROKEN(1u);
     ready('A');
     CHECK(cmd(23, 4) == EMMC_RSP_48 && status() == 0x900u);
-    BROKEN(1u);                         /* a command between CMD23 and its transfer */
+    BROKEN(1u);                         /* a command between CMD23 and its transfer / CMD23과 해당 전송 사이의 명령 */
     ready('A');
     CHECK(cmd(23, 4) == EMMC_RSP_48);
     emmc_card_no_transfer(&c);
@@ -516,7 +562,8 @@ static void test_harm(void)
     CLEAN();
 }
 
-/* Requests that run over the end of an area, and a range that the test has closed. */
+/* Requests that run over the end of an area, and a range that the test has closed.
+ * 영역의 끝을 넘는 요청과 테스트에서 차단한 범위 */
 static void test_judge(void)
 {
     ready('A');
@@ -542,7 +589,8 @@ static void test_judge(void)
     BROKEN(1u);
 }
 
-/* Everything that the host must not do. */
+/* Everything that the host must not do.
+ * 호스트가 해서는 안 되는 모든 동작 */
 static void test_rules(void)
 {
     static const uint32_t too_fast[] = { 400001u, 26000001u, 52000001u };
@@ -568,14 +616,15 @@ static void test_rules(void)
     status();
     BROKEN(1u);
     ready('A');
-    emmc_card_csd(&c)[3] = (emmc_card_csd(&c)[3] & ~0xFFu) | 0x2Au;     /* 20 MHz */
+    emmc_card_csd(&c)[3] = (emmc_card_csd(&c)[3] & ~0xFFu) | 0x2Au;     /* 20 MHz / 주파수는 20 MHz */
     status();
     CLEAN();
     bus(26000000, 1, 0);
     status();
     BROKEN(1u);
 
-    /* Data on another width or timing than the device has. */
+    /* Data on another width or timing than the device has.
+     * 장치에 설정된 버스 폭 또는 타이밍과 다른 데이터 전송 */
     ready('A');
     bus(20000000, 4, 0);
     CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == -1);
@@ -584,7 +633,8 @@ static void test_rules(void)
     CHECK(cmd(24, 0) == EMMC_RSP_48 && wr() == 5);
     BROKEN(1u);
 
-    /* While DAT0 is low: CMD12 and CMD13 only, the clock stays, and one way out. */
+    /* While DAT0 is low: CMD12 and CMD13 only, the clock stays, and one way out.
+     * DAT0이 Low일 때는 CMD12와 CMD13만 허용하고 클록을 유지한다. 빠져나올 방법은 하나다. */
     ready('A');
     cmd(6, 0x03AF0100u);
     status();
@@ -596,18 +646,18 @@ static void test_rules(void)
     cmd(6, 0x03AF0100u);
     emmc_card_bus(&c, 0, 1, 0);
     now += 1000;
-    CHECK(low());                                       /* it lets go only with a clock */
+    CHECK(low());                                       /* it lets go only with a clock / 클록이 있을 때만 놓는다. */
     emmc_card_bus(&c, 20000000, 1, 0);
     settle();
     status();
     BROKEN(1u);
     cmd(6, 0x03AF0100u);
     emmc_card_bus(&c, 400000, 1, 0);
-    cmd(1, OCR_ARG);                                    /* not CMD0 */
+    cmd(1, OCR_ARG);                                    /* not CMD0 / CMD0은 허용되지 않는다. */
     BROKEN(1u);
     settle();
     cmd(6, 0x03AF0100u);
-    cmd(0, 0);                                          /* without a change to a slow clock */
+    cmd(0, 0);                                          /* without a change to a slow clock / 느린 클록으로 바꾸지 않은 상태 */
     BROKEN(1u);
     select_card();
     CHECK(cmd(25, 0) == EMMC_RSP_48 && wr() == 2 && wr() == 2);
@@ -616,7 +666,8 @@ static void test_rules(void)
     cmd(12, 0);
     settle();
 
-    /* CMD23 and its transfer are a pair. */
+    /* CMD23 and its transfer are a pair.
+     * CMD23과 해당 전송은 한 쌍이다. */
     cmd(23, 2);
     status();
     BROKEN(1u);
@@ -627,7 +678,8 @@ static void test_rules(void)
     c.fault.silent_cmd = 1;
     cmd(23, 2);
     cmd(18, 0);
-    status();                                           /* the transfer was lost: nothing is broken */
+    status();                                           /* the transfer was lost: nothing is broken
+                                                         * 전송이 사라졌지만 위반은 없다. */
     status();
     CLEAN();
     cmd(1, OCR_ARG);
@@ -649,7 +701,8 @@ static void test_rules(void)
     cmd(25, 0);
     BROKEN(1u);
 
-    /* The clock goes on for 8 periods behind a response, a block and a busy phase: 20 us at 400 kHz. */
+    /* The clock goes on for 8 periods behind a response, a block and a busy phase: 20 us at 400 kHz.
+     * 응답과 블록, 사용 중 구간이 끝난 뒤 8주기 동안 클록을 유지한다. 400 kHz에서는 20 us다. */
     for (i = 0; i < 6u; i++) {
         ready('A');
         bus(400000, 1, 0);
@@ -668,7 +721,8 @@ static void test_rules(void)
         emmc_card_bus(&c, i < 4u ? 0 : 20000000, 1, 0);
         BROKEN(!(i & 1u));
     }
-    /* From the start of the clock to the first command: 1 ms, and 74 periods. */
+    /* From the start of the clock to the first command: 1 ms, and 74 periods.
+     * 클록 시작부터 첫 명령까지 1 ms와 74주기를 모두 채운다. */
     for (i = 0; i < 4u; i++) {
         fixture('A');
         (void)low();
@@ -676,11 +730,12 @@ static void test_rules(void)
         now += (i < 2u ? 1000u : 1480u) - !(i & 1u);
         cmd(i < 2u ? 0 : 1, i < 2u ? 0 : OCR_ARG);
         BROKEN(!(i & 1u));
-        cmd(0, 0);                                      /* only the first one */
+        cmd(0, 0);                                      /* only the first one / 첫 번째만 해당한다. */
         CLEAN();
     }
 
-    /* A pool that is too small. */
+    /* A pool that is too small.
+     * 너무 작은 풀 */
     emmc_card_fixture(&c, 'A', pool, 2);
     seen = 0;
     for (i = 0; i < 2u; i++)
@@ -732,7 +787,8 @@ static void test_tools(void)
     cmd(16, 512);
     CHECK(calls == 2u && crc_ok);
 
-    /* As a host loads it, whatever the memory held before. */
+    /* As a host loads it, whatever the memory held before.
+     * 이전 메모리 내용과 관계없이 호스트가 적재하듯 초기화한다. */
     memset(&m, 0xA5, sizeof m);
     CHECK(emmc_card_model_desc.size == sizeof m && emmc_card_model_desc.ops == NULL);
     emmc_card_model_desc.init(&m, &env, &part);
@@ -740,7 +796,8 @@ static void test_tools(void)
     CHECK(emmc_card_cmd(&m.card, 0, 0, rsp, &crc_ok, now) == EMMC_RSP_NONE && reported == 1u);
     emmc_card_model_init(&m, &env, NULL);
     CHECK(m.card.cfg.sec_count == 30535680u && (void *)&m.card == (void *)&m);
-    /* With a host the time of a change of the clock is known. */
+    /* With a host the time of a change of the clock is known.
+     * 호스트가 있으면 클록이 변경된 시점을 알 수 있다. */
     reported = 0;
     c = m.card;
     c.cfg.pool = pool;

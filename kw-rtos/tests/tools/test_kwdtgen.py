@@ -55,6 +55,7 @@ class CommandLine(ToolTest):
                                               ' "fields": [{"name": "n", "type": "u8", "prop": "a,n"}]}]}')
         board = ('board', '-b', self.path('b'), '-o', self.path('out'))
         self.expect(self.tool('bindings', '-b', self.path('b'), '-o', self.path('out')), 0)     # into the same directory
+            # 같은 디렉터리에 둔다.
         plain = open_all(self.path('out/kw/dtcfg'))
         self.assertNotIn(b'#define TAB_ROWS_MAX', plain['tab.h'])
         self.expect(self.tool(*board, '--image', 'x'), 0)
@@ -64,9 +65,11 @@ class CommandLine(ToolTest):
             f.write('{"compatible": "a,tab", "driver": "tab"}')
         self.expect(self.tool(*board), 0)
         self.assertEqual(os.listdir(self.path('out/kw/dtcfg')), [])         # it would hide the common file, which has changed
+            # 바뀐 공통 파일을 가리게 된다.
         self.expect(self.tool('bindings', '-b', self.path('b'), '-o', self.path('out')), 0)
         self.expect(self.tool(*board), 0)
         self.assertEqual(os.listdir(self.path('out/kw/dtcfg')), ['tab.h'])  # the common file is left alone
+            # 공통 파일은 그대로 둔다.
 
     def test_list_of_the_files_that_were_read(self):
         """--files: for the build system, which would not notice a change of a file that /include/ reads."""
@@ -103,6 +106,7 @@ class CommandLine(ToolTest):
         with open(self.path('include/kw/dtcfg/xwdt.h'), encoding='utf-8') as f:
             self.assertIn('extern const struct kw_driver kw_drv_xwdt;', f.read())
         self.assertFalse(os.path.exists(self.path('include/kw/dtcfg/kw_ipi.h')))         # hardware without a driver
+            # 드라이버가 없는 하드웨어
 
     def test_lint(self):
         self.expect(self.tool('lint', '-b', BINDINGS, '--source-dir', ROOT), 0)

@@ -14,7 +14,10 @@
 #include KW_USER_CONFIG
 #endif
 
-/* ==== kernel ==== */
+/**
+ * \~english @brief ==== kernel ====
+ * \~korean  @brief 커널
+ */
 
 /* @kwopt KW_CFG_NUM_CORES int 1..32
  * CPU cores the kernel is built for. Every core costs RAM (192 + 8 x KW_CFG_PRIO_LEVELS bytes, its
@@ -132,12 +135,27 @@
 #define KW_CFG_SYS_HEAP 0
 #endif
 
-/* ==== arch-locks ==== */
+/**
+ * \~english @brief ==== arch-locks ====
+ * \~korean  @brief 아키텍처별 잠금
+ */
 
-#define KW_ATOMIC_NATIVE    1       /* LDREX/STREX, LR/SC, host compiler builtins */
-#define KW_ATOMIC_UP        2       /* one core: interrupts masked, no lock */
-#define KW_ATOMIC_SWLOCK    3       /* one software lock guards every operation */
-#define KW_ATOMIC_SYNCLOCK  4       /* one hardware lock cell guards every operation */
+#define KW_ATOMIC_NATIVE    1       /**<
+     * \~english @brief LDREX/STREX, LR/SC, host compiler builtins
+     * \~korean  @brief LDREX/STREX, LR/SC 또는 호스트 컴파일러 내장 함수
+     */
+#define KW_ATOMIC_UP        2       /**<
+     * \~english @brief one core: interrupts masked, no lock
+     * \~korean  @brief 단일 코어에서 잠금 없이 인터럽트만 막음
+     */
+#define KW_ATOMIC_SWLOCK    3       /**<
+     * \~english @brief one software lock guards every operation
+     * \~korean  @brief 소프트웨어 잠금 하나로 모든 연산을 보호한다
+     */
+#define KW_ATOMIC_SYNCLOCK  4       /**<
+     * \~english @brief one hardware lock cell guards every operation
+     * \~korean  @brief 하드웨어 잠금 셀 하나로 모든 연산을 보호한다
+     */
 
 /* @kwopt KW_CFG_ATOMIC_BACKEND enum KW_ATOMIC_NATIVE,KW_ATOMIC_UP,KW_ATOMIC_SWLOCK,KW_ATOMIC_SYNCLOCK
  * How 32-bit atomic operations and lock words between cores are made. NATIVE: exclusive accesses of the CPU; with several
@@ -338,7 +356,10 @@
 #define KW_CFG_RISCV_SMDBLTRP 0
 #endif
 
-/* ==== event framework ==== */
+/**
+ * \~english @brief ==== event framework ====
+ * \~korean  @brief 이벤트 프레임워크
+ */
 
 /* @kwopt KW_CFG_FW bool
  * Event framework: actors, events, publish/subscribe (component fw). */
@@ -364,7 +385,10 @@
 #define KW_CFG_FW_MAX_ACTORS 32
 #endif
 
-/* ==== shell ==== */
+/**
+ * \~english @brief ==== shell ====
+ * \~korean  @brief 셸
+ */
 
 /* @kwopt KW_CFG_SHELL bool
  * Command shell (component shell), and the shell commands of other subsystems. */
@@ -396,7 +420,10 @@
 #define KW_CFG_SHELL_THREADS 24
 #endif
 
-/* ==== file system ==== */
+/**
+ * \~english @brief ==== file system ====
+ * \~korean  @brief 파일 시스템
+ */
 
 /* @kwopt KW_CFG_FS bool
  * littlefs and its glue (components fs, littlefs). */
@@ -429,7 +456,10 @@
 #define KW_CFG_FS_NAME_MAX 63
 #endif
 
-/* ==== storage-guards ==== */
+/**
+ * \~english @brief ==== storage-guards ====
+ * \~korean  @brief 저장 장치 보호
+ */
 
 /* @kwopt KW_CFG_STORAGE_GUARD int 1..2
  * What the last check before a storage command does (kw/guard.h). No value takes a check away. 2: it compares with a limit that
@@ -457,7 +487,10 @@
 #define KW_CFG_STORAGE_GUARD_BUF 1
 #endif
 
-/* ==== modules-symbols ==== */
+/**
+ * \~english @brief ==== modules-symbols ====
+ * \~korean  @brief 모듈과 심볼
+ */
 
 /* @kwopt KW_CFG_MODULES bool
  * Loadable modules: loader and registry (component module), and what kernel, drivers and shell need for an unload. */
@@ -477,7 +510,10 @@
 #define KW_CFG_MOD_APP_PRIO 255
 #endif
 
-/* ==== dt-driver-model ==== */
+/**
+ * \~english @brief ==== dt-driver-model ====
+ * \~korean  @brief devicetree 드라이버 모델
+ */
 
 /* @kwopt KW_CFG_DRIVER_MODEL bool
  * 1: driver objects, device states and tables, kw_dev_*, kw_irq_dispatch(). 0: a small
@@ -518,10 +554,17 @@
 #endif
 #endif
 
-/* ==== bus-class ==== */
+/**
+ * \~english @brief ==== bus-class ====
+ * \~korean  @brief 버스 클래스
+ */
 
-/* These options and those of the next two groups act through the class cores, drivers and subsystems that read them: one
- * whose source is not in the tree yet has no effect. */
+/**
+ * \~english @brief These options and those of the next two groups act through the class cores, drivers and subsystems that read
+ *           them: one whose source is not in the tree yet has no effect.
+ * \~korean  @brief 이 옵션들과 다음 두 그룹의 옵션은 이를 읽는 클래스 코어, 드라이버, 하위 시스템을 통해 적용된다.
+ *           해당 소스가 아직 트리에 없으면 효과가 없다.
+ */
 
 /* @kwopt KW_CFG_SERIAL_RX_RING int 0..4096
  * Bytes of receive ring in every serial port (0 or a power of two). 0: no ring: reads poll the
@@ -645,7 +688,10 @@
 #define KW_CFG_WDT_SERVICE 0
 #endif
 
-/* ==== dma ==== */
+/**
+ * \~english @brief ==== dma ====
+ * \~korean  @brief DMA 설정
+ */
 
 /* @kwopt KW_CFG_DMA_CHANNELS int 1..32
  * Channel slots that a DMA controller driver keeps: channels 0 .. N-1 of a controller can be
@@ -693,7 +739,10 @@
 #define KW_CFG_PL080_LLI 0
 #endif
 
-/* ==== update ==== */
+/**
+ * \~english @brief ==== update ====
+ * \~korean  @brief 업데이트
+ */
 
 /* @kwopt KW_CFG_UPDATE bool
  * Firmware update in the field (component boot, kw/update.h): writes images into the boot slots, starts trials, confirms.
@@ -727,7 +776,10 @@
 #define KW_CFG_BOOT_NO_RETAINED_RAM 0
 #endif
 
-/* ==== emmc ==== */
+/**
+ * \~english @brief ==== emmc ====
+ * \~korean  @brief eMMC 설정
+ */
 
 /* @kwopt KW_CFG_EMMC bool
  * The eMMC subsystem (subsys/emmc): protocol, kw_emmc_*(). Must be 1 in every image
@@ -799,7 +851,10 @@
 #define KW_CFG_EMMC_POWER_OFF_NOTIFY 0
 #endif
 
-/* ==== fmt ==== */
+/**
+ * \~english @brief ==== fmt ====
+ * \~korean  @brief 출력 형식
+ */
 
 /* @kwopt KW_CFG_FMT_LL bool
  * 64-bit conversions (%lld %llu %llx) in kw_vfmt(), the formatter of the shell. About 240 bytes of
@@ -808,7 +863,10 @@
 #define KW_CFG_FMT_LL 0
 #endif
 
-/* ==== boot ==== */
+/**
+ * \~english @brief ==== boot ====
+ * \~korean  @brief 부팅
+ */
 
 /* @kwopt KW_CFG_BOOT bool
  * Start from the information block that the stage before the firmware leaves at the base of data RAM (component
@@ -861,7 +919,11 @@
 #define KW_CFG_BOOT_ROLLBACK_LEVEL 0u
 #endif
 
-/* ==== systems ==== (kw/ident.h, log.h, counters.h, crash.h, supervise.h, recovery.h, diag.h, xfer.h: devices in use) */
+/**
+ * \~english @brief ==== systems ==== (kw/ident.h, log.h, counters.h, crash.h, supervise.h, recovery.h, diag.h, xfer.h: devices in
+ *           use)
+ * \~korean  @brief 가동 중인 장치의 시스템 기능(kw/ident.h, log.h, counters.h, crash.h, supervise.h, recovery.h, diag.h, xfer.h)
+ */
 
 /* @kwopt KW_CFG_IMAGE_INFO bool
  * The image says who it is: 28 bytes with versions, commit, chip and board, and behind them the build id, 20 bytes that the
@@ -996,7 +1058,10 @@
 #define KW_CFG_XFER_BLOCK 128
 #endif
 
-/* ==== derived values: the littlefs options, for lfs.c and every user of kw/kw_fs.h ==== */
+/**
+ * \~english @brief ==== derived values: the littlefs options, for lfs.c and every user of kw/kw_fs.h ====
+ * \~korean  @brief lfs.c와 kw/kw_fs.h를 사용하는 모든 코드에 적용할 littlefs 옵션의 파생 값
+ */
 #if KW_CFG_FS
 #define LFS_NO_MALLOC
 #define LFS_NO_ASSERT
@@ -1006,10 +1071,17 @@
 #define LFS_NAME_MAX KW_CFG_FS_NAME_MAX
 #endif
 
-/* ==== rules: run by a compiler probe at configure time and again in every compile ====
- * They may test options, KW_DT_* facts and the compiler's macros. */
+/**
+ * \~english @brief ==== rules: run by a compiler probe at configure time and again in every compile ==== They may test options,
+ *           KW_DT_* facts and the compiler's macros.
+ * \~korean  @brief 구성 시 컴파일러 검사로 실행하고 컴파일할 때마다 다시 실행하는 규칙이다.
+ *           옵션, KW_DT_* 정보, 컴파일러 매크로를 검사할 수 있다.
+ */
 
-/* ranges, for builds without scripts/kwconf.py */
+/**
+ * \~english @brief ranges, for builds without scripts/kwconf.py
+ * \~korean  @brief scripts/kwconf.py 없이 빌드할 때의 범위 검사
+ */
 #if KW_CFG_NUM_CORES < 1 || KW_CFG_NUM_CORES > 32
 #error "KW_CFG_NUM_CORES must be 1..32"
 #endif
@@ -1020,7 +1092,10 @@
 #error "KW_CFG_SHELL_HISTORY must be 0..16"
 #endif
 
-/* cores */
+/**
+ * \~english @brief cores
+ * \~korean  @brief 코어
+ */
 #if defined(KW_DT_NUM_CPUS) && KW_CFG_NUM_CORES > KW_DT_NUM_CPUS
 #error "KW_CFG_NUM_CORES is larger than the number of cpu nodes in the devicetree: set it in boards/<board>/board.cmake"
 #endif
@@ -1034,7 +1109,10 @@
 #error "KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE needs exclusive-access instructions (LDREX/STREX, LR/SC), which this CPU does not have: choose KW_ATOMIC_SWLOCK or KW_ATOMIC_SYNCLOCK"
 #endif
 
-/* priorities and interrupt masking */
+/**
+ * \~english @brief priorities and interrupt masking
+ * \~korean  @brief 우선순위와 인터럽트 마스크
+ */
 #if KW_CFG_SYS_WORKQ_PRIO != 255 && KW_CFG_SYS_WORKQ_PRIO >= KW_CFG_PRIO_LEVELS
 #error "KW_CFG_SYS_WORKQ_PRIO must be below KW_CFG_PRIO_LEVELS, or 255"
 #endif
@@ -1050,20 +1128,28 @@
 #endif
 #endif
 
-/* tick: a Cortex-M loads KW_CFG_CPU_HZ / KW_CFG_TICK_HZ - 1 into the 24-bit SysTick counter, which drops higher bits;
- * 0 would stop it */
+/**
+ * \~english @brief tick: a Cortex-M loads KW_CFG_CPU_HZ / KW_CFG_TICK_HZ - 1 into the 24-bit SysTick counter, which drops higher
+ *           bits; 0 would stop it
+ * \~korean  @brief Cortex-M은 24비트 SysTick 카운터에 KW_CFG_CPU_HZ / KW_CFG_TICK_HZ - 1을 넣는다.
+ *           상위 비트는 잘리며 0이면 멈춘다.
+ */
 #if defined(__arm__) && (KW_CFG_CPU_HZ / KW_CFG_TICK_HZ > 0x1000000 || KW_CFG_CPU_HZ / KW_CFG_TICK_HZ < 2)
 #error "KW_CFG_TICK_HZ: KW_CFG_CPU_HZ / KW_CFG_TICK_HZ must be 2..16777216, the periods that SysTick can count"
 #endif
 
-/* stacks */
+/**
+ * \~english @brief stacks
+ * \~korean  @brief 스택
+ */
 #if KW_CFG_HANDLER_STACK_SIZE % 8 != 0 || KW_CFG_IDLE_STACK_SIZE % 8 != 0 || KW_CFG_SYS_WORKQ_STACK_SIZE % 8 != 0
 #error "KW_CFG_HANDLER_STACK_SIZE, KW_CFG_IDLE_STACK_SIZE and KW_CFG_SYS_WORKQ_STACK_SIZE must be multiples of 8"
 #endif
 #if KW_CFG_MPU_STACK_GUARD && !defined(__arm__)
 #error "KW_CFG_MPU_STACK_GUARD=1 is for Arm: there is no guard code for other CPUs"
 #endif
-#if KW_CFG_MPU_STACK_GUARD && defined(KW_CPU_KIND) && KW_CPU_KIND == 0x01u      /* KW_CPU_KIND_CM0 of kw/cpu_kind.h */
+#if KW_CFG_MPU_STACK_GUARD && defined(KW_CPU_KIND) && KW_CPU_KIND == 0x01u      /* KW_CPU_KIND_CM0 of kw/cpu_kind.h
+     * kw/cpu_kind.h의 KW_CPU_KIND_CM0 */
 #error "KW_CFG_MPU_STACK_GUARD=1 needs an MPU: a Cortex-M0 has none"
 #endif
 #if KW_CFG_MPU_STACK_GUARD && KW_CFG_IDLE_STACK_SIZE < 192
@@ -1072,9 +1158,16 @@
 #if defined(__riscv) && KW_CFG_IDLE_STACK_SIZE < 192
 #error "KW_CFG_IDLE_STACK_SIZE must be at least 192 on RISC-V"
 #endif
-/* What an idle stack has besides KW_CFG_IDLE_STACK_SIZE, which is for the loop and the frame of a switch. kw_log_kick() in the
- * idle loop goes as deep as kw_work_submit() that wakes a thread: at most 232 bytes on a Cortex-M0, all calls added up. With 64 for the
- * frame of a switch and 4 for the word at the bottom that is 300: 208 besides the smallest KW_CFG_IDLE_STACK_SIZE, 96. */
+/**
+ * \~english @brief What an idle stack has besides KW_CFG_IDLE_STACK_SIZE, which is for the loop and the frame of a switch.
+ *           kw_log_kick() in the idle loop goes as deep as kw_work_submit() that wakes a thread: at most 232 bytes on a
+ *           Cortex-M0, all calls added up. With 64 for the frame of a switch and 4 for the word at the bottom that is 300: 208
+ *           besides the smallest KW_CFG_IDLE_STACK_SIZE, 96.
+ * \~korean  @brief 유휴 스택에서 루프와 전환 프레임용 KW_CFG_IDLE_STACK_SIZE 외에 더 필요한 크기다.
+ *           유휴 루프의 kw_log_kick()은 스레드를 깨우는 kw_work_submit()까지 호출한다. Cortex-M0에서 모든 호출을 합쳐 최대
+ *           232바이트다. 전환 프레임 64바이트와 맨 아래 워드 4바이트를 합치면 300바이트다. 최소 KW_CFG_IDLE_STACK_SIZE인 96바이트
+ *           외에 208바이트를 더 둔다.
+ */
 #if KW_CFG_LOG_LEVEL > 0 && KW_CFG_WORKQ
 #define KW_IDLE_STACK_LOG 208
 #else
@@ -1086,7 +1179,10 @@
 #endif
 #endif
 
-/* memory map: the base of an image is the address of its vector table, that of a loader included */
+/**
+ * \~english @brief memory map: the base of an image is the address of its vector table, that of a loader included
+ * \~korean  @brief 메모리 맵에서 로더를 포함한 이미지의 기준 주소는 그 이미지의 벡터 테이블 주소다.
+ */
 #if defined(KW_DT_CODE_RAM_BASE)
 #if KW_DT_CODE_RAM_BASE % 1024 != 0 || (KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE) % 1024 != 0
 #error "base and end of code RAM must be multiples of 1024 (the base of an image is the address of a vector table)"
@@ -1098,7 +1194,10 @@
 #endif
 #endif
 
-/* locks, interrupt cores, FPU, caches, time */
+/**
+ * \~english @brief locks, interrupt cores, FPU, caches, time
+ * \~korean  @brief 잠금, 인터럽트 담당 코어, FPU, 캐시, 시간
+ */
 #if KW_CFG_ATOMIC_BACKEND >= KW_ATOMIC_SWLOCK && KW_CFG_NUM_CORES == 1
 #error "one core needs no lock between cores: use KW_ATOMIC_UP"
 #endif
@@ -1141,7 +1240,10 @@
 #error "KW_CFG_FPU=1 needs KW_CFG_IDLE_STACK_SIZE of at least 256"
 #endif
 
-/* drivers and DMA */
+/**
+ * \~english @brief drivers and DMA
+ * \~korean  @brief 드라이버와 DMA
+ */
 #if KW_CFG_DRIVER_MODULES && !KW_CFG_DRIVER_MODEL
 #error "KW_CFG_DRIVER_MODULES=1: loadable drivers need the driver model: set KW_CFG_DRIVER_MODEL=1 or KW_CFG_DRIVER_MODULES=0"
 #endif
@@ -1152,8 +1254,14 @@
 #error "KW_CFG_DMA_CACHE_LINE > 4 with several cores: every core has its own data cache and nothing keeps them coherent: switch the data cache off (KW_CFG_ARM_DCACHE=0)"
 #endif
 
-/* buses and storage. An option that needs the driver model has no effect in a firmware without it, because the options of a
- * board reach every image of the board; only the source of the tick must exist. */
+/**
+ * \~english @brief buses and storage.
+ *           An option that needs the driver model has no effect in a firmware without it, because the options of a board reach
+ *           every image of the board; only the source of the tick must exist.
+ * \~korean  @brief 버스와 저장 장치에 관한 규칙이다.
+ *           보드 옵션은 그 보드의 모든 이미지에 전달되므로 드라이버 모델이 필요한 옵션은 해당 모델이 없는 펌웨어에서 효과가 없다.
+ *           tick 소스만은 꼭 있어야 한다.
+ */
 #if (KW_CFG_SERIAL_RX_RING & (KW_CFG_SERIAL_RX_RING - 1)) != 0 || (KW_CFG_SERIAL_TX_RING & (KW_CFG_SERIAL_TX_RING - 1)) != 0
 #error "KW_CFG_SERIAL_RX_RING and KW_CFG_SERIAL_TX_RING must be 0 or a power of two"
 #endif
@@ -1164,12 +1272,18 @@
 #error "KW_CFG_TICK_FROM_SYSTIMER=1: the tick comes from a device: it needs KW_CFG_DRIVER_MODEL=1, one core and KW_CFG_TICKLESS=0"
 #endif
 
-/* I2C */
+/**
+ * \~english @brief I2C
+ * \~korean  @brief I2C 설정
+ */
 #if KW_CFG_I2C_MAP && !KW_CFG_I2C_TARGET
 #error "KW_CFG_I2C_MAP=1 needs KW_CFG_I2C_TARGET=1: a port is the handler of a target"
 #endif
 
-/* eMMC */
+/**
+ * \~english @brief eMMC
+ * \~korean  @brief eMMC 설정
+ */
 #if !KW_CFG_EMMC && (KW_CFG_MMC_DMA || KW_CFG_EMMC_CACHE || KW_CFG_EMMC_ERASE || KW_CFG_EMMC_RELIABLE || KW_CFG_EMMC_BOOT_WP || KW_CFG_EMMC_SLEEP || KW_CFG_EMMC_POWER_OFF_NOTIFY)
 #error "KW_CFG_MMC_DMA and the features KW_CFG_EMMC_* need KW_CFG_EMMC=1"
 #endif
@@ -1177,7 +1291,10 @@
 #error "KW_CFG_EMMC_CACHE and KW_CFG_EMMC_POWER_OFF_NOTIFY need KW_CFG_STORAGE=1: a reset flushes the eMMC through kw_storage_sync_all()"
 #endif
 
-/* boot */
+/**
+ * \~english @brief boot
+ * \~korean  @brief 부팅
+ */
 #if KW_CFG_BOOT_REQUIRE_INFO && !KW_CFG_BOOT
 #error "KW_CFG_BOOT_REQUIRE_INFO=1 needs KW_CFG_BOOT=1, which reads the information block"
 #endif
@@ -1188,7 +1305,10 @@
 #error "KW_CFG_UPDATE_SHELL=1 needs KW_CFG_UPDATE=1 and KW_CFG_SHELL=1: it adds commands of the updater to the shell"
 #endif
 
-/* subsystems */
+/**
+ * \~english @brief subsystems
+ * \~korean  @brief 하위 시스템
+ */
 #if KW_CFG_STORAGE_GUARD_LATCH && KW_CFG_STORAGE_GUARD < 2
 #error "KW_CFG_STORAGE_GUARD_LATCH=1 needs KW_CFG_STORAGE_GUARD=2, which keeps the record of the trip"
 #endif
@@ -1202,7 +1322,10 @@
 #error "KW_CFG_MOD_APP_PRIO must be below KW_CFG_PRIO_LEVELS, or 255"
 #endif
 
-/* systems */
+/**
+ * \~english @brief systems
+ * \~korean  @brief 시스템
+ */
 #if (KW_CFG_LOG_RING & (KW_CFG_LOG_RING - 1)) != 0
 #error "KW_CFG_LOG_RING must be a power of two"
 #endif
@@ -1233,8 +1356,15 @@
 #if KW_CFG_RECOVERY && KW_CFG_MODULES && !KW_CFG_WORKQ
 #error "KW_CFG_RECOVERY=1 with KW_CFG_MODULES=1 needs KW_CFG_WORKQ=1: the system work queue unloads a module that failed"
 #endif
-/* The unload of a module that crashed used 1092 bytes on a Cortex-M0 and 996 on a Cortex-M3 with a file on a RAM disk to close,
- * and 204 and 164 without one (tests/emu/test_crash.py). The rest is for the driver of a real disk and for exit() of a module. */
+/**
+ * \~english @brief The unload of a module that crashed used 1092 bytes on a Cortex-M0 and 996 on a Cortex-M3 with a file on a RAM
+ *           disk to close, and 204 and 164 without one (tests/emu/test_crash.py).
+ *           The rest is for the driver of a real disk and for exit() of a module.
+ * \~korean  @brief 비정상 종료한 모듈을 언로드할 때 RAM 디스크에서 닫을 파일이 있으면 Cortex-M0에서 1092바이트, Cortex-M3에서
+ *           996바이트를 썼다.
+ *           없으면 각각 204바이트와 164바이트를 썼다(tests/emu/test_crash.py). 나머지는 실제 디스크의 드라이버와 모듈의 exit()에
+ *           쓴다.
+ */
 #if KW_CFG_RECOVERY && KW_CFG_MODULES && KW_CFG_SYS_WORKQ_STACK_SIZE < 1024
 #error "KW_CFG_RECOVERY=1 with KW_CFG_MODULES=1 needs KW_CFG_SYS_WORKQ_STACK_SIZE of at least 1024: a module is unloaded there"
 #endif
@@ -1257,4 +1387,4 @@
 #error "KW_CFG_TRIG_SOFT=1: software cannot pend a line of a RISC-V PLIC (kw_arch_irq_pend() in kw/drv_arch.h)"
 #endif
 
-#endif /* KW_CONFIG_H */
+#endif /* KW_CONFIG_H / KW_CONFIG_H 끝 */

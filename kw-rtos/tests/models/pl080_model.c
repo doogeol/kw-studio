@@ -1,8 +1,10 @@
-/* See pl080_model.h. */
+/* See pl080_model.h.
+ * pl080_model.h를 참고한다. */
 #include <string.h>
 #include "pl080_model.h"
 
-/* The names of the manual, written down a second time on purpose: a wrong number in the driver must not be wrong here, too. */
+/* The names of the manual, written down a second time on purpose: a wrong number in the driver must not be wrong here, too.
+ * 드라이버의 잘못된 번호를 여기서도 그대로 쓰지 않도록 설명서의 이름을 의도적으로 다시 적는다. */
 enum {
     INT_STATUS = 0x000, INT_TC_STATUS = 0x004, INT_TC_CLEAR = 0x008, INT_ERR_STATUS = 0x00C, INT_ERR_CLEAR = 0x010,
     RAW_TC_STATUS = 0x014, RAW_ERR_STATUS = 0x018, ENBLD_CHNS = 0x01C, CONFIGURATION = 0x030, SYNC = 0x034,
@@ -12,14 +14,15 @@ enum {
 #define CTRL_I          (1u << 31)
 #define CTRL_DI         (1u << 27)
 #define CTRL_SI         (1u << 26)
-#define CTRL_MASTERS    (3u << 24)          /* D and S: 1 = AHB master 2 */
+#define CTRL_MASTERS    (3u << 24)          /* D and S: 1 = AHB master 2 / D와 S가 1이면 AHB 마스터 2다. */
 #define CTRL_COUNT      0xFFFu
 #define CFG_E           (1u << 0)
-#define CFG_ACTIVE      (1u << 17)          /* read only */
+#define CFG_ACTIVE      (1u << 17)          /* read only / 읽기 전용 */
 #define CFG_IE          (1u << 14)
 #define CFG_ITC         (1u << 15)
-#define CFG_ALLOWED     0x0000FBDFu         /* without Halt and Lock, which this model does not have, and the reserved bits */
-#define ALL_WRITTEN     0x0Fu               /* source, destination, LLI, Control */
+#define CFG_ALLOWED     0x0000FBDFu         /* without Halt and Lock, which this model does not have, and the reserved bits
+                                             * 모델에 없는 Halt와 Lock, 예약 비트를 제외한다. */
+#define ALL_WRITTEN     0x0Fu               /* source, destination, LLI, Control / 소스, 목적지, LLI, Control */
 
 static void violation(struct pl080_model *m, const char *what, uint32_t a, uint32_t b)
 {
@@ -35,7 +38,8 @@ static uint32_t burst_of(const struct pl080_model_chan *c)
     return code == 0u ? 1u : 2u << code;
 }
 
-/* One bit per channel whose Configuration has `bit`. */
+/* One bit per channel whose Configuration has `bit`.
+ * Configuration에 bit가 설정된 채널마다 한 비트씩 쓴다. */
 static uint32_t channels_with(const struct pl080_model *m, uint32_t bit)
 {
     uint32_t i, v = 0u;
@@ -82,8 +86,10 @@ static void bus_error(struct pl080_model *m, uint32_t n)
     switch_off(&m->ch[n]);
 }
 
-/* ---- one block ------------------------------------------------------------------------------------- */
-/* The rules for the four words that describe a block, in the registers or in a list item. */
+/* ---- one block -------------------------------------------------------------------------------------
+ * 블록 하나 */
+/* The rules for the four words that describe a block, in the registers or in a list item.
+ * 레지스터나 목록 항목에서 한 블록을 설명하는 네 워드에 적용할 규칙이다. */
 static void check_block(struct pl080_model *m, uint32_t n)
 {
     struct pl080_model_chan *c = &m->ch[n];
@@ -107,7 +113,8 @@ static void check_block(struct pl080_model *m, uint32_t n)
     c->ended = 0u;
 }
 
-/* What follows the terminal count of a block. */
+/* What follows the terminal count of a block.
+ * 블록의 terminal count 이후 처리 */
 static void next_block(struct pl080_model *m, uint32_t n)
 {
     struct pl080_model_chan *c = &m->ch[n];
@@ -147,7 +154,8 @@ static void end_block(struct pl080_model *m, uint32_t n)
         next_block(m, n);
 }
 
-/* Memory in one access, the register of a peripheral with the width of the unit. -1: bus error. */
+/* Memory in one access, the register of a peripheral with the width of the unit. -1: bus error.
+ * 메모리는 한 번에 접근하고 주변 장치의 레지스터는 단위 폭으로 접근한다. -1이면 버스 오류다. */
 static int fetch_unit(struct pl080_model *m, struct pl080_model_chan *c)
 {
     uint32_t width = width_of(c), i, v;
@@ -199,17 +207,20 @@ static int request(struct pl080_model *m, uint32_t line, uint32_t kind)
     return m->env->req_get(m->env->host, m->req_first + 2u * line + kind);
 }
 
-/* Units that a request of the peripheral lets the channel move now. 0: it asks for nothing that counts. */
+/* Units that a request of the peripheral lets the channel move now. 0: it asks for nothing that counts.
+ * 주변 장치 요청에 따라 채널이 지금 옮길 수 있는 단위 수다. 0이면 유효한 요청이 없다. */
 static uint32_t granted(struct pl080_model *m, const struct pl080_model_chan *c)
 {
     uint32_t burst = burst_of(c);
 
-    if (flow_of(c) == 1u) {         /* to a peripheral: burst requests only, also for a short rest */
+    if (flow_of(c) == 1u) {         /* to a peripheral: burst requests only, also for a short rest
+                                     * 주변 장치로 보낼 때는 잔여량이 적어도 버스트 요청만 쓴다. */
         if (!request(m, c->run >> 6 & 15u, 0u))
             return 0u;
         return burst < c->left ? burst : c->left;
     }
-    /* From a peripheral: a burst request while a whole burst is owed, then single ones. */
+    /* From a peripheral: a burst request while a whole burst is owed, then single ones.
+     * 주변 장치에서 받을 때는 온전한 버스트가 남아 있는 동안 버스트 요청을 쓰고 이후에는 단일 요청을 쓴다. */
     if (c->unread < burst || m->knob[PL080_KNOB_SREQ_EARLY] != 0u) {
         if (request(m, c->run >> 1 & 15u, 1u))
             return 1u;
@@ -219,7 +230,8 @@ static uint32_t granted(struct pl080_model *m, const struct pl080_model_chan *c)
     return request(m, c->run >> 1 & 15u, 0u) ? burst : 0u;
 }
 
-/* Writes at most one unit, after the reads that come before it. 0: the channel can do nothing. */
+/* Writes at most one unit, after the reads that come before it. 0: the channel can do nothing.
+ * 필요한 읽기를 먼저 한 뒤 최대 한 단위를 쓴다. 0이면 채널이 할 수 있는 일이 없다. */
 static int move(struct pl080_model *m, uint32_t n)
 {
     struct pl080_model_chan *c = &m->ch[n];
@@ -227,7 +239,7 @@ static int move(struct pl080_model *m, uint32_t n)
     int r = 0;
 
     if (!c->on || c->ended || c->left == 0u || m->knob[PL080_KNOB_BUDGET] == 0u)
-        return 0;                   /* a block of 0 units never ends */
+        return 0;                   /* a block of 0 units never ends / 단위 수가 0인 블록은 끝나지 않는다. */
     if (flow != 0u && c->burst == 0u && (flow == 1u || c->unread != 0u))
         c->burst = granted(m, c);
     if (flow == 2u) {
@@ -235,7 +247,8 @@ static int move(struct pl080_model *m, uint32_t n)
             r = fetch_unit(m, c);
             c->burst--;
         }
-    } else if (flow == 1u || c->fill == 0u) {       /* to a peripheral the controller reads ahead, before any request */
+    } else if (flow == 1u || c->fill == 0u) {       /* to a peripheral the controller reads ahead, before any request
+                                                     * 주변 장치로 보낼 때는 요청이 오기 전에 컨트롤러가 미리 읽는다. */
         while (r == 0 && c->unread != 0u && c->fill < PL080_MODEL_FIFO)
             r = fetch_unit(m, c);
     }
@@ -252,13 +265,14 @@ static int move(struct pl080_model *m, uint32_t n)
     return m->count[PL080_COUNT_PROGRESS] != before;
 }
 
-/* A tick of a channel that is being switched off. */
+/* A tick of a channel that is being switched off.
+ * 꺼지는 중인 채널의 한 틱 */
 static void abort_tick(struct pl080_model *m, uint32_t n)
 {
     struct pl080_model_chan *c = &m->ch[n];
 
     m->count[PL080_COUNT_PROGRESS]++;
-    if (c->fill != 0u) {            /* the access that was on the bus */
+    if (c->fill != 0u) {            /* the access that was on the bus / 이미 버스에서 진행 중이던 접근 */
         if (store_unit(m, c) < 0)
             m->raw_err |= 1u << n;
         c->fill = 0u;
@@ -287,7 +301,8 @@ static void tick(void *model)
     update_irq(m);
 }
 
-/* ---- registers ------------------------------------------------------------------------------------- */
+/* ---- registers -------------------------------------------------------------------------------------
+ * 레지스터 */
 static uint32_t channel_read(struct pl080_model *m, uint32_t n, uint32_t reg)
 {
     const struct pl080_model_chan *c = &m->ch[n];
@@ -325,7 +340,8 @@ static uint32_t global_read(struct pl080_model *m, uint32_t off)
     return 0u;
 }
 
-/* Behind every access of the CPU: the time between a terminal count and what follows it. */
+/* Behind every access of the CPU: the time between a terminal count and what follows it.
+ * 매번 CPU가 접근한 뒤 terminal count부터 후속 처리까지의 시간을 반영한다. */
 static void access_done(struct pl080_model *m)
 {
     uint32_t n;
@@ -334,7 +350,8 @@ static void access_done(struct pl080_model *m)
         struct pl080_model_chan *c = &m->ch[n];
 
         if (c->ended && c->wait != 0u && --c->wait == 0u && c->lli == 0u)
-            switch_off(c);          /* the next item is fetched in a tick: only there the model may use the bus */
+            switch_off(c);          /* the next item is fetched in a tick: only there the model may use the bus
+                                     * 모델은 틱 처리 중에만 버스를 쓸 수 있으므로 다음 항목도 틱에서 가져온다. */
     }
     update_irq(m);
 }
@@ -395,7 +412,7 @@ static void configure(struct pl080_model *m, uint32_t n, uint32_t v)
         c->aborting = 1u;
         c->wait = delay;
         if (delay != ~0u && c->fill > 1u)
-            c->fill = 1u;           /* what is in the FIFO is lost */
+            c->fill = 1u;           /* what is in the FIFO is lost / FIFO에 든 내용은 사라진다. */
     }
 }
 
@@ -471,7 +488,8 @@ static void wr(void *model, uint32_t off, uint32_t width, uint32_t v)
     access_done(m);
 }
 
-/* ---- for the test ---------------------------------------------------------------------------------- */
+/* ---- for the test ----------------------------------------------------------------------------------
+ * 테스트용 */
 void pl080_model_set(struct pl080_model *m, enum pl080_knob knob, uint32_t value)
 {
     uint32_t n;

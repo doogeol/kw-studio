@@ -1,4 +1,5 @@
-/* Reference board, Cortex-M0: console, NOR flash, watchdog. The SoC is made up: see soc/kwref_arm/soc.dtsi. */
+/* Reference board, Cortex-M0: console, NOR flash, watchdog. The SoC is made up: see soc/kwref_arm/soc.dtsi.
+ * 콘솔, NOR 플래시, watchdog이 있는 Cortex-M0 기준 보드다. 가상의 SoC다(soc/kwref_arm/soc.dtsi 참조). */
 /dts-v1/;
 #define KWREF_CPU_M0		/* TEMPORARY: the placeholder SoC stands for four chips, see its soc.dtsi */
 #include "soc.dtsi"
@@ -28,11 +29,13 @@
 &spi0 {
 	status = "okay";
 
-	/* TEMPORARY, as the rest of the board: Macronix MX25L3233F: 32 Mbit, found by its ID. */
+	/* TEMPORARY, as the rest of the board: Macronix MX25L3233F: 32 Mbit, found by its ID.
+	 * 보드의 나머지와 마찬가지로 임시 설정이다. Macronix MX25L3233F는 32 Mbit이며 ID로 찾는다. */
 	nor0: flash@0 {
 		compatible = "jedec,spi-nor";
 		reg = <0>;
-		size = <KB(4096)>;		/* capacity in BYTES: the partitions are checked against it */
+		size = <KB(4096)>;		/* capacity in BYTES: the partitions are checked against it
+                                                 * 바이트 단위 용량으로 파티션을 검사한다. */
 		spi-max-frequency = <50000000>;
 
 		partitions {
@@ -70,5 +73,6 @@
 &wdt0 {
 	status = "okay";
 	timeout-sec = <5>;
-	kw,always-on;			/* keeps running in kw_pm_suspend(), and so does its clock */
+	kw,always-on;			/* keeps running in kw_pm_suspend(), and so does its clock
+                                         * kw_pm_suspend() 중에도 클록과 함께 계속 동작한다. */
 };

@@ -1,4 +1,5 @@
-/* An application that uses every call of the SPI bus: what the guard of flash chips costs a board that has none. */
+/* An application that uses every call of the SPI bus: what the guard of flash chips costs a board that has none.
+ * SPI 버스의 모든 호출을 쓰는 앱이다. 플래시 칩이 없는 보드에서 플래시 보호 기능에 드는 비용을 확인한다. */
 #include <kw/drivers/spi.h>
 #include <kw/kw.h>
 

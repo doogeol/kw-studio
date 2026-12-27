@@ -1,4 +1,5 @@
-/* Clock numbers of the reference SoC: PLACEHOLDERS. Included by soc.dtsi and usable from C. */
+/* Clock numbers of the reference SoC: PLACEHOLDERS. Included by soc.dtsi and usable from C.
+ * 참조 SoC의 임시 클록 번호다. soc.dtsi가 포함하고 C에서도 쓸 수 있다. */
 #ifndef KWREF_CLOCKS_H
 #define KWREF_CLOCKS_H
 

@@ -1,5 +1,7 @@
 /* An application that prints without an end, from two threads: the loader ends it in the middle of a line, one thread
- * with the line lock in its hands and the other one waiting for it. */
+ * with the line lock in its hands and the other one waiting for it.
+ * 두 스레드에서 계속 출력하는 애플리케이션이다. 한 스레드가 줄 잠금을 잡고 다른 스레드가 기다리는 동안 로더가 줄 중간에서
+ * 종료한다. */
 #include <kw/app.h>
 
 static kw_thread_t second;

@@ -1,4 +1,5 @@
-/* Driver of the near port of test_drv_derived.c. Its operation returns 100 + the number of the port. */
+/* Driver of the near port of test_drv_derived.c. Its operation returns 100 + the number of the port.
+ * test_drv_derived.c의 가까운 포트용 드라이버다. 연산 결과는 100 + 포트 번호다. */
 #include "../core/regtest.h"
 #include <kw/dtcfg/ptnear.h>
 #include "ports.h"

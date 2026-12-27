@@ -1,4 +1,5 @@
-/* Checksums over a pseudo-random buffer: CRC-32 (bit by bit and by table), CRC-16/CCITT, Adler-32, Fletcher-16. */
+/* Checksums over a pseudo-random buffer: CRC-32 (bit by bit and by table), CRC-16/CCITT, Adler-32, Fletcher-16.
+ * 의사 난수로 채운 버퍼의 체크섬을 계산한다. CRC-32(비트별 및 테이블 방식), CRC-16/CCITT, Adler-32, Fletcher-16을 쓴다. */
 #include "out.h"
 
 #define SIZE (QUICK ? 1024 : 6000)
@@ -72,9 +73,9 @@ int test_main(void)
     for (int i = 0; i < SIZE; i++)
         buffer[i] = (uint8_t)(rnd(&seed) >> 11);
     crc32_init();
-    out_kv("crc32(check)", crc32_bitwise((const uint8_t *)check, 9));       /* cbf43926 */
+    out_kv("crc32(check)", crc32_bitwise((const uint8_t *)check, 9));       /* cbf43926 / 기댓값 cbf43926 */
     out_kv("crc32t(check)", crc32_table((const uint8_t *)check, 9));
-    out_kv("crc16(check)", crc16_ccitt((const uint8_t *)check, 9));         /* 29b1 */
+    out_kv("crc16(check)", crc16_ccitt((const uint8_t *)check, 9));         /* 29b1 / 기댓값 29b1 */
     out_kv("adler(check)", adler32((const uint8_t *)check, 9));
     out_kv("crc32(buffer)", crc32_bitwise(buffer, SIZE));
     out_kv("crc32t(buffer)", crc32_table(buffer, SIZE));

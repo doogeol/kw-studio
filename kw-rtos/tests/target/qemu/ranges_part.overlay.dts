@@ -1,7 +1,7 @@
 /*
  * A RAM disk of 40 blocks: a partition at its start, one that is closed for writing, a gap, one that is read-only, the last one,
  * and one behind the end.
- */
+ * 40블록 RAM 디스크에 시작점의 파티션, 쓰기 금지 파티션, 빈 구간, 읽기 전용 파티션, 마지막 파티션과 끝을 넘어선 파티션을 둔다. */
 / {
 	ramdisk0: ramdisk {
 		compatible = "kw,ramdisk";

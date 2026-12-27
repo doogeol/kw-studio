@@ -11,7 +11,9 @@ from test_boot import cold_start, cost_of_a_byte, fall_back, warm_reset
 from test_stream import stream
 
 PERIOD_MS = 50                          # the shortest watchdog that the ROM promises to serve from reset on
+                                        # ROM이 리셋 시점부터 갱신할 수 있다고 보장하는 가장 짧은 watchdog 주기
 MARGIN = 2                              # it is served at least twice in that time
+                                        # 그 시간 동안 최소 두 번 갱신한다
 
 
 def watchdog(b):
@@ -21,8 +23,10 @@ def watchdog(b):
         bench = Bench(b.rom, b.chip, b.make.code, **options)
         for scenario in (cold_start, warm_reset, fall_back, stream):
             scenario(bench)             # a watchdog that fires ends rig.boot() with an error
+                                        # watchdog이 발동하면 rig.boot()가 오류로 끝난다
         if 'wdt_ms' in options:
             cost_of_a_byte(bench)       # the longest CRC
+                                        # 가장 긴 CRC 계산
             longest = max(rig.wdt.longest for rig in bench.rigs) * 1000 / b.chip.KW_DT_RESET_HZ
             kicks = sum(rig.wdt.kicks for rig in bench.rigs)
     if not kicks:

@@ -1,12 +1,12 @@
 /*
  * A DMA-330 whose events and irq_abort share one line, on a clock that always runs.
- */
+ * 이벤트와 irq_abort가 선 하나를 공유하고 클록이 항상 켜진 DMA-330이다. */
 &bus {
 	dma0: dma@20000 {
 		compatible = "arm,pl330";
 		reg = <0x20000 0x1000>;
 		interrupts = <41 2>;
-		#dma-cells = <2>;		/* channel, peripheral request interface */
+		#dma-cells = <2>;		/* channel, peripheral request interface / 채널과 주변장치 요청 인터페이스 */
 	};
 };
 

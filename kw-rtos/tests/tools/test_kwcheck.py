@@ -81,14 +81,18 @@ class Check(ToolTest):
                 ('drivers/any/f.c', flash, ask % 'kw_spi_flash_life(dev, 0x102u)', r'f\.c:1: spi-flash-cs: x_probe\(\) has to ask kw_spi_flash_life')):
             with self.subTest(path=path):
                 for root in 'far', 'tree':              # the binding may be in another tree than the driver
+                                                        # 바인딩과 드라이버가 서로 다른 트리에 있을 수 있다.
                     self.expect(gate(f'{root}/{path}', text % '', 'tree', 'far'), 1, want)
                     self.expect(gate(f'{root}/{path}', text % good, 'tree', 'far'), 0)
         bad = host % ''
         self.expect(gate('tree/far/drivers/mmc/x.c', bad, 'tree', 'tree/far'), 1, 'emmc-commands')       # a tree inside the tree
+            # 트리 안의 트리
         os.symlink(self.path('far'), self.path('link'))
         self.expect(gate('far/drivers/mmc/x.c', bad, 'link'), 1, 'emmc-commands')
         self.expect(gate('far/tests/x.c', bad, 'tree', 'far'), 0)                                    # a stand-in of a test
+            # 테스트 대역
         self.expect(gate('far/drivers/mmc/x.c', bad), 0)                                             # nobody asked
+            # 아무도 요청하지 않았다.
         self.expect(self.run_tool('kwcheck.py', 'discarded', self.path('x.map'), '--root', self.path('far')), 2, '--root needs --sources')
 
     def inventory(self, new, renames='', removed=''):
@@ -145,6 +149,7 @@ class Check(ToolTest):
         self.expect(against('# a comment\n' + head + '# another\n\na.c\t1\tt\tn\n'), 0, '1 baseline checks, 1 now, 0 missing')
         self.expect(against(head + 'a.c\t1\tn\n'), 2, 'base.tsv:2: expected 4 columns')
         for text in ('', 'a.c\t1\tt\tn\n'):                          # without the header line the first check would be lost
+            # 헤더 줄이 없으면 첫 검사가 빠진다.
             self.expect(against(text), 2, 'base.tsv:1: no header line')
         self.expect(self.run_tool('kwcheck.py', 'inventory', new), 2, 'needs either --list or --baseline')
         self.expect(against(head, '--list'), 2, 'needs either --list or --baseline')
@@ -174,6 +179,7 @@ class Check(ToolTest):
                 self.assertIn(f'{name}:2: {rule}:', r.stderr)
         self.assertEqual(len(r.stderr.strip().split('\n')), 12)
         for rule in {rule for _, rule in cases.values() if rule}:       # a rule alone finds its own cases only
+            # 규칙 하나만 실행하면 해당 사례만 찾는다.
             r = self.run_tool('kwcheck.py', 'sources', self.path('u'), '--rule', rule)
             self.expect(r, 1)
             self.assertEqual({line.split(': ')[3] for line in r.stderr.strip().split('\n')}, {rule})
@@ -196,6 +202,7 @@ class Check(ToolTest):
         only = ('--rule', 'removed-names')
         self.write('r/kernel/a.c', 'int old_name;\n')
         self.expect(self.removed(), 0)                                  # a tree without the list
+            # 목록이 없는 트리
         self.expect(self.removed(*only), 2, 'removed-names.txt')
         self.write('r/tests/removed-names.txt', '# comment\nold_name|OLD_\\w+\ta new one\nfile:*.old\tlines\n')
         self.write('r/tests/check-inventory.removed', 'old_name\tgone\n')
@@ -270,6 +277,7 @@ class Check(ToolTest):
                     self.assertRegex(r.stderr, want)
                     self.assertEqual(r.stderr.count('storage-guard'), 1)
         # every function that the rule names is there: a new name in a driver needs its line in the rule
+        # 규칙에 적힌 함수가 모두 존재한다. 드라이버에 이름을 추가하면 규칙에도 해당 줄을 추가해야 한다.
         self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'storage-guard'), 0)
 
     def test_chip_select_of_a_flash(self):
@@ -347,6 +355,7 @@ class Check(ToolTest):
         self.expect(self.run_tool('kwcheck.py', 'sources', self.path('b'), '--rule', 'spi-flash-cs'), 2, 'f.json: not valid JSON')
         self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'spi-flash-cs'), 0)
         # both drivers of the tree are seen: without their checks the rule speaks
+        # 트리의 두 드라이버 모두 검사 대상이다. 검사를 빼면 규칙이 문제를 보고한다.
         for name, check, count in ('xspi', 'ISSUE', 3), ('xqspi', 'ISSUE', 2), ('xspi', 'HELD', 2), ('xqspi', 'HELD', 1), ('xspi', 'LIFE', 3), ('xqspi', 'LIFE', 3):
             with open(os.path.join(ROOT, 'drivers', 'spi', name + '.c'), encoding='utf-8') as f:
                 text = f.read()
@@ -401,6 +410,7 @@ class Check(ToolTest):
                     self.assertEqual(r.stderr.count('dma-direct'), 1, r.stderr)
         self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'dma-direct'), 0)
         # every driver of the tree is seen: without its questions the rule speaks
+        # 트리의 모든 드라이버가 검사 대상이다. 확인 절차를 빼면 규칙이 문제를 보고한다.
         for name in 'pl080', 'pl330', 'dma250':
             with open(os.path.join(ROOT, 'drivers', 'dma', name + '.c'), encoding='utf-8') as f:
                 text = f.read()
@@ -429,6 +439,7 @@ class Check(ToolTest):
         call = 'int f(void)\n{\n    return %s;\n}\n'
         for i, (path, text, want) in enumerate((
                 ('drivers/mmc/x.c', good, None), ('drivers/emmc/y.c', good, None),              # by the binding, wherever it stands
+                    # 위치와 관계없이 바인딩을 기준으로 한다.
                 ('drivers/mmc/x.c', good.replace(request, request.replace(ask, '')), last % 'request'),
                 ('drivers/mmc/x.c', good.replace(ios, ios.replace(ask, '')), last % 'ios'),
                 ('drivers/mmc/x.c', good.replace(reset, reset.replace(ask, '')), last % 'reset'),
@@ -463,6 +474,7 @@ class Check(ToolTest):
                     self.assertEqual(r.stderr.count('emmc-commands'), 1)
         self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'emmc-commands'), 0)
         # Every operation of both drivers of the tree is seen, and the calls of the subsystem and of the door that storage-guard names.
+        # 트리의 두 드라이버가 제공하는 모든 연산과 storage-guard가 지정한 하위 시스템 및 진입점의 호출을 검사한다.
         for name in 'dw_mshc', 'dwcmshc':
             with open(os.path.join(ROOT, 'drivers', 'mmc', name + '.c'), encoding='utf-8') as f:
                 text = f.read()
@@ -492,9 +504,11 @@ class Check(ToolTest):
         inside = f'the export line of f stands neither directly behind f nor in the block at the end of the file'
         same = 'f is compiled only with "if A", its export line without'
         halves = 'int f(int a)\n{\n#if A\n    if (a) {\n#else\n    {\n#endif\n    }\n    return 0;\n}\n'      # more { than }
+            # 여는 중괄호가 닫는 중괄호보다 많다.
         for text, want in (
                 (f + line + g, None), (f + '\n/* c */\n' + line + 'KW_EXPORT_AS(ipc, h, f);\n' + g, None),
                 (f + g + line, None), (f + g + '#include "x.h"\n' + line + '/* end { */\n', None),       # the block at the end
+                    # 끝에 있는 블록
                 (f + g + line + 'int v;\n', inside), (line + f, inside), ('int f(int a);\n' + line + f, inside),
                 (f + g + 'KW_EXPORT_HEADER(kernel, "f.h");\nKW_EXPORT_RULE(kernel, "const f");\n' + g, None),
                 (f'#if A\n{f}{line}#endif\n{g}', None), (f'#if A\n{f}#endif\n#if A\n{line}#endif\n', None),
@@ -564,6 +578,7 @@ class Check(ToolTest):
                 self.assertEqual(len(r.stderr.strip().split('\n')), 1, r.stderr)
                 self.assertEqual(r.stdout, '')
         # an erratum that only the middle of the chain defines
+        # 파생 체인의 중간에서만 정의한 칩 결함
         self.expect(self.chain({'soc/m/soc.cmake': '', 'soc/m/kw_soc.h': '#define KW_SOC_ERRATUM_Z 0\n', 'soc/d/kw_soc.h': '#undef KW_SOC_ERRATUM_Z\n'},
                                soc=('d', 'm', 'b')), 1, r'soc/d/kw_soc\.h:1: the oldest chip.*soc/m/kw_soc\.h:1: the oldest chip')
 

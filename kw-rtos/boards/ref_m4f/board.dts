@@ -1,5 +1,6 @@
 /* Reference board, Cortex-M4 with FPU: everything on the DWC MSHC (SDHCI) eMMC host. The SoC is made up: see
- * soc/kwref_arm/soc.dtsi. */
+ * soc/kwref_arm/soc.dtsi.
+ * FPU가 있는 Cortex-M4 기준 보드다. 모두 DWC MSHC(SDHCI) eMMC 호스트에 둔다. 가상의 SoC다(soc/kwref_arm/soc.dtsi 참조). */
 /dts-v1/;
 #define KWREF_CPU_M4F		/* TEMPORARY: the placeholder SoC stands for four chips, see its soc.dtsi */
 #include "soc.dtsi"
@@ -48,7 +49,8 @@
 		compatible = "mmc-card";
 		reg = <0>;
 
-		/* The places of the slots 1 to 4 are those of the boot contract. */
+		/* The places of the slots 1 to 4 are those of the boot contract.
+		 * slot 1~4의 위치는 부팅 계약을 따른다. */
 		partitions-boot1 {
 			compatible = "fixed-partitions";
 			#address-cells = <1>;
@@ -93,7 +95,7 @@
 			partition@e0000 {
 				label = "fs";
 				kw,index = <0>;
-				reg = <0x0 0x000e0000 0x1 0x00000000>;	/* 4 GiB, in bytes */
+				reg = <0x0 0x000e0000 0x1 0x00000000>;	/* 4 GiB, in bytes / 4 GiB를 바이트로 표시한 값 */
 			};
 		};
 	};

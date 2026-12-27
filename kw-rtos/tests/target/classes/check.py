@@ -39,12 +39,14 @@ def main(root, images, modules):
             if path.startswith(('drivers/', 'subsys/emmc/', 'subsys/storage/')):
                 lines |= set(LINE.findall(read(root, path)))
     # Inline functions without a data cache: only the boards with a Cortex-M7 export them.
+    # 데이터 캐시가 없으면 인라인 함수다. Cortex-M7 보드만 이 함수들을 내보낸다.
     lines -= {('device_drv', n) for n in ('kw_dma_unmap', 'kw_dma_sync_for_cpu', 'kw_dma_sync_for_device')}
     bad += [f'group {g}: {n} is in no table' for g, n in sorted(lines - table)]
     if len(lines) < 100:
         bad.append(f'only {len(lines)} lines with KW_EXPORT in the sources of the images')
 
     # The table is in the image, and with it every function that a program does not call here.
+    # 표가 이미지에 들어가므로 여기서 프로그램이 호출하지 않는 함수도 모두 들어간다.
     for name, d in exports.items():
         have = Elf(os.path.join(images, name, name + '.elf')).symbols
         bad += [f'{name}: {e["target"]} is not in the image' for e in d['exports'] if e['kind'] == 'func' and e['target'] not in have]
@@ -55,6 +57,7 @@ def main(root, images, modules):
     seen = [c for c in classes if int(counts[c.upper()])]
     bad += [f'class {c} has a device, but there is no group {c}' for c in seen if c not in groups]
     # A class without a device here has no driver in the tree either.
+    # 여기서 장치가 없는 클래스는 트리에도 드라이버가 없다.
     for c in set(classes) - set(seen):
         folder = os.path.join(root, 'dts/bindings', c)
         if os.path.isdir(folder) and os.listdir(folder):

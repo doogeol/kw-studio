@@ -1,4 +1,5 @@
-/* A device of every class that has a driver in the tree. TEMPORARY: the addresses are placeholders. */
+/* A device of every class that has a driver in the tree. TEMPORARY: the addresses are placeholders.
+ * 트리에 드라이버가 있는 클래스마다 장치 하나를 둔다. 임시로 지정한 주소다. */
 #include "../drv/devices.dtsi"
 
 / {

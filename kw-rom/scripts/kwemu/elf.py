@@ -27,13 +27,16 @@ class Elf:
         sections = [struct.unpack_from('<10I', data, shoff + i * shentsize) for i in range(shnum)]
         segments = [struct.unpack_from('<5I', data, phoff + i * phentsize) for i in range(phnum)]
         self._chunks = []                         # (load address, bytes)
+                                                  # (로드 주소, 바이트)
         for _, kind, flags, addr, offset, size, *_ in sections:
             if flags & SHF_ALLOC and kind != SHT_NOBITS and size:
                 for segment, start, _, paddr, length in segments:             # the segment has the load address
+                    # 세그먼트에 로드 주소가 있다.
                     if segment == PT_LOAD and start <= offset < start + length:
                         addr = paddr + offset - start
                 self._chunks.append((addr, data[offset:offset + size]))
         if not sections:                          # stripped of its section table: whole segments
+                                                  # 섹션 테이블이 제거돼 세그먼트 전체를 쓴다.
             self._chunks = [(paddr, data[start:start + length]) for segment, start, _, paddr, length in segments
                             if segment == PT_LOAD and length]
         self.symbols, self.sizes, self._ambiguous, located = {}, {}, {}, []
@@ -46,11 +49,13 @@ class Elf:
                 name = data[strings + name:data.index(b'\0', strings + name)].decode('latin-1')
                 if name and not name.startswith('$') and info & 15 not in (STT_SECTION, STT_FILE) and shndx:
                     if info >> 4:                 # not local: it hides the static ones, which come first in the table
+                                                  # 지역 심볼이 아니므로 표 앞에 나오는 정적 심볼을 가린다.
                         self._ambiguous.pop(name, None)
                     elif self.symbols.get(name, value) != value:
                         self._ambiguous.setdefault(name, {self.symbols[name]}).add(value)
                     self.symbols[name], self.sizes[name] = value, length
                     if shndx < 0xFF00:            # defined in a section: usable to describe an address
+                                                  # 섹션에 정의돼 있어 주소 설명에 쓸 수 있다.
                         located.append((value & ~1 if info & 15 == 2 else value, name, length))
         for name in self._ambiguous:
             del self.symbols[name], self.sizes[name]

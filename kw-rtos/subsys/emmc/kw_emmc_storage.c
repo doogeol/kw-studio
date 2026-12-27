@@ -1,5 +1,7 @@
 /* eMMC subsystem: the calls of its users. Each asks for the arguments and the state of the device, takes the lock of the host,
- * asks again under it, works and returns. */
+ * asks again under it, works and returns.
+ * eMMC 하위 시스템의 사용자 호출이다. 각 호출은 인자와 장치 상태를 확인하고 호스트 잠금을 잡아 다시 확인한 뒤 작업하고
+ * 반환한다. */
 #include <stddef.h>
 #include <string.h>
 #include <kw/kw_export.h>
@@ -29,7 +31,8 @@ int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, co
     if (!KW_GUARD_CHECK(EMMC_BUF, (op == EMMC_OP_ERASE || kw_span_mul(count, KW_MMC_BLOCK, &bytes)) && kw_span_mem(buf, bytes)) ||
         (op == EMMC_OP_READ && !KW_GUARD_CHECK(MEM_M1, kw_guard_dest(buf, bytes))) || area > KW_EMMC_AREA_BOOT2)
         return KW_EINVAL;
-    if (!kw_dev_is_ready(dev))                          /* before the lock: a host that was never probed has none */
+    if (!kw_dev_is_ready(dev))                          /* before the lock: a host that was never probed has none
+                                                         * 잠금 전에 확인한다. 탐색하지 않은 호스트에는 잠금이 없다. */
         return KW_ENODEV;
     r = kw_mmc_host_lock(dev);
     if (r != KW_OK)
@@ -63,7 +66,8 @@ int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, co
     if (r != KW_OK)
         return r;
     if (KW_CFG_EMMC_RELIABLE && count == 1u && (emmc_card(dev)->flags & KW_EMMC_F_REL_WR))
-        op = EMMC_OP_WRITE_REL;                         /* the state blocks of the updater and of a file system come this way */
+        op = EMMC_OP_WRITE_REL;                         /* the state blocks of the updater and of a file system come this way
+                                                         * 업데이트 코드와 파일 시스템의 상태 블록이 이 경로로 온다 */
     if (count != 0u)
         r = kw_emmc_transfer(dev, area, block, (void *)(uintptr_t)buf, count, op);
     kw_mmc_host_unlock(dev);
@@ -126,7 +130,8 @@ KW_EXPORT(mmc, kw_emmc_get_info);
 int kw_emmc_get_ext_csd(const struct kw_device *dev, void *buf)
 {
     uint32_t left = KW_CFG_EMMC_RETRIES;
-    /* As if it were block 0: a block long is what goes to buf. */
+    /* As if it were block 0: a block long is what goes to buf.
+     * 블록 0과 마찬가지로 buf에 블록 하나 분량을 넣는다. */
     int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, buf, 1, EMMC_OP_READ);
 
     if (r != KW_OK)

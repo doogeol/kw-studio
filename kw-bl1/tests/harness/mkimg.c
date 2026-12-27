@@ -1,5 +1,7 @@
 /* kw-bl1 host tests: storage and images, written from the boot contract (sections 2 and 3) and not from the sources: offsets
- * are numbers here, the CRC is computed bit by bit, the places of the slots are the contract's table. */
+ * are numbers here, the CRC is computed bit by bit, the places of the slots are the contract's table.
+ * kw-bl1 호스트 테스트용 저장장치와 이미지를 소스와 독립적으로 부팅 규약 2절과 3절에 따라 작성했다. 오프셋은 여기서 숫자로
+ * 두고 CRC는 비트별로 계산하며 slot 위치는 규약의 표를 따른다. */
 #include "host.h"
 
 static uint8_t boot_area[2][0x80000], user_area[0x200000], nor_flash[0x100000], saved[0x200000];
@@ -30,8 +32,10 @@ uint32_t crc(const void *data, uint32_t n)
     return ~c;
 }
 
-/* ---- places: contract 3 ---- */
-static const uint32_t place[4][5] = {   /* [medium][slot]; medium 1: offset in the boot area of the copy */
+/* ---- places: contract 3 ----
+ * 위치(규약 3) */
+static const uint32_t place[4][5] = {   /* [medium][slot]; medium 1: offset in the boot area of the copy
+                                         * [매체][slot]. 매체 1은 복사본이 있는 부팅 영역 안의 오프셋이다. */
     { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0x10000, 0x10000 },
     { 0, 0x100000, 0x110000, 0x120000, 0x190000 }, { 0, 0, 0x10000, 0x20000, 0x90000 }
 };
@@ -49,7 +53,8 @@ uint8_t *slot_ptr(uint32_t medium, uint32_t slot)
     return medium_ptr(medium, medium == 1 ? 2 - (slot & 1u) : 0, &size) + place[medium][slot];
 }
 
-/* Slot 3 or 4 that holds this place, 0 = none; *in = offset inside the slot. */
+/* Slot 3 or 4 that holds this place, 0 = none; *in = offset inside the slot.
+ * 이 위치를 포함하는 slot 3 또는 4의 번호다. 0이면 없다. *in은 slot 내부의 오프셋이다. */
 static uint32_t slot_at(uint32_t medium, uint32_t area, uint32_t off, uint32_t *in)
 {
     uint32_t s;
@@ -66,7 +71,9 @@ const uint8_t *storage_read(uint32_t medium, uint32_t area, uint32_t off)
 {
     uint32_t in = 0, size, slot = slot_at(medium, area, off, &in);
     uint8_t *p = medium_ptr(medium, area, &size);
-    static uint32_t header_of;                  /* NOR: the slot whose header block was the read before this one; 0 = another block */
+    static uint32_t header_of;                  /* NOR: the slot whose header block was the read before this one; 0 = another block
+                                                 * NOR에서 이번 읽기 바로 전에 헤더 블록을 읽은 slot이다. 0이면 다른
+                                                 * 블록이었다. */
     uint32_t partner = medium == 3 && header_of ? place[3][header_of] ^ 0x80000u : 0xFFFFFFFFu;
 
     storage_medium = medium;
@@ -80,7 +87,8 @@ const uint8_t *storage_read(uint32_t medium, uint32_t area, uint32_t off)
     return p + (off & (size - 1));
 }
 
-/* The one thing BL1 may write (contract 4.2): the next tried word of slot 3 or 4, bound to the header of that slot. */
+/* The one thing BL1 may write (contract 4.2): the next tried word of slot 3 or 4, bound to the header of that slot.
+ * BL1이 쓸 수 있는 유일한 값은 slot 3 또는 4의 헤더에 연결된 다음 시도 표시 워드다(규약 4.2). */
 uint8_t *storage_write(uint32_t medium, uint32_t area, uint32_t off, const uint8_t *data, uint32_t len)
 {
     uint32_t in = 0, i, at, size, slot = slot_at(medium, area, off, &in), changed = 0;
@@ -104,7 +112,9 @@ uint8_t *storage_write(uint32_t medium, uint32_t area, uint32_t off, const uint8
     return p;
 }
 
-static uint8_t *whole(uint32_t medium, uint32_t *size)          /* everything a medium holds; layout 1: both boot areas */
+static uint8_t *whole(uint32_t medium, uint32_t *size)          /* everything a medium holds; layout 1: both boot areas
+                                                                 * 매체의 전체 내용이다. 배치 1에서는 두 부팅 영역을 모두
+                                                                 * 포함한다. */
 {
     *size = medium == 1 ? sizeof(boot_area) : medium == 2 ? sizeof(user_area) : sizeof(nor_flash);
     return medium == 1 ? (uint8_t *)boot_area : medium == 2 ? user_area : nor_flash;
@@ -138,7 +148,8 @@ uint32_t storage_offset(uint32_t medium, uint32_t slot)
     return (medium == 1 && slot == 4 ? 0x80000u : 0u) + place[medium][slot];
 }
 
-/* ---- images: contract 2 ---- */
+/* ---- images: contract 2 ----
+ * 이미지(규약 2) */
 struct img good_image(uint32_t version)
 {
     return (struct img){ .version = version, .size = 700, .load = KW_DT_CODE_RAM_BASE, .entry = KW_DT_CODE_RAM_BASE,
@@ -158,10 +169,10 @@ void put_image(uint32_t medium, uint32_t slot, const struct img *im)
     for (i = 0; i < im->sig_size; i++)
         q[padded + i] = (uint8_t)(0x80u + i);
     put32(p, 0x474D494Bu);
-    p[4] = 1;                                   /* hdr_version */
-    p[5] = 2;                                   /* firmware */
+    p[4] = 1;                                   /* hdr_version / hdr_version 필드 */
+    p[5] = 2;                                   /* firmware / 펌웨어 */
     p[6] = KW_DT_CPU_KIND;
-    p[7] = 1;                                   /* n_ids */
+    p[7] = 1;                                   /* n_ids / n_ids 필드 */
     put32(p + 12, im->size);
     put32(p + 16, im->load);
     put32(p + 20, im->entry);

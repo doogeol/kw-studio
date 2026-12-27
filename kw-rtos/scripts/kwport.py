@@ -42,8 +42,11 @@ ITEM_KEYS = {'id', 'layer', 'kind', 'name', 'decl', 'header', 'probe', 'when', '
 TEST_KEYS = {'name', 'level', 'when', 'doc'}
 TERM = re.compile(r'(!?)([\w.]+)(?:([=>])(\w+))?$')
 IMAGE = 'port_conf'                     # the image of tests/port that holds the probe
+                                        # 프로브를 포함한 tests/port 이미지
 HAS, VALUE = 'kw_port_has.', 'kw_port_value.'       # absolute symbols of the probe: an item that may be absent; a number
+                                                    # 프로브의 절대 심벌 중 생략 가능한 항목과 숫자
 LOADER_DATA = 4096                      # end of the data RAM: every loader overwrites it (boot contract)
+                                        # 데이터 RAM의 끝이다. 부트 규약에 따라 모든 로더가 덮어쓴다.
 
 
 class PortError(Exception):
@@ -51,6 +54,7 @@ class PortError(Exception):
 
 
 # ---- the table
+# ---- 테이블
 
 def load_contract(path=CONTRACT):
     """(items by id, tests by name), both in the order of the file. Raises PortError with the first mistake in it."""
@@ -133,6 +137,7 @@ def options_of(folder, arch):
 
 
 # ---- the probe
+# ---- 프로브
 
 def may_be_absent(items):
     """Ids whose absence is no error of the compiler."""
@@ -154,6 +159,7 @@ def probe_text(items, facts):
         where['S' if i['kind'] == 'asm' else 'c'].append((len(text) + 1, i['id']))
         if i['kind'] == 'asm':
             text.append(f'.purgem {name}')                                  # an error if there is no such macro
+                # 해당 매크로가 없으면 오류다.
             continue
         soft, body = i['id'] in absent, i.get('probe')
         if soft:
@@ -207,6 +213,7 @@ def log_findings(text, where, items):
     names = {}
     for i in items.values():
         if i.get('kind') in (*COMPILED, 'dt'):                              # files and variables are looked at directly
+            # 파일과 변수는 직접 확인한다.
             names.setdefault(i['name'].rsplit('/', 1)[-1], i['id'])
     found, other = {}, ''
     error = re.compile(r'error:|undefined reference|CMake Error|Assert|^\S+\.dtsi?:\d+|^kw\w+: error', re.I)
@@ -215,6 +222,7 @@ def log_findings(text, where, items):
         if not error.search(line):
             continue
         if line.startswith('CMake Error'):                                  # its text stands in the next paragraph
+            # 해당 텍스트는 다음 문단에 있다.
             line = ' '.join(x.strip() for x in lines[n + 1:n + 8]).strip() or line
         m = re.search(r'(probe(?:_asm)?\.[cS]):(\d+)', line)
         item = None
@@ -232,6 +240,7 @@ def log_findings(text, where, items):
 
 
 # ---- a port
+# ---- 포트
 
 class Port:
     """What the rules look at. name: the board. chain, soc_chain: names, base first. dirs, soc_dirs: directories, derivative
@@ -257,6 +266,7 @@ class Port:
             self.facts.update((f, '1') for f in os.listdir(d))
         self.dt = json.loads(self.text('gen/devicetree_generated.json'))
         # After a compiler error an older image may still lie there. The gates run on a new one only.
+        # 컴파일 오류 후 이전 이미지가 남아 있을 수 있다. 검사는 새 이미지에서만 실행한다.
         if os.path.exists(self.at(IMAGE + '.elf')) and (not log or re.search(r'^kw(size|lint): ', log, re.M)):
             self.elf = kwelf.Elf(self.at(IMAGE + '.elf'))
 
@@ -297,6 +307,7 @@ def read_text(path):
 
 
 # Rules: rule_<name with _>(port) -> (status, detail). Those that need more than the files of chip and board are in NEED.
+# 규칙 형식은 rule_<밑줄로 구분한 이름>(port) -> (상태, 상세 정보)다. 칩과 보드 파일 외에 더 필요한 것이 있는 규칙은 NEED에 있다.
 
 def rule_files_alone(p):
     inside = tuple(os.path.realpath(r) + os.sep for r in p.roots)
@@ -327,6 +338,7 @@ def rule_mem_overlap(p):
     blocks += [(b, s, d['name']) for d in p.dt['devices'] for b, s in d['reg']]
     named = {b for b, _, _ in blocks}
     for name in p.facts:                                                    # hardware without a driver
+        # 드라이버가 없는 하드웨어
         if name.endswith('_REG_BASE') and p.fact(name) not in named:
             named.add(p.fact(name))
             blocks.append((p.fact(name), p.fact(name[:-4] + 'SIZE'), name[6:-9].lower()))
@@ -345,6 +357,7 @@ def rule_mem_loader(p):
 
 def allocated(p):
     return [s for s in p.elf.sections if s.flags & 2 and s.size]            # 2: SHF_ALLOC
+        # 2는 SHF_ALLOC이다.
 
 
 def rule_mem_share(p):
@@ -469,6 +482,7 @@ def shared_with(p, other):
                 (b.soc_chain == a.soc_chain[:len(b.soc_chain)] or a.soc_chain == b.soc_chain[:len(a.soc_chain)]):
             return True
     # two revisions of one board: both keep the numbers of the board that they are derived from
+    # 같은 보드의 두 리비전 모두 원본 보드의 번호를 유지한다.
     bases = [x.values.get('KW_BOARD_SAME_IDENTITY') for x in (p, other)]
     return bases[0] == bases[1] and bool(bases[0]) and all(bases[0] in x.chain for x in (p, other))
 
@@ -578,6 +592,7 @@ CONFIGURED = {'dt_placeholder', 'mem_overlap', 'irq_range', 'derive_dangling', '
 
 
 # ---- the comparison
+# ---- 비교
 
 def in_devicetree(p, name):
     """name: a fact, the path of a node, or a path and a property of that node."""
@@ -597,6 +612,7 @@ def judge(p, item, found):
             if os.path.exists(os.path.join(d, name)):
                 return DONE, os.path.basename(d) + '/' + name
         dirs = p.soc_dirs if item['layer'] == 'soc' else p.dirs             # the result may be kept as evidence: no path of this machine
+            # 결과를 증빙 자료로 보관할 수 있도록 이 머신의 경로를 뺀다.
         return MISSING, f'no {name} in {" ".join("/".join(d.split(os.sep)[-2:]) for d in dirs)}'
     if kind == 'set':
         return (DONE, p.values[name]) if p.values.get(name) else (MISSING, f'no file of the chain sets {name}')
@@ -616,6 +632,7 @@ def judge(p, item, found):
             return MISSING, f'{name} is not in the devicetree'
         origin = p.dt['origin'].get(name.rpartition('/')[0], {}).get(name.rpartition('/')[2], '')
         if re.search(r'\.overlay\.dts:\d+$', origin):                      # tests/port adds it to its images, no other image has it
+            # tests/port만 자체 이미지에 추가하며 다른 이미지에는 없다.
             return SKIP, f'only in the conformance images, from {origin}: the board itself has none'
         return DONE, origin
     if not built:
@@ -627,6 +644,7 @@ def judge(p, item, found):
         if not own:
             return MISSING, f'the image does not define {name}'
         return DONE, 'the default of the tree' if own[0].bind == 2 else ''   # 2: STB_WEAK
+            # 2는 STB_WEAK다.
     return DONE, ''
 
 
@@ -640,6 +658,7 @@ def compare(p, contract):
         if 'any_of' in item:
             continue
         # Without the options the conditions are not known: only a condition on nothing or on the architecture can hold.
+        # 옵션이 없으면 조건을 알 수 없다. 무조건 적용되거나 아키텍처에만 의존하는 조건만 참일 수 있다.
         if not holds(item['when'], p.facts):
             status, detail = SKIP, 'does not apply: ' + failed_terms(item['when'], p.facts)
         else:

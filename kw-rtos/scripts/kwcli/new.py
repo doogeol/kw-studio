@@ -12,10 +12,12 @@ from .run import Stop
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')
 TEST_CHIPS = range(0x4B70, 0x4B80)                  # numbers for tests, never for a part (boot contract)
+                                                    # 테스트용 번호다. 실제 부품에 쓰면 안 된다(부팅 계약).
 C_NAME = re.compile(r'[a-z][a-z0-9_]*$')
 
 
 # ---- files
+# 파일
 
 def template(name, **values):
     """A file of templates/ with every @NAME@ replaced. A name that is not given is a mistake in this program."""
@@ -60,6 +62,7 @@ def other_name(name, names, what):
 
 
 # ---- identity
+# 식별 정보
 
 def chips(ctx):
     """{chip: (its number or None, the chain of the chip, base first)}"""
@@ -111,6 +114,7 @@ def board_id(ctx, a, soc, base=None):
 
 
 # ---- board
+# 보드
 
 def cells(dirs, label):
     """(base, size) of the reg property that a chain of soc directories, derivative first, gives to a label; None: not found.
@@ -188,6 +192,7 @@ def board(ctx, a):
         raise Stop('--same-identity needs --from BASE')
     like = next((b for b in every.values() if b.soc == a.soc and (not a.cpu or b.cpu == a.cpu)), None)
     if a.cpu and not like:                  # only a chip derived from this one has a board with this CPU: it tells soc.dtsi the same
+                                            # 이 칩의 파생 칩에만 이 CPU를 쓰는 보드가 있다. soc.dtsi에도 같은 정보를 알린다.
         like = next((b for b in every.values() if b.cpu == a.cpu and a.soc in known.get(b.soc, (0, ()))[1]), None)
     cpu = a.cpu or (like and like.cpu)
     if not cpu:
@@ -203,6 +208,7 @@ def board(ctx, a):
 
 
 # ---- stubs from the contract
+# 계약에서 만든 스텁
 
 def condition(when):
     """The terms of an item as an #if of C, without those on the architecture; '' if none is left."""
@@ -218,6 +224,7 @@ def stubs(layer, arch):
     """The items of a layer that a generator writes a stub for."""
     items, _ = kwport.load_contract()
     later = {o for i in items.values() for o in i.get('any_of', ())[1:]}          # of alternatives the first one
+        # 여러 대안 중 첫 번째
     return [i for i in items.values() if i['layer'] == layer and 'stub' in i and i['id'] not in later and
             (arch is None or all(holds([t], {'arch': arch}) for t in i['when'] if t.startswith('arch=')))]
 
@@ -255,6 +262,7 @@ def in_source(items):
 
 
 # ---- chip
+# 칩
 
 CORES = {'cortex-m0': ('armv6-m', 'arm,cortex-m0'), 'cortex-m0plus': ('armv6-m', 'arm,cortex-m0+')}
 
@@ -313,6 +321,7 @@ def cpu_compatible(ctx, kind):
 
 
 # ---- architecture
+# 아키텍처
 
 def arch(ctx, a):
     c_name(a.name, 'an architecture')
@@ -336,6 +345,7 @@ def arch(ctx, a):
 
 
 # ---- driver
+# 드라이버
 
 def sections(name):
     """{part: text} of a class file of templates/driver/."""
@@ -421,10 +431,12 @@ def driver(ctx, a):
 
 
 # ---- application and module
+# 애플리케이션과 모듈
 
 def outside(ctx, a, files, after):
     folder = os.path.abspath(a.dir or a.name)
     if not os.path.exists(os.path.join(folder, '.gitignore')):      # git must not take what kw builds there for a change
+        # git이 kw가 거기서 빌드한 결과를 변경 사항으로 보면 안 된다.
         files = {**files, '.gitignore': 'build/\n'}
     return write(ctx, a, {os.path.join(folder, name): text for name, text in files.items()}, [line.replace('DIR', ctx.path(folder)) for line in after])
 

@@ -34,15 +34,18 @@ def tree_text(name):
 
 
 # {kind: (macro, number)} of the header, {kind: compiler flags} of the build
+# 헤더의 {종류: (매크로, 번호)}와 빌드의 {종류: 컴파일러 플래그}
 NUMBERS = {m[3]: (m[1], int(m[2], 16)) for m in re.finditer(
     r'#define (KW_CPU_KIND_\w+)\s+(0x\w+)u\s+/\* (\S+) ', tree_text('include/kw/cpu_kind.h')) if m[1] != 'KW_CPU_KIND_NONE'}
 FLAGS = {m[1]: m[2].split() for m in re.finditer(
     r'kw_cpu_row\((\S+)\s+ARCH arm .*?FLAGS (.*?)\s+ATTRS', tree_text('cmake/kw_cpu.cmake'), re.S)}
 # Kinds whose build attributes are the same: their files differ only in the byte that --cpu gives.
+# 빌드 속성이 같은 종류끼리는 --cpu로 지정한 바이트만 파일에서 다르다.
 ALIKE = ({'cortex-m0', 'cortex-m0plus'}, {'cortex-m4', 'cortex-m7'})
 MODULE_CFLAGS = ['-DKW_MODULE_BUILD=1', '-mlong-calls', '-mword-relocations', '-fno-common', '-fno-pic', '-fno-unwind-tables',
                  '-fno-asynchronous-unwind-tables', '-fno-function-sections', '-fno-data-sections']
 VENEERS = ['-mno-long-calls']           # the form of the files that were made before a call was a literal and BLX
+                                        # 호출을 리터럴과 BLX로 구성하기 전의 파일 형식
 
 
 def lines_of(text, group='kernel'):
@@ -110,6 +113,7 @@ class Case(ToolTest):
         self.said = r.stdout
         if status:
             self.assertFalse(os.path.exists(self.path(out + '.json')))              # so the next build runs it again
+                # 다음 빌드에서 다시 실행되게 한다
             return {}
         self.table(out)
         return self.abi(out)
@@ -228,10 +232,14 @@ s2_t *g(const struct in *i, const self *x);
         manifest = 'include h.h\nf uses=cls\ng\nv data\n'
         for old, new, want in (
                 ('int x[9]', 'int x[8]', ['f']),                                    # layout behind a callback
+                    # 콜백이 가리키는 데이터 배치
                 ('void (*wr)(int v)', 'int (*ex)(void); void (*wr)(int v)', ['f']),  # operation tables
+                    # 연산 표
                 ('int (*op)(void)', 'int (*op)(void), (*op2)(void)', ['f']),        # only through uses=
+                    # uses=를 통해서만 참조한다
                 ('short a[2]', 'short a[3]', ['f']), ('short a[2]', 'char a[4]', ['f']),
                 ('node_t n;', 'node_t n, n2;', ['f']),                              # embedded structure
+                    # 내부에 포함된 구조체
                 ('unsigned char c)', 'unsigned short c)', ['f']), ('void g(void)', 'int g(void)', ['g']),
                 ('void g(void)', 'void g(int a)', ['g']), ('extern int v', 'extern short v', ['v'])):
             self.assertEqual(self.changed(manifest, old, new), want, new)
@@ -243,18 +251,21 @@ s2_t *g(const struct in *i, const self *x);
             self.assertEqual(self.changed(manifest, old, new), [], new)
         self.assertEqual(self.changed('include h.h\nopaque dev\nf\n', 'short a[2]', 'short a[3]'), [])
         # An opaque type that a line names is covered there and nowhere else: by its tag or by its typedef name.
+        # 한 줄에서 지정한 불투명 타입은 태그나 typedef 이름으로 그 줄에만 반영된다.
         opaque = 'struct obj { int n; };\ntypedef struct obj obj_t;\nint o_init(obj_t *o);\nint o_use(obj_t *o);\n'
         for name in ('obj', 'obj_t'):
             lines = f'include h.h\nopaque {name}\no_init uses={name}\no_use\n'
             self.assertEqual(self.changed(lines, 'int n', 'char n', opaque), ['o_init'], name)
         self.assertEqual(self.changed('include h.h\nopaque obj\no_init uses=obj_t\no_use\n', 'int n', 'char n', opaque), ['o_init'])
         # A structure that is only pointed to from inside a structure is a link.
+        # 다른 구조체 안에서 포인터로만 가리키는 구조체는 연결 관계다.
         self.assertEqual(self.changed('include h.h\nf\n', 'int x[9]', 'int x[8]', HEADER.replace('struct big *b, ...', 'int b, ...')), [])
 
     def test_constants_versions_and_nodecl(self):
         have = self.exports('#define N 5\nenum { M = -2 };\nint f(void);\n', 'include h.h\nconst N M\nf v=3\ng nodecl\n')
         self.assertEqual((have['f'][1], have['g'][1]), ('v=3;func;func()int32;N=5,M=-2,', 'v=0;func;;N=5,M=-2,'))
         # The constants of a group enter only its own keys.
+        # 그룹의 상수는 해당 그룹의 키에만 반영된다.
         other = 'include h.h\nconst N\nk\n'
         header = '#define N 5\nint f(void);\nint k(void);\n'
         a = self.exports(header, 'include h.h\nf\n', other=other)
@@ -302,11 +313,14 @@ s2_t *g(const struct in *i, const self *x);
         answered = self.exports(header, 'include h.h\nnofollow msg\nk\n')
         self.assertNotIn('abi-link', self.said)
         self.assertEqual(answered, plain)                   # nofollow changes no key
+                                                            # nofollow는 어떤 키도 바꾸지 않는다
         self.assertEqual(self.changed('include h.h\nk uses=msg\n', 'int len', 'char len', header), ['k'])
         self.assertNotIn('abi-link', self.said)
         self.exports(header, 'include h.h\nk2 uses=msg\nk\n')
         self.assertIn('first in the declaration of k)', self.said)      # uses= answers for its own export only
+            # uses=는 해당 내보내기에만 영향을 준다
         # the same structure is a parameter, or one of an operation, elsewhere in the declaration: the key covers it
+        # 선언의 다른 곳에서 같은 구조체가 함수나 연산의 매개변수로 쓰이면 키에 포함한다
         self.exports('struct msg { int len; };\nstruct xfer { struct msg *msgs; };\nstruct ops { int (*set)(struct msg *m); };\n'
                      'int k(struct xfer *x, struct ops *o);\nint k2(struct xfer *x, struct msg *m);\n', 'include h.h\nk\nk2\n')
         self.assertNotIn('abi-link', self.said)
@@ -322,7 +336,9 @@ s2_t *g(const struct in *i, const self *x);
         undefined = {y.name for y in kwelf.Elf(self.path('t.o')).symbols if y.name and y.shndx == kwelf.SHN_UNDEF}
         self.assertEqual(undefined, {'internal_f', 'g'})
         self.cc(*flags, compiler='cc')                      # the host compiler, too
+                                                            # 호스트 컴파일러도 포함한다
         # An alias must have the prototype of its target.
+        # 별칭의 함수 원형은 원본과 같아야 한다.
         self.exports(HEADER.replace('int internal_f(struct dev *d, unsigned char c)',
                                     'int internal_f(struct dev *d, unsigned short c)'), manifest)
         self.cc(*FLAGS['cortex-m0'], *flags, status=1, text='export f: prototype differs from internal_f')
@@ -350,6 +366,7 @@ s2_t *g(const struct in *i, const self *x);
         self.exports(header, manifest, *gate, '--strict')
         self.exports(header + 'int i(void);\n', manifest + 'i\n', *gate, '--strict')
         self.exports(grown, manifest, *gate)                                                # only told
+            # 알리기만 한다
         self.exports(grown, manifest, *gate, '--strict', status=1, text='changed: f .*1 exports break modules')
         self.exports(header, 'include h.h\nf\nh\n', *gate, '--strict', status=1, text='removed: g')
         self.exports(grown, manifest.replace('f\n', 'f v=1\n'), *gate, '--strict')
@@ -363,6 +380,7 @@ s2_t *g(const struct in *i, const self *x);
     def test_headers_of_the_sdk(self):
         """What the headers of the export lines include goes into the SDK, except below --sdk-skip."""
         top = self.path('a tree')                                       # a blank, as a build directory may have
+            # 빌드 디렉터리에 있을 수 있는 공백
         for name, text in (('inc/pub.h', '#include "deep/more.h"\n#include "chip.h"\nstruct s { more_t m; };\nint f(struct s *p);\n'),
                            ('inc/deep/more.h', '#include <stdint.h>\ntypedef int32_t more_t;\n'), ('chip/chip.h', '#define CHIP 1\n')):
             self.write(f'a tree/{name}', text)
@@ -379,11 +397,14 @@ s2_t *g(const struct in *i, const self *x);
         self.write('a tree/inc/deep/more.h', 'typedef int more_t;\n')
         self.exports('', 'include pub.h\nf\n', *args, out='a tree/out/t', cflags=flags, here=False)
         self.assertEqual(os.stat(f'{top}/sdk/pub.h').st_mtime, 1)       # the same contents are not written again
+            # 내용이 같으면 다시 쓰지 않는다
         self.assertEqual(self.read('a tree/sdk/deep/more.h'), b'typedef int more_t;\n')
 
 
 # Declarations of an invented firmware. The macros without a definition in kw/kw_module.h of the tree come with its
 # loader for format 2; the text is that of the format's header.
+# 가상의 펌웨어 선언이다. 이 트리의 kw/kw_module.h에 정의가 없는 매크로는 형식 2용 로더에서 제공한다. 텍스트는 해당 형식의
+# 헤더에서 가져왔다.
 API = '''#include <kw/kw_module.h>
 #ifndef KW_IMPORTED
 #define KW_IMPORTED(fn) (__extension__({ extern void *const __kwi_##fn __attribute__((weak)); __kwi_##fn != (void *)0; }))
@@ -454,6 +475,7 @@ KW_MODULE("m", 3, in, ex);
                              (2, NUMBERS[cpu][1], None, 1, 3, 'm', 0))
             self.assertEqual((m.stack, m.prio, m.exit is None), (0, 0, False))
             self.assertIn(m.bss, (8, 12))                           # acc, and the gap before it
+                # acc와 그 앞의 빈 공간
             self.assertLessEqual({id_of(n) for n in ('fw_f', 'fw_v', 'fw_a', 'fw_w')}, {key | 1 for _, key, _ in m.imports})
             self.kwmod('check', '--keys', self.path('k.keys'), self.path('m.kwm'))
             for other in FLAGS:
@@ -482,6 +504,7 @@ KW_MODULE("m", 3, in, ex);
         self.assertTrue(unit & 0x8000)
         slot = 40 + 4 * (unit & 0x7FFF)
         self.assertEqual(d[slot - 4:slot + 4], bytes.fromhex('dff800f0') + struct.pack('<I', id_of('fw_f')))    # ldr.w pc, [pc]
+            # ldr.w pc, [pc] 명령
 
     def test_veneer_of_armv6m(self):
         m = self.module('cortex-m0', DRIVER, extra=VENEERS)
@@ -489,8 +512,10 @@ KW_MODULE("m", 3, in, ex);
         self.assertEqual((key, sites), (id_of('fw_f'), []))
         at = 40 + slot
         self.assertEqual(m.data[at - 4:at - 2], bytes.fromhex('fc46'))              # mov ip, pc
+            # mov ip, pc 명령
         branch, = struct.unpack_from('<H', m.data, at - 2)
         self.assertEqual(branch >> 11, 0x1C)                                        # b tail
+            # b tail 명령
         tail = at + 2 + 2 * ((branch & 0x7FF) - (0x800 if branch & 0x400 else 0))
         self.assertEqual(m.data[tail:tail + 10], bytes.fromhex('03b46046006801 9001bd'))
 
@@ -533,6 +558,7 @@ KW_MODULE("m", 1, in, 0);
         self.expect(self.run_tool('kwmod.py', 'info', '--keys', self.path('k.keys'), self.path('m.kwm')), 0,
                     r'fw_w \(weak\): slot .*in no key file \(weak\)|in no key file \(weak\): slot .*fw_w \(weak\)')
         # The firmware may lack a weak import, but not a strong one.
+        # 펌웨어에 약한 임포트는 없어도 되지만 강한 임포트는 반드시 있어야 한다.
         self.kwmod('check', '--keys', self.keys('cortex-m3', {}), self.path('m.kwm'))
 
     def test_addresses_of_imports_carry_their_addend(self):
@@ -544,6 +570,7 @@ KW_MODULE("m", 1, in, 0);
 ''')
         addends = {key: [word for _, word in sites] for _, key, sites in m.imports}
         # One word of fw_v and one of fw_f holds the key; no word of fw_a can, because each one has an addend.
+        # fw_v와 fw_f의 워드 하나씩이 키를 담는다. fw_a의 워드는 모두 가산값이 있어 키를 담을 수 없다.
         self.assertEqual(addends, {id_of('fw_a'): [12], id_of('fw_v'): [], id_of('fw_f'): [0]})
         self.assertIn(kwelf.Elf(self.path('m.elf')).symbol('d'), [word for _, word in m.base])
 
@@ -558,6 +585,7 @@ KW_MODULE("m", 1, in, 0);
         self.assertEqual((offsets, slots), (sorted(offsets), sorted(slots)))
         sites = {key: words for _, key, words in m.imports}
         self.assertEqual([word for _, word in sites[id_of('fw_a')]], [4, 8])        # the word of &fw_a[0] is the slot
+            # &fw_a[0]의 워드가 slot이다
         self.assertEqual([word for _, word in sites[id_of('fw_v')]], [0])
 
     def test_address_of_an_import_relative_to_the_code(self):
@@ -592,6 +620,7 @@ static int in(void) { return wdt_register(&x, 7u); }
         for old, new, user in (('int (*feed)', 'int (*stop)(void); int (*feed)', 0), ('{ int lock; }', '{ int lock, ring; }', 0),
                                ('api; };\nstruct wdt_ops', 'api; int flags; };\nstruct wdt_ops', 0),
                                ('struct dev { const', 'struct dev { int state; const', 1)):         # a parameter of both functions
+                                   # 두 함수 모두의 매개변수
             self.assertEqual(header.count(old), 1)
             self.exports(header.replace(old, new), lines, out='new')
             for name, status in (('driver', 1), ('user', user)):
@@ -615,11 +644,14 @@ int h(const struct kw_device *dev) { return kw_dev_is_ready(dev) + kw_dev_error(
                 m = self.module(cpu, source, keys=self.keys(cpu, {**KEYS, **dict.fromkeys(names, 'func')}))
                 self.assertEqual({key for _, key, _ in m.imports}, {id_of(n) for n in (*names, 'fw_f')})
                 self.assertEqual(kwelf.Elf(self.path('m.elf')).symbol('__kwm_self'), 0)             # image word 0
+                    # 이미지 워드 0
                 self.assertTrue(m.base)                         # words to which the loader adds the load address, and nothing more
+                                                                # 로더가 적재 주소만 더하는 워드들
                 self.assertEqual({word for _, word in m.base}, {0})
                 code = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', self.path('m.o')], capture_output=True, text=True, check=True).stdout
                 f = re.search(r'<f>:\n(.*?)\n\n', code, re.S)[1]
                 self.assertRegex(f, r'\bblx\s+r\d' if cpu == 'cortex-m0' else r'\bbx\s+r\d')         # ARMv7-M: a tail call
+                    # ARMv7-M의 꼬리 호출
 
     def test_plain_main(self):
         source = 'int main(int argc, char **argv) { return argc + argv[0][0]; }\n'
@@ -700,6 +732,7 @@ KW_MODULE("tab", 1, in, 0);
         o = self.compile('cortex-m0', API + 'extern void fw_v2(void);\nKW_IMPORT_DATA(int, fw_x);\n'
                                             'static int in(void) { fw_v2(); return KW_DATA(fw_x); }\nKW_MODULE("m", 1, in, 0);\n',
                          extra=VENEERS)                             # only a branch shows that data is called
+                             # 분기만 보고 데이터를 호출한다는 사실을 알 수 있다
         head, line = 'kwkeys 1 cpu=cortex-m0 tagalg=1\n', '00000003 data fw_v2\n'
         out = ('-o', self.path('s.S'), o)
         for cpu, keys, text in (
@@ -730,6 +763,7 @@ KW_MODULE("tab", 1, in, 0);
         self.why_not()
         self.priorities(good)
         # Files with a correct CRC that the loader refuses all the same.
+        # CRC가 맞아도 로더가 거부하는 파일들.
         for at, value, text in ((3, b'\x02', 'the firmware has abi 2'), (23, b'\1', 'flags 1'), (6, b'\xff\xff', 'size of the image'),
                                 (12, b'\xff\xff', 'entry point'), (14, b'\xfe\xff', r'exit\(\) outside'), (18, b'\3', 'type 3'),
                                 (18, b'\2', 'stack size 0'), (22, b'\6', 'alignment code 6'), (24, b'\0', 'module name'),
@@ -745,6 +779,7 @@ KW_MODULE("tab", 1, in, 0);
         for prio, status in ((7, 0), (8, 1), (200, 1), (255, 0)):
             body = bytearray(driver[:-4])
             body[14:20] = struct.pack('<HHBB', 0xFFFF, 128, 2, prio)            # no exit(), 512 bytes of stack, a program
+                # exit()가 없고 스택이 512바이트인 프로그램
             path = self.write('p.kwm', bytes(body) + struct.pack('<I', zlib.crc32(body)))
             self.kwmod('check', '--keys', few, path, status=status, text=f'priority {prio}: the firmware has 0 to 7' if status else 'ok')
             self.kwmod('check', '--keys', self.path('sdk/exports.keys'), path)
@@ -819,6 +854,7 @@ class Lines(ModuleCase):
         self.scan(h_h=self.HEADER, a_c=self.A, drivers=['a.c'], status=1, text=r'src/a.c:3: an export line in the source of a driver')
         self.scan(h_h=self.HEADER, a_c=self.A, b_c='int x;\n', drivers=['b.c'])
         self.scan(h_h=self.HEADER, a_c=self.A, s_S='@ see KW_EXPORT\n')                         # only a comment
+            # 주석만 있다
         self.scan(h_h=self.HEADER, a_c=self.A, s_S='KW_EXPORT(kernel, f);\n', status=1, text='s.S: export lines stand in C sources')
 
     def test_refused_lines(self):
@@ -852,6 +888,7 @@ class Lines(ModuleCase):
         second = self.scan(h_h=thin, a_c=a.format('KW_EXPORT_THIN(kernel, f);'))
         self.assertEqual(first['exports'][0]['key'], second['exports'][0]['key'])
         # The file with the line holds the real function; a caller has the body in place.
+        # 해당 줄이 있는 파일에 실제 함수가 있다. 호출자에는 함수 본문이 인라인으로 들어간다.
         flags = [*WARNINGS, '-std=c11', '-Os', '-ffreestanding', f'-I{ROOT}/include', '-I' + self.path('src')]
         user = self.write('src/user.c', '#include "h.h"\nint user(int a);\nint user(int a) { return f(a) + 1; }\n')
         for cpu in ('cortex-m0', 'cortex-m3'):
@@ -876,6 +913,7 @@ class Lines(ModuleCase):
             self.assertIn(' ' + self.path(name), dep)
         self.assertIn(f'{ROOT}/include/kw/kw_export.h', dep)
         self.assertNotIn('kwabi_', dep)                                             # the files that the tool writes itself
+            # 도구가 직접 쓰는 파일
         files['private_h'] = '#define OPT 0\n'
         self.assertEqual(self.names(self.scan(**files)), [])
 
@@ -933,6 +971,7 @@ KW_EXPORT(app, v);
         self.assertIn('#include "h.h"', self.read('t.c').decode())
         self.assertEqual(held(groups='kernel'), {'f'})
         self.assertNotIn('#include "h.h"', self.read('t.c').decode())                   # only the groups with an alias
+            # 별칭이 있는 그룹만
         self.assertEqual(held(groups=''), set())
         self.table(groups='kernel,kernal', status=1, text="'kernal' is no group: ALL kernel ipc")
 
@@ -955,7 +994,9 @@ KW_EXPORT(app, v);
 
         self.assertEqual(held('one.kwm'), {'fw_f'})
         self.assertEqual(held('one.kwm', 'two.kwm'), {'fw_f', 'fw_a', 'fw_w'})           # and not fw_v, which nobody imports
+            # 아무도 임포트하지 않는 fw_v는 제외한다
         self.assertEqual(held('one.kwm', 'two.kwm', groups='app'), {'fw_f', 'fw_a'})     # a weak import may stay out
+            # 약한 임포트는 빠져도 된다
         held('one.kwm', groups='ipc', status=1, text='one.kwm: imports fw_f of group app, which EXPORTS does not name')
         self.scan(h_h=header.replace('int fw_f(int x)', 'int fw_f(short x)'), a_c=source)
         held('one.kwm', status=1, text=r'one.kwm: import 0x\w{8} is no export of this image')
@@ -966,6 +1007,7 @@ KW_EXPORT(app, v);
 
 
 # One call of an import in each of two functions of their own; f2() is a function of the module.
+# 별도의 두 함수에서 임포트를 각각 한 번 호출한다. f2()는 모듈의 함수다.
 TWO = '''int one(int x);
 int two(int x);
 int one(int x) { return fw_f(x) + 1; }
@@ -979,6 +1021,7 @@ KW_MODULE("m", 1, in, 0);
 class Literals(ModuleCase):
     """A call of an import loads its address from a literal of the caller and branches there with BLX."""
     LOAD_AND_BLX = re.compile(rb'(?s)(.)[\x48-\x4f](?:..){0,3}?[\x80-\xb8]\x47')     # ldr rN, [pc, #n] ... blx rN, rN < 8
+        # ldr rN, [pc, #n] ... blx rN에서 rN < 8이다
 
     def imports(self, m):
         return {key: (slot, [word for _, word in sites]) for slot, key, sites in m.imports}
@@ -995,7 +1038,9 @@ class Literals(ModuleCase):
             call = self.LOAD_AND_BLX.search(code)
             self.assertTrue(call, code.hex())
             self.assertEqual(((call.start() + 4) & ~3) + 4 * call[1][0], slot)      # the literal that the call loads is the slot
+                # 호출할 때 읽는 리터럴이 slot이다
             self.assertEqual(m.image, slot + 4)                                     # and nothing else is in the image
+                # 이미지에는 그 외에 아무것도 없다
 
     def test_two_literals_in_two_functions(self):
         for cpu in ('cortex-m0', 'cortex-m3'):
@@ -1003,6 +1048,7 @@ class Literals(ModuleCase):
             slot, words = self.imports(m)[id_of('fw_f')]
             self.assertEqual((words, m.image % 4), ([0], 0))
             self.assertLess(slot, m.imports[0][2][0][0])                            # the first word is the slot
+                # 첫 번째 워드가 slot이다
 
     def test_veneer_and_literal_for_one_name(self):
         """Hand-written assembly branches to the import: its veneer has the slot, and the literals of the C calls follow it."""
@@ -1041,6 +1087,7 @@ class Literals(ModuleCase):
         self.link_with(source, nowhere=0x100)
         self.pack('cortex-m0', status=1, text="reference to something outside the module at .data.*'nowhere'")
         self.link_with(source, nowhere=0, __kwk_nowhere=0x1235)                     # with a key it is an import
+            # 키가 있으면 임포트다
         self.assertEqual(self.imports(self.pack('cortex-m0')), {0x1235: (mock.ANY, [])})
 
     def test_stubs_of_another_object(self):
@@ -1070,6 +1117,7 @@ class Literals(ModuleCase):
         self.assertIn(id_of('__aeabi_idiv'), self.imports(m))
         case = next(id_of(n) for n in helpers if 'case' in n and id_of(n) in self.imports(m))
         self.assertEqual(m.data[40 + self.imports(m)[case][0] - 4:][:2], bytes.fromhex('fc46'))       # mov ip, pc
+            # mov ip, pc 명령
 
 
 FIRMWARE = '''include kw/kw.h
@@ -1130,6 +1178,7 @@ class Samples(ModuleCase):
                        self.path(out + '.abi'), '--cc', CC, '--cflags-file', self.write('flags', '\n'.join(flags) + '\n'),
                        '--sources', self.write('list', '\n'.join(sources) + '\n'))
         self.assertNotIn('abi-', r.stdout)                              # each note has its answer in a line
+            # 각 주석에 대응하는 줄이 있다
         return self.abi(out)
 
     def test_lines_of_the_tree(self):
@@ -1139,6 +1188,7 @@ class Samples(ModuleCase):
             self.assertLess({'kw_thread_notify', 'kw_timer_start', 'kw_atomic_rmw', 'kw_heap_alloc', 'memcpy', 'kw_shell_printf', 'demo_report', 'kw_mod_ref', 'kw_app_exit'}, set(have))
             self.assertNotIn('exit', have)
             self.assertNotIn('kw_mod_load', have)                       # nor any other call that runs a thread in the loader
+                # 로더에서 스레드를 실행하는 다른 호출도 제외한다
             self.assertEqual('__aeabi_uidiv' in have, cpu.startswith('cortex-m0'))
             for name in self.NAMES:
                 self.sample(cpu, name, self.path('t.keys'))
@@ -1177,6 +1227,7 @@ class Samples(ModuleCase):
             results.append(have)
         self.assertIs(self.dir, top)
         self.assertNotEqual(results[0].pop('object'), results[1].pop('object'))     # the directories do show in the input
+            # 입력에는 디렉터리가 나타난다
         self.assertEqual(results[0], results[1])
 
 
@@ -1242,6 +1293,7 @@ class RiscV(Case):
     def elf(self, *relocs, **kw):
         text = bytearray(64)
         struct.pack_into('<II', text, 44, 0x11, 0x2223)             # the slots of fn and dat
+            # fn과 dat의 slot
         return self.write('m.elf', rv_elf(2, bytes(text), struct.pack('<II', 68, 0), relocs, self.SYMBOLS, self.INFO, **kw))
 
     def pack(self, elf, status=0, text=''):
@@ -1357,8 +1409,10 @@ class Damaged(ModuleCase):
         self.assertEqual(self.run_in_process(kwmod, *commands[0], self.path('good.kwm')), 0)
         accepted, refused = self.run_mutants('x.kwm', good, 1, *commands)
         self.assertLess(accepted, 20)                               # words replaced by their own value
+            # 원래 값으로 교체한 워드들
 
         def seal(d):                                                # a correct CRC lets every field through to the later checks
+            # CRC가 맞으면 모든 필드가 후속 검사로 넘어간다
             return d[:-4] + struct.pack('<I', zlib.crc32(d[:-4]))
 
         accepted, refused = self.run_mutants('x.kwm', good, 2, *commands, words=range(0, 40, 4), seal=seal)
@@ -1389,6 +1443,7 @@ class Damaged(ModuleCase):
             good = f.read()
         self.run_mutants('x.keys', good, 5, ('abidiff', keys), ('abidiff', self.path('x.keys')))
         # What the preprocessor leaves of export lines, read by the parser of the scan and by that of the lines.
+        # 전처리 후 남은 내보내기 줄을 스캔 파서와 줄 파서로 읽는다.
         lines = ['include h.h', 'const N M', 'opaque x', 'f = g v=3 uses=a,b', 'v = v data', 'w = w nodecl']
         text = ''.join(f'int a{n};\n__kw_export__ "a \\"b.c" {n} "kernel" " " "{line}" ;\n' for n, line in enumerate(lines))
         count = [0, 0]
@@ -1409,6 +1464,7 @@ class Damaged(ModuleCase):
         self.assertGreater(self.run_mutants('x.json', json.dumps(table).encode(), 8, command)[1], self.ROUNDS // 4)
 
         def places(node, at=()):                            # valid JSON of another shape: every value replaced
+                                                            # 모양이 다른 유효한 JSON으로 모든 값을 교체한다
             for key, value in node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ():
                 yield (*at, key)
                 yield from places(value, (*at, key))

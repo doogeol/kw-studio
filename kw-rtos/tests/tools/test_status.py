@@ -47,6 +47,7 @@ class Sample(unittest.TestCase):
             device = LosesLines()
             device.lost = ({word}, {word})
             self.assertEqual(status.sample(device)['up']['tick'], 300, word)        # the third answer is whole
+                # 세 번째 응답은 온전하다.
             device.lost = ({word},) * 3
             with self.assertRaisesRegex(run.Stop, 'no complete answer') as e:
                 status.sample(device)
@@ -70,9 +71,11 @@ class Sample(unittest.TestCase):
         up, end = LINE('S', ['up', *'1234567']), lambda n: LINE('S', ['end', n])
         self.assertEqual(status.parse([up, end('0')])['up']['tick'], 1)
         # what a newer device adds: a type and a word that nobody knows here, further fields
+        # 새 장치가 추가한 항목이다. 여기서 모르는 타입과 워드, 추가 필드가 있다.
         new = [up, LINE('S', ['core', *'0123456']), LINE('S', ['news', 'a']), LINE('Q', ['1']), LINE('L', ['1']), end('2')]
         self.assertEqual(status.parse(new)['core'][0]['idle_ticks'], 4)
         # an answer that was cut off, and then a whole one
+        # 도중에 끊긴 응답 뒤에 온전한 응답이 온다.
         self.assertEqual(status.parse([up, LINE('S', ['core', *'01234']), up, end('0')])['core'], [])
         for wrong in ([], [up], [end('0')], [up, end('1')], [up, LINE('S', ['core', '1']), end('1')], [up, end('x')], [up, LINE('S', ['end'])],
                       [up, LINE('S', ['thr', *'123456']), end('1')], [up, LINE('N', []), end('1')], [LINE('S', ['up', mline.Text('1')]), end('0')]):
@@ -104,14 +107,17 @@ class Words(unittest.TestCase):
         self.assertEqual((r['cores'][0]['load'], [t['load'] for t in r['threads']]), (0.25, [0.25, 0.0]))
         self.assertRegex(self.report(device, before=first).text(), r'(?m)^0 +25\.0% ')
         # the numbers have 32 bits and start again at 0
+        # 숫자는 32비트이며 0부터 다시 시작한다.
         a, b = status.sample(device), status.sample(device)
         for s, back in ((a, 0xFFFFFFE0), (b, 0xFFFFFFE0 + 100)):
             s['up']['tick'] = back & 0xFFFFFFFF
         self.assertEqual(status.loads(b, a)[0], {0: 0.25})
         # after a restart of the device, and at the same tick, there is nothing to compare
+        # 장치가 재시작한 뒤나 같은 틱 안에서는 비교할 것이 없다.
         self.assertEqual(status.loads(first, status.sample(device)), ({}, {}))
         self.assertEqual(status.loads(a, a), ({}, {}))
         # another thread in the same storage is another thread
+        # 같은 저장 공간을 쓰더라도 다른 스레드로 본다.
         b['thr'][0]['name'] = 'other'
         self.assertNotIn(0x20000100, status.loads(b, a)[1])
 

@@ -1,4 +1,5 @@
-/* The table of port_conf: levels 1 to 3 of a port. */
+/* The table of port_conf: levels 1 to 3 of a port.
+ * 포트의 레벨 1~3을 검사하는 port_conf 테이블이다. */
 #include "port_items.h"
 
 const struct port_test port_tests[] = {

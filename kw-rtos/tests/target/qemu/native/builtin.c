@@ -1,5 +1,7 @@
 /* Applications of the firmware, on the first UART: samples/native/hello.c and quitter.c as they are, then what
- * kw_printf() promises about lines, buffers and text. */
+ * kw_printf() promises about lines, buffers and text.
+ * 첫 UART에서 펌웨어 애플리케이션 samples/native/hello.c와 quitter.c를 그대로 실행한 뒤 kw_printf()가 줄, 버퍼, 텍스트에 대해
+ * 보장하는 동작을 시험한다. */
 #include <string.h>
 #include <kw/app.h>
 #include <kw/drivers/serial.h>
@@ -23,7 +25,8 @@ static void bad(uint32_t line)
 #define MUST(c) do { if (!(c)) bad(__LINE__); } while (0)
 
 /* 100 characters and the line end: far more than the pieces of kw_vprint() and the hardware buffer. Threads of one priority
- * change at every tick. */
+ * change at every tick.
+ * 100자와 줄 끝을 합치면 kw_vprint()의 조각이나 하드웨어 버퍼보다 훨씬 길다. 같은 우선순위의 스레드들은 매 틱마다 교대한다. */
 static void print_lines(void *arg)
 {
     static const char fifty[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX";
@@ -33,7 +36,8 @@ static void print_lines(void *arg)
         MUST(kw_printf("<%c%04lu%s%*s>\n", 'A' + (int)n, (unsigned long)i, fifty, 43, "") == 101);
 }
 
-/* On the work of a timer: in the handler of the tick. */
+/* On the work of a timer: in the handler of the tick.
+ * 타이머 작업이므로 틱 핸들러 안에서 실행한다. */
 static void in_tick(void *arg)
 {
     (void)arg;
@@ -98,7 +102,7 @@ int main(void)
 {
     kw_kernel_init();
     MUST(kw_dev_init(0) == 0);
-    MUST(kw_printf("boot %x\n", 0xB007u) == 10);        /* polled, before the scheduler */
+    MUST(kw_printf("boot %x\n", 0xB007u) == 10);        /* polled, before the scheduler / 스케줄러 시작 전에 폴링한다 */
     MUST(kw_thread_create(&first, "first", first_thread, NULL, first_stack, sizeof first_stack, 1, KW_AFFINITY_ANY) == KW_OK);
     kw_kernel_start();
     return 0;

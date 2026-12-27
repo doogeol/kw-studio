@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'qemu'))
 import planted                                                                  # noqa: E402
 
 # what is wrong, image, file, text, text in its place, -
+# 잘못된 점, 이미지, 파일, 원문, 대체문, - 순이다.
 DEFECTS = [
     ('a clock is never switched off', 'drv_1', 'drivers/clock/clk_reg.c', 'if (r->gate_reg != CLK_REG_NO_REG)\n',
      'if (r->gate_reg != CLK_REG_NO_REG && on != 0u)\n', None),
@@ -72,6 +73,7 @@ def main(args):
             print(r.stdout.strip())
             return 77
         found = r.returncode == 1 and 'FAILED' in r.stdout                      # by the test, not by an accident of the runner
+            # 실행기의 우연한 오류가 아니라 테스트에서 잡아야 한다.
         missed += not found
         lines = (r.stdout if found else r.stdout + r.stderr[-600:]).strip().split('\n')
         print(f'{"noticed" if found else "MISSED "} {i} {row[0]}: {lines[0].strip()[:140]}', flush=True)

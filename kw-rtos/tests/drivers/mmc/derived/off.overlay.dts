@@ -1,4 +1,5 @@
-/* A board that does not use the eMMC host of its chip. */
+/* A board that does not use the eMMC host of its chip.
+ * 칩의 eMMC 호스트를 쓰지 않는 보드 */
 &emmc {
 	status = "disabled";
 };

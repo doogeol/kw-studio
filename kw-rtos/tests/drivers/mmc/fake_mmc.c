@@ -1,4 +1,5 @@
-/* Driver of the test host "kw,sim-mmc": see fake_mmc.h. */
+/* Driver of the test host "kw,sim-mmc": see fake_mmc.h.
+ * 테스트 호스트 "kw,sim-mmc"의 드라이버다. fake_mmc.h를 참조한다. */
 #include <string.h>
 #include <kw/dtcfg/fake_mmc.h>
 #include "fake_mmc.h"
@@ -6,7 +7,8 @@
 
 #define LOWEST_HZ 100000u
 
-/* One step of a request. The model of the device runs where the callback of a model runs, as behind a real controller. */
+/* One step of a request. The model of the device runs where the callback of a model runs, as behind a real controller.
+ * 요청의 한 단계다. 실제 컨트롤러에 연결했을 때처럼 모델 콜백이 실행되는 곳에서 장치 모델을 실행한다. */
 struct step {
     struct emmc_card *card;
     enum { CMD, READ, WRITE, LEVEL, BUS, RST_N } what;
@@ -39,7 +41,8 @@ static int step(struct step *s)
     return s->result;
 }
 
-/* Every operation runs under the lock of the host. */
+/* Every operation runs under the lock of the host.
+ * 모든 연산은 호스트 잠금을 잡고 실행한다. */
 static void check_lock(const struct kw_device *dev)
 {
     const struct kw_mmc_host *h = dev->data;
@@ -54,13 +57,15 @@ static int fail(struct kw_mmc_req *req, uint8_t err)
     return err & (KW_MMC_ERR_RSP_TIMEOUT | KW_MMC_ERR_DATA_TIMEOUT | KW_MMC_ERR_HOST) ? KW_ETIMEOUT : KW_EIO;
 }
 
-/* So many clocks of the card pass. */
+/* So many clocks of the card pass.
+ * 카드 클록이 이 횟수만큼 흐른다. */
 static void clocks(const struct kw_mmc_host *h, uint32_t n)
 {
     kw_drv_udelay(h->actual_hz != 0u ? n * 1000u / (h->actual_hz / 1000u) + 1u : 1u);
 }
 
-/* Moves the blocks. 0, or the error. */
+/* Moves the blocks. 0, or the error.
+ * 블록들을 옮긴다. 0 또는 오류를 반환한다. */
 static uint8_t data(const struct kw_mmc_host *h, struct step *s, struct kw_mmc_req *req, uint32_t width)
 {
     uint64_t end = kw_sim_time_us() + req->timeout_ms * 1000u;
@@ -71,13 +76,13 @@ static uint8_t data(const struct kw_mmc_host *h, struct step *s, struct kw_mmc_r
         if (req->flags & KW_MMC_DATA_READ) {
             s->what = READ;
             if (step(s) == 0) {
-                kw_drv_udelay(100000u);             /* the time-out of the hardware */
+                kw_drv_udelay(100000u);             /* the time-out of the hardware / 하드웨어 시간 초과 */
                 return KW_MMC_ERR_DATA_TIMEOUT;
             }
         } else {
             for (s->what = LEVEL; step(s) != 0; kw_drv_udelay(20u))
                 if (kw_sim_time_us() > end)
-                    return KW_MMC_ERR_HOST;         /* the software limit */
+                    return KW_MMC_ERR_HOST;         /* the software limit / 소프트웨어 한도 */
             s->what = WRITE;
             (void)step(s);
         }
@@ -97,7 +102,8 @@ static int request(const struct kw_device *dev, struct kw_mmc_req *req)
     uint8_t err;
 
     d->requests++;
-    memset(req->resp, 0xA5, sizeof req->resp);      /* what the contract calls undefined is not 0 */
+    memset(req->resp, 0xA5, sizeof req->resp);      /* what the contract calls undefined is not 0
+                                                     * 규약에서 정의하지 않은 값은 0이 아니다. */
     req->resp[0] = 0;
     req->err = 0;
     if (d->host.actual_hz == 0u)
@@ -129,7 +135,8 @@ static int request(const struct kw_device *dev, struct kw_mmc_req *req)
     if (kind == EMMC_RSP_136) {
         for (i = 0; i < 4u; i++)
             req->resp[i] = s.resp[i];
-        req->resp[0] = (s.resp[0] & 0xFFFFFF00u) | (d->requests & 0xFFu);           /* the CRC7: not defined */
+        req->resp[0] = (s.resp[0] & 0xFFFFFF00u) | (d->requests & 0xFFu);           /* the CRC7: not defined
+             * CRC7은 정의되지 않았다. */
     } else {
         req->resp[0] = s.resp[0];
     }

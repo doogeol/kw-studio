@@ -62,16 +62,24 @@ class Machine:
         self.cores = [(Cpu7 if self.cpu == 'cortex-m3' else Cpu)(self, i) for i in range(ncores)]
         self.elfs = []
         self.exit_code = None                     # see exit()
+                                                  # exit() 참조
         self.on_bkpt = None                       # on_bkpt(cpu, imm8) -> True: BKPT handled, go on
+                                                  # on_bkpt(cpu, imm8)가 True이면 BKPT를 처리했으니 계속한다.
         self.on_fault = None                      # on_fault(cpu, reason): a fault, before its HardFault is taken
+                                                  # on_fault(cpu, reason)는 fault가 나고 HardFault를 처리하기 전에 호출한다.
         self.on_sysreset = None                   # on_sysreset(machine): AIRCR.SYSRESETREQ was written
+                                                  # on_sysreset(machine)은 AIRCR.SYSRESETREQ에 썼을 때 호출한다.
         self._steps, self._alone = 0, None        # see steps
+                                                  # steps 참조
         self._events, self._order = [], itertools.count()                 # see at()
+            # at() 참조
         self._stop, self._leave = None, False     # the argument of stop(); the fast loops have to end
+                                                  # stop()의 인자다. 고속 루프를 끝내야 한다.
         self._trace = None
         self.set_schedule(schedule, seed)
 
     # ---- memory map and loader ----------------------------------------------------------------------------
+    # 메모리 맵과 로더
 
     def map_ram(self, base, size, fill=0):
         """Map RAM.  A non-zero 'fill' byte shows whether start-up code really clears its .bss."""
@@ -143,6 +151,7 @@ class Machine:
         return f"{name}+{offset:#x}" if offset else name
 
     # ---- running ------------------------------------------------------------------------------------------
+    # 실행
 
     @property
     def steps(self):
@@ -166,6 +175,7 @@ class Machine:
             raise EmuError(f"unknown schedule {schedule!r}")
         self.schedule = schedule
         self._rng = seed & M or 1                 # xorshift32 state, never zero
+                                                  # xorshift32 상태는 0일 수 없다.
         for cpu in self.cores:
             cpu._weighted = schedule == 'cycles'
             cpu._entry_cost = cpu.entry_cycles if cpu._weighted else 0
@@ -240,6 +250,7 @@ class Machine:
         return self._advance(self.cores, max_steps, stop_pc, cond, self.on_sysreset)
 
     # ---- the engine ---------------------------------------------------------------------------------------
+    # 실행 엔진
 
     def _advance(self, cores, max_steps, stop_pc=None, cond=None, on_sysreset=None):
         """Steps in which only the given cores take part, for run() and Cpu.call().  The first of them is the one
@@ -250,11 +261,13 @@ class Machine:
         pick = self.schedule == 'random' and len(cores) > 1
         alone = len(cores) == 1 and self.schedule != 'cycles'
         # steps of the core up to which it only leaves the stop address, where it stands already
+        # 이미 멈춰 있는 정지 주소를 벗어나기만 하는 코어 스텝 수의 상한
         leaving = first.steps if first.pc == stop_pc and not first.sleeping and not first._busy else -1
         try:
             while self._steps < end:
                 if stop_pc is not None and first._stop_at is None and first.steps > leaving:
                     first._forget(stop_pc, stop_pc + 2)               # the stop address is never cached while armed
+                        # 중단 주소가 활성화된 동안에는 그 주소를 절대 캐시하지 않는다
                     first._stop_at = stop_pc
                 if ran and not cond and self._trace is None and first._stop_at == stop_pc and \
                         (limit := self._before_event(end)) > self._steps:
@@ -272,6 +285,7 @@ class Machine:
                     if quiet == NEVER and not self._events:
                         return 'idle'
                     if not pick:                                      # skip the time in which nothing happens
+                        # 아무 일도 일어나지 않는 시간은 건너뛴다.
                         quiet = max(0, min(quiet, self._before_event(end) - self._steps))
                         self._steps += quiet
                         for cpu in cores:
@@ -301,6 +315,7 @@ class Machine:
             for cpu in cores:
                 ran |= cpu.tick()
         except Stop:                              # raised by the first core, so nobody has moved: no step took place
+                                                  # 첫 코어에서 발생해 아무도 움직이지 않았다. 한 스텝도 진행되지 않았다.
             self._steps -= 1
             self._rng = rng
             raise
@@ -320,11 +335,15 @@ class Machine:
         while self._events and self._events[0][0] <= self._steps:
             due.append(heapq.heappop(self._events))
         for _, _, action in due:                  # not in the loop above: an action may schedule the next one
+                                                  # 앞의 루프 안에서는 처리하지 않는다. 동작 하나가 다음 동작을 예약할 수 있다.
             action()
 
     # Two loops for the usual case, in which nothing but the cores has to be looked at.  They do what _step() does, for
     # speed without its calls, up to step 'end' or until _leave_loops().  Cpu.tick() stays the definition of a clock: it
     # is called for every core that needs attention.  Both return False after a step in which no core was running.
+    # 코어만 살피면 되는 일반적인 경우를 위한 루프 두 개다. 속도를 위해 _step() 호출 없이 같은 일을 스텝 'end' 또는
+    # _leave_loops()까지 수행한다. 한 클록의 정의는 여전히 Cpu.tick()이며 처리가 필요한 코어마다 호출한다. 둘 다 실행 중인 코어가
+    # 없는 스텝 뒤에 False를 반환한다.
 
     def _run_lanes(self, cores, end):
         """Several cores, or the cycle-weighted schedule."""
@@ -337,6 +356,7 @@ class Machine:
                 ran = False
                 for cpu, R, note in turn:
                     if cpu._busy:                 # cycle-weighted: inside an instruction or an exception entry
+                                                  # 사이클 가중 방식으로 명령 실행 또는 예외 진입 도중이다.
                         cpu._busy -= 1
                         cpu._skew += 1
                         cpu.cycles = now = cpu.cycles + 1
@@ -364,6 +384,7 @@ class Machine:
                     break
             return ran
         except Stop:                              # as in _step()
+                                                  # _step()과 같다.
             self._steps -= 1
             self._rng = rng
             raise
@@ -372,11 +393,13 @@ class Machine:
         """One core, one instruction per step.  The clock of the core counts the steps meanwhile."""
         R, note = cpu._regs, cpu._hist.append
         end += cpu.cycles - self._steps           # as a clock of the core
+                                                  # 코어의 한 클록으로 처리한다.
         self._steps, self._alone = self._steps - cpu.cycles, cpu
         try:
             while cpu.cycles < end and not self._leave:
                 if cpu.attn and cpu._service():
                     cpu.tick()                    # one clock asleep, as in the other loop
+                                                  # 다른 루프처럼 한 클록 동안 잠든다.
                     return False
                 code = cpu._code
                 try:

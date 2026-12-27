@@ -1,8 +1,10 @@
-/* The cases of the synthetic controller alone: what the class core does with answers that a well-behaved driver never gives. */
+/* The cases of the synthetic controller alone: what the class core does with answers that a well-behaved driver never gives.
+ * 모의 컨트롤러 전용 테스트다. 정상적인 드라이버라면 반환하지 않을 응답을 클래스 코어가 어떻게 처리하는지 확인한다. */
 #include "dma_suite.h"
 #include "simdma.h"
 
-/* A stale report: the cause is cleared and nobody is called. The handler says once that there was work, which the stop has done. */
+/* A stale report: the cause is cleared and nobody is called. The handler says once that there was work, which the stop has done.
+ * 오래된 보고다. 원인을 지우고 콜백은 호출하지 않는다. 정지 절차에서 처리한 일이 있었다고 핸들러가 한 번 알린다. */
 static void test_stale(void)
 {
     struct suite_bus b;
@@ -21,7 +23,8 @@ static void test_stale(void)
     finish();
 }
 
-/* Two channels at once: each has its own end, and the stop of one leaves the other alone. */
+/* Two channels at once: each has its own end, and the stop of one leaves the other alone.
+ * 두 채널이 동시에 동작한다. 각자 전송을 끝내며 한쪽을 정지해도 다른 쪽에는 영향이 없다. */
 static void test_two(void)
 {
     struct suite_bus b;
@@ -47,7 +50,8 @@ static void test_two(void)
     finish();
 }
 
-/* The request number is checked by the driver, and only where it means something. */
+/* The request number is checked by the driver, and only where it means something.
+ * 드라이버는 요청 번호에 의미가 있을 때만 검사한다. */
 static void test_request_number(void)
 {
     const uint32_t chan = dma_bench_caps.dev_chan;

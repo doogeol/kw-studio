@@ -18,6 +18,7 @@ from kwcli import crash, mline, run
 GCC = 'arm-none-eabi-gcc'
 ID = bytes(range(0x21, 0x35))
 CAUSE, CODE, FLAGS, ACTION = 36, 37, 39, 40         # offsets in the head
+                                                    # 헤더 안의 오프셋
 SOURCE = '''void _start(void);
 int counter;
 __attribute__((noreturn, noinline)) void never(void) { for (;;) counter++; }
@@ -121,12 +122,16 @@ class Records(CrashTest):
             r = crash.from_dump(before + data + after)
             self.assertEqual((r.data, r.age, r.saved), (data, age, False))
         other = record(golden()[1])                             # a dump may hold two whole records: the area is at the end of RAM
+                                                                # 기록 영역이 RAM 끝에 있어 덤프에 온전한 기록 두 개가 들어갈 수
+                                                                # 있다.
         for one, two in (data, other), (other, data):
             r = crash.from_dump(one + ledger(1, 5) + bytes(64) + two + ledger(4, 1))
             self.assertEqual((r.data, r.age), (two, 1))
         counted = data + struct.pack('<I', 0x4B8005 << 8 | 0x7A)        # written by the run that crashed: bit 23, no start since
+            # 크래시가 난 실행이 기록했다. 비트 23이 설정돼 있고 이후 기동한 적이 없다.
         self.assertEqual((crash.ledger_age(0x4B80057A), crash.from_dump(counted).age), (0, 0))
         saved = data[:-4] + struct.pack('<I', 0xADBCA8B4)       # the magic is not in the CRC
+                                                                # 매직 값은 CRC에 포함하지 않는다.
         self.assertTrue(crash.from_dump(saved).saved)
         self.assertIn('2 starts ago', self.command(1, area=self.write('dump', data + ledger(4, 2)))[0])
         for dump in (b'', bytes(4096), b'\xFF' * 300, data[:-4], data[4:], b'\x4B'):
@@ -154,8 +159,11 @@ class Records(CrashTest):
         up = mline.build('S', 'up', 100, 1, 0, 3, 1, 1, 2)
         self.assertIn('the run before', self.command(1, file=text(b'boot\r\n', up, *lines[:2], b'a line of the log\r\n', *lines[2:]))[0])
         self.assertIn('panic', self.command(1, file=text(fault, panic))[0])         # the last one
+            # 마지막 항목
         self.assertIn('fault', self.command(1, file=text(fault, *panic.splitlines(keepends=True)[:1]))[0])       # the last whole one
+            # 마지막 온전한 기록
         self.assertIn('fault', self.command(1, file=text(*lines[1:], *lines[:-1]))[0])                          # two pieces
+            # 조각 두 개
         self.assertIn('fault', self.command(1, file=text(*reversed(lines)))[0])
         broken = lines[1][:12] + (b'0' if lines[1][12:13] != b'0' else b'1') + lines[1][13:]
         for parts, why in ((lines[:1] + lines[2:], 'damaged: some of its lines are missing'), ([lines[0], broken] + lines[2:], 'missing'),
@@ -221,6 +229,7 @@ class Names(CrashTest):
     def build(self, name, build_id=ID):
         source = self.write('names.c', SOURCE)
         path = self.write(name, b'')                                # makes its directory, too
+            # 디렉터리도 만든다.
         subprocess.run([GCC, '-mcpu=cortex-m3', '-mthumb', '-O2', '-g', '-ffreestanding', '-fno-inline', '-fno-reorder-functions', '-fno-toplevel-reorder',
                         '-nostdlib', '-Ttext=0x10000000', f'-Wl,--build-id=0x{build_id.hex()}', source, '-o', path], check=True, timeout=60)
         return path
@@ -240,6 +249,7 @@ class Names(CrashTest):
         elf = self.build('fw.elf')
         at = self.symbols(elf)
         behind = at['behind_it']                                    # the return address of the call that ends last_call()
+            # last_call()의 마지막 호출이 쓰는 반환 주소
         area = self.made(at['never'], [behind | 1, behind, 0x20000001, at['_start'] | 1], lr=behind | 1)
         out, _ = self.command(0, area=area, elf=[elf])
         where, callers = out.split('possible callers')
@@ -247,8 +257,11 @@ class Names(CrashTest):
         self.assertRegex(callers, r'lr +0x%08X  last_call at names\.c:4' % (behind - 2))
         self.assertRegex(callers, r'sp\+0 +0x%08X  last_call at names\.c:4' % (behind - 2))
         self.assertNotIn('sp+4 ', callers)                          # even: no Thumb code
+            # 짝수이므로 Thumb 코드가 아니다.
         self.assertNotIn('sp+8 ', callers)                          # no code
+            # 코드가 없다.
         self.assertRegex(callers, r'sp\+12 .* behind_it ')          # it ends where _start begins
+            # _start가 시작하는 위치에서 끝난다.
         got = json.loads(self.command(0, area=area, elf=[elf], json=True)[0])
         self.assertEqual([w['what'] for w in got['callers']], ['lr', 'sp+0', 'sp+12'])
         aux = [(CAUSE, 4), (FLAGS, 0), (44, struct.pack('<I', behind | 1))]
@@ -260,6 +273,7 @@ class Names(CrashTest):
         for given in dict(elf=[wrong]), {}:
             out, err = self.command(1, area=area, **given)
             self.assertIn('pc 10000000', out)                       # the registers are there all the same
+                # 그래도 레지스터는 남아 있다.
             self.assertNotIn('never', out)
             self.assertIn(f'no ELF file with the build id {ID[:8].hex()}', err)
         self.assertIn('never at', self.command(0, area=area, elf=[wrong, right])[0])

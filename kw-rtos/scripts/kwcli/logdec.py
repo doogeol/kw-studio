@@ -13,16 +13,22 @@ from .mline import Line, Reader, Text
 from .run import Stop
 
 LEVELS = ('err', 'wrn', 'inf', 'dbg')               # KW_LOG_*_LEVEL - 1
+                                                    # KW_LOG_*_LEVEL에서 1을 뺀 값
 GONE, BOOT = 1, 2                                   # KW_LOG_FMT_*
+                                                    # KW_LOG_FMT_* 서식
 SECTION = '.kw_logstr'
 TICK_BITS = 23                                      # of the tick in a record, and in a line $KH
+                                                    # 기록과 $KH 행에 있는 tick의 값
 DISORDER = 1024                                     # a record may be older than the one before it by less ticks than that
+                                                    # 기록이 앞 기록보다 오래됐어도 두 기록의 tick 차이는 이 값보다 작을 수 있다.
 CONVERSION = re.compile(r'%(?:(%)|([-+ #0]*)(\d*)(?:\.(\d*))?([diuxXcps]))')
 ANSWER = 3.0                                        # seconds in which a device names its image
+                                                    # 장치가 이미지 이름을 알리는 시간(초)
 SHF_ALLOC = 2
 
 
 # ---- texts
+# 텍스트
 
 class Texts:
     """The texts of one image: a kwelf.Elf, or None."""
@@ -79,6 +85,7 @@ def fill(form, values, texts):
 
 
 # ---- records
+# 기록
 
 class Clock:
     """The time of the history: 23 bits of ticks per record, whose clock may be that of a run before. It counts from the start
@@ -107,6 +114,7 @@ class Decoder:
     def __init__(self, files, resets, say):
         self.files, self.resets, self.say = files, resets, say
         self.known = {}                                     # first bytes of a build id -> (Texts, tick_hz or None)
+                                                            # 빌드 ID의 앞부분 바이트별 (Texts, tick_hz 또는 None)
         self.build, self.texts, self.tick_hz = b'', Texts(None), None
         self.history = Clock()
         self.told = set()
@@ -184,6 +192,7 @@ def shown(e):
 
 
 # ---- the command
+# 명령
 
 def entries(device, decoder, history=False, damage=None):
     """The entries of a device or of a captured console, until the stream ends. A device is asked for its image first; what it
@@ -194,6 +203,7 @@ def entries(device, decoder, history=False, damage=None):
     dropped = 0
     if not isinstance(device, FileLink):
         device.write(b'\x03version\r')                      # Ctrl-C: what somebody has typed before is dropped
+                                                            # Ctrl-C를 누르면 앞서 입력한 내용은 버린다.
         waiting = []
     while True:
         data = device.read(0.2)

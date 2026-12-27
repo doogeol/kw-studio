@@ -1,6 +1,7 @@
-/* Devices of tests/drivers/serial: an overlay of boards/sim/board.dts. */
+/* Devices of tests/drivers/serial: an overlay of boards/sim/board.dts.
+ * tests/drivers/serial의 장치다. boards/sim/board.dts의 오버레이다. */
 / {
-	kw,placeholder;			/* the model UART is no real hardware */
+	kw,placeholder;			/* the model UART is no real hardware / 모델 UART는 실제 하드웨어가 아니다. */
 
 	aliases {
 		uart0 = &uart0;
@@ -42,7 +43,8 @@
 		hw-flow-control;
 	};
 
-	/* Its clock controller fails: this port is never probed. */
+	/* Its clock controller fails: this port is never probed.
+	 * 클록 컨트롤러가 실패해 이 포트는 probe하지 않는다. */
 	uart2: serial@3000 {
 		compatible = "kw,placeholder-uart";
 		reg = <0x3000 0x10>;
@@ -50,7 +52,8 @@
 		clocks = <&badclk 0>;
 	};
 
-	/* Its clock is too slow for the speed: probe() fails. */
+	/* Its clock is too slow for the speed: probe() fails.
+	 * 지정한 속도를 내기에 클록이 너무 느려 probe()가 실패한다. */
 	uart3: serial@4000 {
 		compatible = "kw,placeholder-uart";
 		reg = <0x4000 0x10>;

@@ -14,6 +14,7 @@ from kwcli import link, mline                                                   
 from kwcli.run import end_group                                                 # noqa: E402
 
 STEPS = 400_000_000                                     # 4 s of the chip, most of them asleep
+                                                        # 칩에서 4초이며 대부분 잠들어 있다.
 ELF, DT = '', ''
 
 
@@ -42,11 +43,13 @@ class Runner(unittest.TestCase):
         self.assertEqual(err, '')
         self.run_it(b'quit 0\r')
         self.run_it(b'quit 256\r', status=1)            # not 0, whatever fits into a status
+                                                        # 상태 코드에 들어가는 값 중 0 이외의 값
 
     def test_first_start(self):
         out, _ = self.run_it(b'starts\rquit 0\r')
         line, = mline.lines(out)
         self.assertEqual((line.type, line.fields), ('Z', ['1', '1', mline.Text('one\ntwo')]))   # power-on
+            # 전원 켜기
 
     def test_ends(self):
         for text, options, status, message in ((b'', (), 124, 'stopped after 3000000 steps'),
@@ -124,6 +127,7 @@ class Runner(unittest.TestCase):
             until(b'send 1280 bytes\r\n')
             device.write(data[:700])
             self.assertEqual(device.read(2), b'')       # below the 3 s, which last a fraction of it on an unpaced simulator
+                                                        # 3초 미만이다. 속도 제한이 없는 시뮬레이터에서는 실제로 그보다 훨씬 짧다.
             device.write(data[700:])
             self.assertIn(b'1280 bytes, crc %08x' % zlib.crc32(data), until(b'kw> '))
             device.write(b'starts\r')

@@ -29,6 +29,7 @@ class Memory:
     """Memory system of the reference: only what is mapped answers, ROM refuses writes, the device records accesses."""
 
     def __init__(self, *regions):                 # (base, bytearray, writable)
+                                                  # (시작 주소, 바이트 배열, 쓰기 가능 여부)
         self.regions, self.log = regions, []
 
     def _find(self, address, size, what):
@@ -57,6 +58,7 @@ class Memory:
 
     def fetch(self, address):
         if address >> 29 in (0b010, 0b101, 0b110, 0b111):                 # DefaultPermissions(): XN
+            # DefaultPermissions()에서 XN으로 설정한다.
             raise MemFault(f"execute never {address:#x}")
         return int.from_bytes(self.read_code(address), 'little')
 
@@ -93,6 +95,7 @@ class World:
         cpu = self.cpu
         self.machine.reset()
         for number in sorted(core.active, reverse=True):                  # ascending priority: SVCall, then NMI
+            # 우선순위가 낮은 순으로 SVCall, NMI다.
             cpu.set_pending(number - 16)
             self.machine.step()
         cpu.control = core.nPRIV | core.SPSEL << 1
@@ -152,6 +155,7 @@ class Report(harness.Group):
 
     def mismatch(self, kind, example):
         kind = re.sub(r'\b(0x)?[0-9a-f]{4,8}\b', '#', kind)               # numbers belong to the example
+            # 예제에서 쓰는 번호다.
         self.failures += 1
         self.kinds[kind] += 1
         self.examples.setdefault(kind, example)
@@ -170,6 +174,7 @@ def any_value(rng, ram_size=RAM_SIZE):
     if kind < 0.28:
         return rng.choice(BOUNDARY)
     if kind < 0.60:                               # RAM, mostly aligned, sometimes just outside
+                                                  # 대부분 정렬된 RAM 주소를 쓰고 가끔 경계를 조금 벗어난다.
         return (RAM + 4 * rng.randrange(-4, ram_size // 4 + 4) + rng.choice((0, 0, 0, 0, 0, 0, 1, 2, 3))) % 2 ** 32
     if kind < 0.68:
         return DEVICE + 4 * rng.randrange(DEVICE_SIZE // 4) + rng.choice((0, 0, 0, 1, 2))

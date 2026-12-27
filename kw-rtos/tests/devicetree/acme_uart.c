@@ -1,5 +1,6 @@
 /* A serial driver of a root outside the tree, for the tests of derived chips and boards: it compiles and links, and its
- * devices answer "no such device". */
+ * devices answer "no such device".
+ * 파생 칩과 보드 테스트용으로 트리 외부 루트에 둔 직렬 드라이버다. 컴파일과 링크가 되며 장치는 "해당 장치 없음"으로 응답한다. */
 #include "serial/acme_uart.h"
 #include <kw/dtcfg/acme_uart.h>
 

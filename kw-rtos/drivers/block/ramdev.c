@@ -2,7 +2,10 @@
  * own.
  *
  * No lock: a call copies and is done, and it changes nothing but the blocks it names. Calls on the same blocks at the same
- * time, one of them a write, leave or read a mixture; a file system above serialises its own. */
+ * time, one of them a write, leave or read a mixture; a file system above serialises its own.
+ * ramdev 드라이버는 "block" 클래스의 RAM 디스크다. 크기는 KW_CFG_RAMDISK_BYTES이며 "kw,ramdisk" 노드마다 별도 메모리를 둔다.
+ * 호출은 복사로 끝나고 지정한 블록만 바꾸므로 락이 없다. 같은 블록을 동시에 접근할 때 한쪽이 쓰기라면 내용이 섞이거나 섞인
+ * 값을 읽을 수 있다. 상위 파일 시스템은 자체적으로 접근을 직렬화한다. */
 #include <string.h>
 #include <kw/drivers/block.h>
 #include "block/ramdev.h"
@@ -18,7 +21,8 @@ static int ramdev_check(const struct kw_device *dev, uint32_t block, const void 
     return buf == NULL || !KW_GUARD_CHECK(RAMDEV_L2, kw_span_ok(block, count, BLOCKS)) ? KW_EINVAL : KW_OK;
 }
 
-/* Directly in front of the copy: the bytes, in the array itself. */
+/* Directly in front of the copy: the bytes, in the array itself.
+ * 복사 직전에 배열 자체에서 실제 바이트를 확인한다. */
 static int ramdev_issue(uint32_t block, uint32_t count, uint32_t *at, uint32_t *bytes)
 {
     if (KW_GUARD_CHECK(RAMDEV_L4, kw_span_mul(block, RAMDEV_BLOCK, at) && kw_span_mul(count, RAMDEV_BLOCK, bytes) &&

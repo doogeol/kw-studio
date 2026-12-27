@@ -23,6 +23,7 @@ FILES = {
     'soc/later/soc.dtsi': '#include <kwref_arm/soc.dtsi>\n/ { kw,rom-version = <9>; };\n',
     'boards/later/board.cmake': 'set(KW_BOARD_BASE ref_m0)\nset(KW_SOC later)\n'}
 # each changes the ROM: the order of the media, a hook, the start code, a hook of the board
+# 매체 순서, 훅, 시동 코드, 보드의 훅은 각각 ROM을 바꾼다
 LATER = (
     ('boards/later/board.dts', '#include <ref_m0/board.dts>\n/ { chosen { kw,boot-media = <3 1>; }; };\n'),
     ('soc/later/kw_soc.h', '#ifndef KW_SOC_LATER_H\n#define KW_SOC_LATER_H\n#include <kwref_arm/kw_soc.h>\n'
@@ -63,12 +64,14 @@ class LaterFiles(unittest.TestCase):
         roms = [self.rom('first')]
         for path, text in LATER:
             time.sleep(1.1)                             # make compares whole seconds on some systems
+                                                        # 일부 시스템에서 make는 초 단위 정수만 비교한다
             self.write(path, text)
             roms.append(self.rom('first'))
             self.assertNotIn(roms[-1], roms[:-1], 'the build did not see ' + path)
         self.configure('second')
         self.assertEqual(self.rom('second'), roms[-1])
         for path, _ in LATER[::-1]:                     # and back again, step by step
+                                                        # 다시 한 단계씩 되돌린다
             time.sleep(1.1)
             os.remove(os.path.join(self.root, path))
             roms.pop()

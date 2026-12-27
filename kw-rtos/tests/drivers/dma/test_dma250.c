@@ -1,4 +1,5 @@
-/* The cases of the DMA-250 alone. */
+/* The cases of the DMA-250 alone.
+ * DMA-250 전용 테스트 */
 #include <string.h>
 #include <kw/dtcfg/dma250.h>
 #include "bench_dma250.h"
@@ -10,9 +11,10 @@
 #define DATA    ((struct dma250_data *)DMA->data)
 #define CH(n)   (0x1000u + 0x100u * (n))
 #define CTXERR  (1u << 20)
-#define CHUNK   65280u          /* units of one command */
+#define CHUNK   65280u          /* units of one command / 명령 하나의 단위 수 */
 
-/* ---- the register accesses of the driver ---- */
+/* ---- the register accesses of the driver ----
+ * 드라이버의 레지스터 접근 */
 struct access { uint32_t off, value; };
 static struct access writes[512];
 static uint32_t nwrites;
@@ -34,7 +36,8 @@ static void record(void)
     kw_sim_watch(watch, NULL);
 }
 
-/* 1: the driver has written these registers and no others, in this order, since record(). */
+/* 1: the driver has written these registers and no others, in this order, since record().
+ * 1이면 record() 이후 드라이버가 이 레지스터들에만 이 순서로 썼다. */
 static int wrote(const struct access *expected, uint32_t n)
 {
     kw_sim_watch(NULL, NULL);
@@ -42,7 +45,8 @@ static int wrote(const struct access *expected, uint32_t n)
 }
 #define WROTE(...) wrote((const struct access[]){ __VA_ARGS__ }, sizeof((const struct access[]){ __VA_ARGS__ }) / sizeof(struct access))
 
-/* A build whose probe may fail: a new world without the checks of fresh(). */
+/* A build whose probe may fail: a new world without the checks of fresh().
+ * probe가 실패할 수 있는 구성이라 fresh()의 검사 없이 새 환경을 만든다. */
 static void world(uint32_t variant)
 {
     dma_bench_fault(DMA_FAULT_NONE, 0u);
@@ -58,7 +62,8 @@ static int copy(uint32_t chan, const struct suite_bus *b, uint32_t at, uint32_t 
     return kw_dma_start(DMA, chan, &x);
 }
 
-/* ---- what a start writes ---- */
+/* ---- what a start writes ----
+ * 시작할 때 쓰는 값 */
 static void test_registers(void)
 {
     const uint32_t chan = dma_bench_caps.dev_chan, reg = KW_DT_DMADEV0_REG_BASE;
@@ -92,7 +97,8 @@ static void test_registers(void)
     CHECK(launch(chan, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, KW_DMA_F_SRC_FIXED) == KW_OK);
     CHECK(MODEL->ch[1].inc == 0x00010000u && MODEL->ch[1].srccfg == 0xC00u && MODEL->ch[1].dstcfg == 0x000F0C44u);
     CHECK(kw_dma_stop(DMA, chan, NULL) == KW_OK);
-    /* the priority is the request number, and there are 16 */
+    /* the priority is the request number, and there are 16
+     * 우선순위는 요청 번호이며 16개가 있다. */
     CHECK(kw_dma_release(DMA, chan) == KW_OK);
     claim(chan, 15u);
     CHECK(launch(chan, KW_DMA_MEM_TO_MEM, &b, 1u, 0u, 0u) == KW_OK && MODEL->ch[1].ctrl == 0x002002F0u);
@@ -105,7 +111,8 @@ static void test_registers(void)
     finish();
 }
 
-/* No register is trusted to hold what a reset or the last transfer has left in it. */
+/* No register is trusted to hold what a reset or the last transfer has left in it.
+ * 리셋이나 마지막 전송이 남긴 값이 어떤 레지스터에도 그대로 남아 있다고 가정하지 않는다. */
 static void test_poison(void)
 {
     const uint32_t chan = dma_bench_caps.dev_chan;
@@ -128,7 +135,8 @@ static void test_poison(void)
     finish();
 }
 
-/* ---- more units than one command holds ---- */
+/* ---- more units than one command holds ----
+ * 한 명령이 담을 수 있는 양보다 많은 단위 */
 static void test_long(void)
 {
     const uint32_t chan = dma_bench_caps.mem_chan, len = 70000u;
@@ -146,7 +154,8 @@ static void test_long(void)
     CHECK(kw_dma_status(DMA, chan, &left) == KW_DMA_BUSY && left == len - CHUNK + 1u && nwrites == 0u);
     dma_bench_step(1u);
     CHECK(kw_dma_status(DMA, chan, &left) == KW_DMA_BUSY && left == len - CHUNK && cb.calls == 0u);
-    /* only the size is written again: the addresses stand behind the first command */
+    /* only the size is written again: the addresses stand behind the first command
+     * 주소는 첫 명령의 끝을 가리키므로 크기만 다시 쓴다. */
     CHECK(WROTE({ CH(chan) + 4u, 1u << 16 }, { CH(chan) + 0x20u, 0x12701270u }, { CH(chan), 1u }));
     dma_bench_step(100u);
     CHECK(kw_dma_status(DMA, chan, &left) == KW_DMA_BUSY && left == len - CHUNK - 100u);
@@ -155,7 +164,8 @@ static void test_long(void)
     unmap_both(&b);
     CHECK(arrived(len, len + 64u));
 
-    /* a stop anywhere; the handler has served the end of the first command, or it has not */
+    /* a stop anywhere; the handler has served the end of the first command, or it has not
+     * 어느 위치에서든 정지한다. 핸들러가 첫 명령의 끝을 이미 처리했을 수도 있고 아직일 수도 있다. */
     for (i = 0; i < 2u * (sizeof stops / sizeof stops[0]); i++) {
         b = map_both(len);
         cb_clear();
@@ -175,7 +185,8 @@ static void test_long(void)
     finish();
 }
 
-/* ---- errors ---- */
+/* ---- errors ----
+ * 오류 */
 #if KW_CFG_DRIVER_DEBUG
 #define ERRINFO(v) (DATA->errinfo == (v))
 #else
@@ -199,7 +210,8 @@ static void test_errors(void)
     CHECK(launch(chan, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
     dma_bench_run();
     CHECK(cb.calls == 1u && cb.status == KW_EIO && ERRINFO(0x02000002u) && MODEL->ch[chan].enabled == 0u);
-    /* an error in the second command of a transfer */
+    /* an error in the second command of a transfer
+     * 전송의 두 번째 명령에서 오류 발생 */
     unmap_both(&b);
     b = map_both(70000u);
     dma_bench_fail(b.src + CHUNK + 5u, 1u);
@@ -212,7 +224,8 @@ static void test_errors(void)
     finish();
 }
 
-/* ---- the context memory ---- */
+/* ---- the context memory ----
+ * 문맥 메모리 */
 static void test_context(void)
 {
     struct kw_device dev = *DMA;
@@ -225,17 +238,20 @@ static void test_context(void)
     if (cfg.ctx_base == 0u) {
         CHECK(MODEL->context_writes == 0u && bench_dma250_context.nwritten == 0u);
     } else {
-        CHECK(MODEL->context_writes == 1u && MODEL->cntxbase == 0x28000u);         /* as in dma250.overlay.dts */
+        CHECK(MODEL->context_writes == 1u && MODEL->cntxbase == 0x28000u);         /* as in dma250.overlay.dts
+             * dma250.overlay.dts와 같다. */
         for (i = 0; i < RAM_MODEL_SIZE; i++)
             set += bench_dma250_context.byte[i] != 0xA5u;
         CHECK(bench_dma250_context.nwritten == 64u * 32u && set == 64u * 32u && bench_dma250_context.nread == 0u);
-        /* one byte is missing */
+        /* one byte is missing
+         * 한 바이트가 부족하다. */
         dev.cfg = &cfg;
         cfg.ctx_size = 64u * 32u - 1u;
         CHECK(dma250_hw_init(&dev) == KW_EINVAL && MODEL->context_writes == 1u);
         cfg.ctx_size++;
         CHECK(dma250_hw_init(&dev) == KW_OK);
-        /* the RAM is not there: a derived chip with less of it that has kept the address */
+        /* the RAM is not there: a derived chip with less of it that has kept the address
+         * RAM이 더 적은 파생 칩이 주소를 그대로 써서 이 위치에 RAM이 없다. */
         world(DMA250_NO_CONTEXT_RAM);
         CHECK(kw_dev_is_ready(DMA));
         for (i = 0; i < 2u; i++) {
@@ -253,7 +269,8 @@ static void test_context(void)
     CHECK(kw_sim_violations == 0u);
 }
 
-/* ---- the clock ---- */
+/* ---- the clock ----
+ * 클록 */
 #define GATED(on) (NODE->res.clk.dev == NULL || bench_dma250_clock() == (on))
 static void test_clock(void)
 {
@@ -263,7 +280,7 @@ static void test_clock(void)
     fresh(0u, 0u);
     CHECK(GATED(1) && kw_pm_suspend() == KW_OK && GATED(0) && MODEL->ctrl == 0u);
     CHECK(kw_pm_resume() == 0 && GATED(1) && MODEL->ctrl == 0x80000001u);
-    if (NODE->res.clk.dev != NULL) {            /* a clock that does not exist */
+    if (NODE->res.clk.dev != NULL) {            /* a clock that does not exist / 존재하지 않는 클록 */
         dev.cfg = &cfg;
         cfg.res.clk.id = 7u;
         dma_bench_fault(DMA_FAULT_NONE, 0u);
@@ -273,7 +290,8 @@ static void test_clock(void)
     CHECK(GATED(0));
 }
 
-/* ---- what the probe finds ---- */
+/* ---- what the probe finds ----
+ * probe에서 확인하는 내용 */
 static void test_probe(void)
 {
     struct suite_bus b;
@@ -292,13 +310,15 @@ static void test_probe(void)
     CHECK(kw_dev_error(DMA) == KW_ENODEV && dma_bench_writes() == 0u && GATED(0));
     world(DMA250_NEVER_STOPS);
     CHECK(kw_dev_error(DMA) == KW_EIO && MODEL->context_writes == 0u && kw_sim_violations == 0u && GATED(0));
-    /* an earlier image has used every channel, also those that this one has no slot for: no line stays up */
+    /* an earlier image has used every channel, also those that this one has no slot for: no line stays up
+     * 이전 이미지가 현재 이미지에 slot이 없는 채널까지 모두 썼다. 올라간 채 남은 선은 없다. */
     fresh(DMA250_LEFT_FLAGS, 0u);
     for (chan = 0u; chan < MODEL->nchan; chan++)
         CHECK((MODEL->ch[chan].status & 0x000F0000u) == 0u);
     CHECK(dma_bench_line() == 0 && kw_irq_spurious == 0u);
     finish();
-    /* a context error from before: the first transfer works */
+    /* a context error from before: the first transfer works
+     * 이전부터 문맥 오류가 있어도 첫 전송이 동작한다. */
     fresh(DMA250_STALE_ERROR, 0u);
     claim(0u, 0u);
     b = map_both(64u);
@@ -309,7 +329,8 @@ static void test_probe(void)
     finish();
 }
 
-/* ---- the hardware is faster or slower than the driver ---- */
+/* ---- the hardware is faster or slower than the driver ----
+ * 하드웨어가 드라이버보다 빠르거나 느린 경우 */
 static void test_pace(void)
 {
     const uint32_t chan = dma_bench_caps.mem_chan;
@@ -331,7 +352,8 @@ static void test_pace(void)
             CHECK(arrived(len, len + 64u));
         }
     }
-    /* a command that has raised DONE and does not end */
+    /* a command that has raised DONE and does not end
+     * DONE을 올렸지만 끝나지 않는 명령 */
     dma250_model_eager(MODEL, 0);
     b = map_both(64u);
     cb_clear();
@@ -343,7 +365,9 @@ static void test_pace(void)
     CHECK(cb.calls == 1u && cb.status == KW_EIO && MODEL->ch[chan].enabled == 0u);
     unmap_both(&b);
     /* The same, and the channel does not confirm the stop: it may still use the buffers, so nobody is told that it has
-     * ended. The stop of the consumer meets the same, until the hardware gives in. */
+     * ended. The stop of the consumer meets the same, until the hardware gives in.
+     * 위와 같고 채널이 정지를 확인해 주지 않는다. 아직 버퍼를 쓸 수 있어 아무에게도 완료를 알리지 않는다. 사용자가 정지를
+     * 요청해도 하드웨어가 응할 때까지 결과는 같다. */
     b = map_both(64u);
     cb_clear();
     dma_bench_step(0u);
@@ -356,7 +380,8 @@ static void test_pace(void)
     dma_bench_stuck(0);
     CHECK(kw_dma_stop(DMA, chan, NULL) == KW_OK && cb.calls == 0u && dma_bench_written() == 4u);
     unmap_both(&b);
-    /* a channel that somebody else has switched on is left alone */
+    /* a channel that somebody else has switched on is left alone
+     * 다른 주체가 켠 채널은 그대로 둔다. */
     b = map_both(64u);
     MODEL->ch[chan].enabled = 1;
     record();
@@ -367,7 +392,8 @@ static void test_pace(void)
     finish();
 }
 
-/* ---- a second transfer does not wait for its turn with the channel number ---- */
+/* ---- a second transfer does not wait for its turn with the channel number ----
+ * 두 번째 전송은 채널 번호를 쥐고 차례를 기다리지 않는다. */
 static void test_channels(void)
 {
     const uint32_t last = dma_bench_caps.nchan - 1u;
@@ -392,8 +418,10 @@ static void test_channels(void)
     finish();
 }
 
-/* ---- an error of the context memory ---- */
-static uint32_t frame_writes_before;            /* writes to a channel frame while the unit's flag was still set */
+/* ---- an error of the context memory ----
+ * 문맥 메모리 오류 */
+static uint32_t frame_writes_before;            /* writes to a channel frame while the unit's flag was still set
+                                                 * 장치 플래그가 아직 켜진 상태에서 채널 프레임에 쓴 횟수 */
 static void order(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
 {
     (void)arg;
@@ -403,7 +431,8 @@ static void order(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int
         frame_writes_before++;
 }
 
-/* Channel 0 copies in one command, channel 1 waits for the peripheral, channel 2 is in the first of two commands. */
+/* Channel 0 copies in one command, channel 1 waits for the peripheral, channel 2 is in the first of two commands.
+ * 채널 0은 명령 하나로 복사하고 채널 1은 주변 장치를 기다리며 채널 2는 두 명령 중 첫 번째를 실행 중이다. */
 static struct suite_bus three(void)
 {
     struct suite_bus b;
@@ -454,7 +483,8 @@ static void test_context_error(void)
             CHECK(kw_dma_status(DMA, chan, NULL) == KW_EIO);
         three_end(&b);
     }
-    /* A context error invalidates the other channels even when their stops finish after the handler. */
+    /* A context error invalidates the other channels even when their stops finish after the handler.
+     * 문맥 오류는 다른 채널들의 정지가 핸들러 뒤에 끝나더라도 그 채널들을 무효화한다. */
     b = three();
     dma_bench_stuck(1);
     dma250_model_ctxerr(MODEL, 0u);
@@ -466,7 +496,9 @@ static void test_context_error(void)
         CHECK(kw_dma_stop(DMA, chan, &left) == KW_EIO && left == 0x5A5Au);
     three_end(&b);
     /* A stop that is not confirmed, before the handler: an error stays pending for the next one. DONE is dropped: the handler
-     * must not start the second command of channel 2. */
+     * must not start the second command of channel 2.
+     * 핸들러 전에 정지를 확인하지 못했다. 다음 처리를 위해 오류는 남기고 DONE은 지운다. 핸들러가 채널 2의 두 번째 명령을
+     * 시작하면 안 된다. */
     b = three();
     dma_bench_hold(1);
     dma_bench_stuck(1);
@@ -481,18 +513,22 @@ static void test_context_error(void)
     CHECK(kw_dma_stop(DMA, 1u, NULL) == KW_OK);
     left = 0x5A5Au;
     three_end(&b);
-    /* A stop comes before the handler, on the channel with the only interrupt: the others still learn of it. */
+    /* A stop comes before the handler, on the channel with the only interrupt: the others still learn of it.
+     * 유일한 인터럽트가 있는 채널에 핸들러보다 정지가 먼저 온다. 다른 채널에도 여전히 통지된다. */
     b = three();
     dma_bench_hold(1);
     dma250_model_ctxerr(MODEL, 1u);
     kw_sim_time_advance(2u);
     CHECK(kw_dma_stop(DMA, 1u, &left) == KW_EIO && left == 0x5A5Au && cb.calls == 0u);
-    CHECK(copy(1u, &b, 0u, 64u) == KW_EIO);             /* it would be stopped at once, and nobody would know */
-    CHECK(kw_dma_stop(DMA, 0u, &left) == KW_EIO);       /* stopped by the error: what it shows is not to be trusted */
+    CHECK(copy(1u, &b, 0u, 64u) == KW_EIO);             /* it would be stopped at once, and nobody would know
+                                                         * 즉시 멈추고 아무도 알지 못하게 된다. */
+    CHECK(kw_dma_stop(DMA, 0u, &left) == KW_EIO);       /* stopped by the error: what it shows is not to be trusted
+                                                         * 오류로 멈췄으므로 표시된 값을 신뢰할 수 없다. */
     dma_bench_hold(0);
     CHECK(cb.calls == 1u && kw_dma_status(DMA, 2u, NULL) == KW_EIO);
     three_end(&b);
-    /* nobody else runs, and nobody has served the interrupt: the next transfer works */
+    /* nobody else runs, and nobody has served the interrupt: the next transfer works
+     * 다른 전송이 없고 인터럽트도 아직 처리되지 않았다. 다음 전송은 동작한다. */
     b = three();
     dma_bench_hold(1);
     dma250_model_ctxerr(MODEL, 0u);
@@ -500,10 +536,11 @@ static void test_context_error(void)
     for (chan = 0; chan < 3u; chan++)
         CHECK(kw_dma_stop(DMA, chan, NULL) == KW_EIO);
     CHECK(copy(0u, &b, 0u, 64u) == KW_OK && (MODEL->status & CTXERR) == 0u);
-    CHECK(kw_dma_wait(DMA, 0u, 100u) == KW_ETIMEOUT);   /* the budget is 0; no error */
+    CHECK(kw_dma_wait(DMA, 0u, 100u) == KW_ETIMEOUT);   /* the budget is 0; no error / 허용량은 0이다. 오류가 없다. */
     dma_bench_hold(0);
     three_end(&b);
-    /* the driver goes with the error pending: the next one finds a clean controller */
+    /* the driver goes with the error pending: the next one finds a clean controller
+     * 처리하지 않은 오류를 남기고 드라이버를 제거해도 다음 드라이버는 깨끗한 컨트롤러를 받는다. */
     b = three();
     dma_bench_hold(1);
     dma250_model_ctxerr(MODEL, 0u);
@@ -517,7 +554,8 @@ static void test_context_error(void)
         CHECK((MODEL->ch[chan].status & 0x000F0000u) == 0u);
 }
 
-/* ---- requests of a peripheral ---- */
+/* ---- requests of a peripheral ----
+ * 주변 장치의 요청 */
 static void test_blocks(void)
 {
     const uint32_t chan = dma_bench_caps.dev_chan;
@@ -541,14 +579,16 @@ static void test_blocks(void)
         CHECK(launch(chan, KW_DMA_MEM_TO_DEV, &b, 4u, burst, 0u) == KW_OK && MODEL->ch[chan].dsttrig == (0xA00u | (burst - 1u) << 16));
         CHECK(kw_dma_stop(DMA, chan, NULL) == KW_OK);
     }
-    /* 8 units for a request: 11 units in the FIFO are one block, and three that wait */
+    /* 8 units for a request: 11 units in the FIFO are one block, and three that wait
+     * 요청당 8단위다. FIFO의 11단위 중 한 블록을 처리하고 세 단위는 대기한다. */
     CHECK(launch(chan, KW_DMA_DEV_TO_MEM, &b, 4u, 8u, 0u) == KW_OK);
     dmadev_shape(&dma_bench_dev, 4u, 16u, 8u);
     CHECK(dmadev_feed(&dma_bench_dev, src, 11u) == 11u);
     dma_bench_run();
     CHECK(kw_dma_status(DMA, chan, &left) == KW_DMA_BUSY && left == 4u * 92u);
     CHECK(kw_dma_stop(DMA, chan, &left) == KW_OK && left == 4u * 92u);
-    /* a peripheral that asks for single units only gets nothing while a whole block is left */
+    /* a peripheral that asks for single units only gets nothing while a whole block is left
+     * 단일 단위만 요청하는 주변 장치는 한 블록 이상 남아 있는 동안 아무것도 받지 못한다. */
     dma250_model_single_only(MODEL, 1);
     CHECK(launch(chan, KW_DMA_DEV_TO_MEM, &b, 4u, 8u, 0u) == KW_OK);
     dma_bench_run();
@@ -578,7 +618,8 @@ static void test_no_triggers(void)
     finish();
 }
 
-/* ---- rings ---- */
+/* ---- rings ----
+ * 링 */
 #if KW_CFG_DMA_CYCLIC
 static void test_ring_registers(void)
 {
@@ -589,13 +630,14 @@ static void test_ring_registers(void)
     fresh(0u, 0u);
     claim(chan, 0u);
     b = map_both(CHUNK + 1u);
-    CHECK(launch(chan, KW_DMA_MEM_TO_MEM, &b, 1u, 0u, KW_DMA_F_CYCLIC) == KW_EINVAL);      /* more than one command */
+    CHECK(launch(chan, KW_DMA_MEM_TO_MEM, &b, 1u, 0u, KW_DMA_F_CYCLIC) == KW_EINVAL);      /* more than one command
+         * 명령이 여러 개다. */
     unmap_both(&b);
     b = map_both(256u);
     CHECK(launch(chan, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, KW_DMA_F_CYCLIC) == KW_OK);
     CHECK(MODEL->ch[chan].autocfg == 0x00010000u && (MODEL->ch[chan].ctrl & 0x007C0000u) == 0x007C0000u);
     for (round = 1u; round <= 5u; round++) {
-        dma_bench_run();                        /* launch() has filled the first round */
+        dma_bench_run();                        /* launch() has filled the first round / launch()가 첫 바퀴를 채웠다. */
         CHECK(cb.calls == round && kw_dma_status(DMA, chan, &left) == KW_DMA_BUSY && left == 256u);
         CHECK(dmadev_feed(&dma_bench_dev, src, 64u) == 64u);
     }
@@ -607,7 +649,8 @@ static void test_ring_registers(void)
 static void test_ring_registers(void) { }
 #endif
 
-/* Widths above that of the bus: the driver refuses them, the hardware would only say so after the first request. */
+/* Widths above that of the bus: the driver refuses them, the hardware would only say so after the first request.
+ * 버스보다 넓은 폭은 드라이버에서 거부한다. 하드웨어는 첫 요청 뒤에야 알려 줄 수 있다. */
 static void test_width(void)
 {
     struct suite_bus b;

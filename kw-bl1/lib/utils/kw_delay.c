@@ -1,5 +1,7 @@
 /* kw-bl1: a delay counted in turns of a loop. kw,clock-hz and kw,loop-cycles of the devicetree give the turns of a millisecond;
- * tests/emu/test_waits.py measures it. */
+ * tests/emu/test_waits.py measures it.
+ * kw-bl1은 루프 반복 횟수로 지연 시간을 잰다. devicetree의 kw,clock-hz와 kw,loop-cycles로 1밀리초당 반복 횟수를 구하며
+ * tests/emu/test_waits.py가 측정한다. */
 #include <kw/bl1.h>
 
 void kw_delay_ms(uint32_t ms)

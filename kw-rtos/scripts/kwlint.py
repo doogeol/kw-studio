@@ -32,9 +32,12 @@ from kwelf import (Elf, ElfError, EM_ARM, ET_REL, SHF_ALLOC, SHF_EXECINSTR, SHT_
 
 # special register numbers of MSR / MRS: xPSR views, MSP, PSP, PRIMASK, CONTROL; ARMv7-M adds BASEPRI,
 # BASEPRI_MAX, FAULTMASK
+# MSR / MRS의 특수 레지스터 번호다. xPSR의 각 뷰, MSP, PSP, PRIMASK, CONTROL이 있고 ARMv7-M은 BASEPRI, BASEPRI_MAX, FAULTMASK도
+# 쓴다.
 V6M_SYSM = frozenset((0, 1, 2, 3, 5, 6, 7, 8, 9, 16, 20))
 V7M_SYSM = V6M_SYSM | {17, 18, 19}
 # System control space addresses that ARMv6-M reserves; VTOR and the MPU only on Cortex-M0 (SoC options on M0+)
+# ARMv6-M의 시스템 제어 공간에서 예약한 주소다. VTOR와 MPU는 Cortex-M0에서만 예약한다(M0+에서는 SoC 옵션).
 V6M_RESERVED = {0xE000ED18: 'SHPR1', 0xE000ED28: 'CFSR', 0xE000ED2C: 'HFSR', 0xE000ED34: 'MMFAR', 0xE000ED38: 'BFAR',
                 0xE000ED3C: 'AFSR', 0xE000ED88: 'CPACR', 0xE000EF00: 'STIR', 0xE000EDFC: 'DEMCR'}
 CM0_ABSENT = {0xE000ED08: 'VTOR', 0xE000ED90: 'MPU_TYPE', 0xE000ED94: 'MPU_CTRL', 0xE000ED98: 'MPU_RNR',
@@ -42,11 +45,14 @@ CM0_ABSENT = {0xE000ED08: 'VTOR', 0xE000ED90: 'MPU_TYPE', 0xE000ED94: 'MPU_CTRL'
 
 
 # Handler of every exception of the architecture. An image that has the function must have it in the word of its number.
+# 아키텍처가 정의한 각 예외의 핸들러다. 이미지에 이 함수가 있으면 해당 예외 번호의 워드에 함수가 있어야 한다.
 VECTORS = {1: 'kw_reset', 2: 'NMI_Handler', 3: 'HardFault_Handler', 4: 'MemManage_Handler', 5: 'BusFault_Handler',
            6: 'UsageFault_Handler', 11: 'SVC_Handler', 12: 'DebugMon_Handler', 14: 'PendSV_Handler', 15: 'SysTick_Handler'}
 # Words that belong to no exception; ARMv6-M has no fault but the HardFault.
+# 예외를 배정하지 않은 워드다. ARMv6-M의 결함 예외는 HardFault뿐이다.
 RESERVED = {'v7m': (7, 8, 9, 10, 13), 'v6m': (4, 5, 6, 7, 8, 9, 10, 12, 13)}
 # Entry of an interrupt line (word 16 + line) and of the line of the inter-processor interrupt.
+# 인터럽트 라인(워드 16 + 라인 번호)과 프로세서 간 인터럽트 라인의 항목
 LINE_ENTRY, IPI_ENTRY = 'kw_arm_irq_entry', 'kw_arm_ipi_isr'
 
 
@@ -85,6 +91,7 @@ def check16(hw, isa):
     if isa != 'v6m':
         return None
     if hw >> 10 == 0x11:                                    # 0x4400-0x47FF: high registers, BX, BLX
+                                                            # 0x4400-0x47FF는 상위 레지스터, BX, BLX다.
         kind, hm, hd = hw >> 8 & 3, hw >> 3 & 15, hw >> 4 & 8 | hw & 7
         if kind == 3 and hw & 7:
             return 'BX/BLX with non-zero low bits (UNPREDICTABLE)'
@@ -94,14 +101,17 @@ def check16(hw, isa):
             return 'CMP with two low registers or with PC (UNPREDICTABLE)'
         return 'ADD PC, PC (UNPREDICTABLE)' if kind == 0 and hd == 15 and hm == 15 else None
     if hw >> 12 == 0xB:                                     # miscellaneous
+                                                            # 기타
         kind = hw >> 8 & 15
         if kind in (0, 2, 14):                              # ADD/SUB SP, extend, BKPT
+                                                            # ADD/SUB SP, 확장, BKPT
             return None
         if kind in (4, 5, 12, 13):
             return None if hw & 0x1FF else 'PUSH/POP of no register (UNPREDICTABLE)'
         if kind == 6:
             if hw & 0xFFEF == 0xB662:
                 return None                                 # CPSIE i, CPSID i
+                                                            # CPSIE i, CPSID i 명령
             return 'CPS that changes A or F' if hw & 0xFFE0 == 0xB660 else 'undefined instruction'
         if kind == 10:
             return 'undefined instruction' if hw >> 6 & 3 == 2 else None
@@ -116,6 +126,7 @@ def check32(hw1, hw2, isa):
     sysm = hw2 & 0xFF
     if isa == 'v6m':
         if hw1 & 0xF800 == 0xF000 and hw2 & 0xD000 == 0xD000:       # BL
+            # BL 명령
             return None
         if hw1 & 0xFFF0 == 0xF380 and hw2 & 0xFF00 == 0x8800:
             if sysm not in V6M_SYSM:
@@ -126,8 +137,10 @@ def check32(hw1, hw2, isa):
                 return f'MRS from special register {sysm}, which ARMv6-M does not have'
             return 'MRS to SP or PC (UNPREDICTABLE)' if hw2 >> 8 & 15 in (13, 15) else None
         if hw1 == 0xF3BF and hw2 & 0xFF00 == 0x8F00 and 4 <= hw2 >> 4 & 15 <= 6:    # DSB, DMB, ISB
+            # DSB, DMB, ISB 명령
             return None
         if hw1 & 0xFFF0 == 0xF7F0 and hw2 & 0xF000 == 0xA000:       # UDF.W
+            # UDF.W 명령
             return None
         return '32-bit instruction that ARMv6-M does not have'
     if hw1 & 0xFFF0 == 0xF380 and hw2 & 0xD000 == 0x8000 and sysm not in V7M_SYSM:
@@ -229,6 +242,7 @@ def lint_vectors(elf, symbol, isa, ipi):
         return [f'{base:#010x}: no vector table of 16 words at {symbol}: which object has the section .kw_vectors?']
     words = struct.unpack('<16I', data)
     # LTO may give a function a suffix: name.lto_priv.0
+    # LTO가 함수 이름에 name.lto_priv.0처럼 접미사를 붙일 수 있다.
     functions = {}
     for y in elf.symbols:
         if y.type == STT_FUNC and y.shndx:
@@ -275,6 +289,7 @@ def lint_lines(elf, base, functions, entries, ipi):
 
 
 THIN = 12                               # bytes: push {r4, lr}; bl; movs r0, #n; pop {r4, pc} and one instruction more
+                                        # push {r4, lr}, bl, movs r0, #n, pop {r4, pc}와 명령 하나가 더 차지하는 바이트 수
 
 
 def lint_thin(elf, path):
@@ -292,9 +307,11 @@ def lint_thin(elf, path):
             i = bisect.bisect_right(marks, (at, '~')) - 1
             if i < 0 or marks[i][1] != '$t':
                 break                                       # literals: no code behind them
+                                                            # 리터럴 뒤에는 코드가 없다.
             place = sec.offset + at - (0 if elf.type == ET_REL else sec.addr)
             hw1, hw2 = struct.unpack_from('<HH', elf.data + bytes(4), place)
             if hw1 & 0xFF87 == 0x4780 or wide(hw1) and hw1 >> 11 == 0b11110 and hw2 & 0xD000 == 0xD000:         # BLX, BL
+                # BLX, BL 명령
                 out.append(f'{y.value & ~1:#010x} <{y.name}>: a function of {y.size} bytes that only calls another one: make it '
                            f'inline or an alias (KW_EXPORT_AS), or name it in {path}')
                 break
@@ -322,6 +339,7 @@ def object_symbols(path, program):
             out.append((one, m.group(1), m.group(2)))
     if any(name.startswith('__gnu_lto_') for _, _, name in out):
         # without the plugin an LTO object shows nothing but this marker, and the check would find nothing
+        # 플러그인이 없으면 LTO 오브젝트에는 이 표시만 보여 검사에서 아무것도 찾지 못한다.
         raise ElfError(f'--nm {program}: cannot read objects built with LTO: give the gcc-nm of the compiler')
     return out
 
@@ -337,6 +355,8 @@ def lint_weak(elf, symbols):
 
 # Function: (class of the drivers that may call it, or the function whose object may; what everybody else does). They are in no header for
 # applications, or for the drivers alone, and in no export table; an application of this image could still write the prototype by hand.
+# 함수별로 호출을 허용할 드라이버 종류나 오브젝트에서 호출할 수 있는 함수 이름, 그 밖의 호출자가 할 일을 정한다. 앱 헤더와
+# 드라이버 전용 헤더, 내보내기 테이블에는 없지만 이 이미지의 앱이 직접 원형을 쓸 수 있다.
 DOORS = {'kw_spi_mem_owner': ('flash', 'a flash is reached with the functions of kw/drivers/flash.h'),
          'kw_spi_flash_life': ('flash', 'the driver core starts and stops a flash (kw_pm_suspend(), kw_pm_resume())'),
          'kw_spi_pass': ('spi', 'the bus is used with the functions of kw/drivers/spi.h'),
@@ -400,6 +420,7 @@ def lint_strangers(path, objects):
     """Files that the link has loaded and that are not in the list of objects: none of them may name a function of DOORS. Paths of
     the map are relative to the directory of the link, which is that of this program."""
     # A memory region may have the name LOAD: more than one space behind it.
+    # 메모리 영역 이름도 LOAD일 수 있다. 그 뒤에는 공백이 두 칸 이상이다.
     known = {os.path.realpath(line) for line in read_text(objects).split('\n') if line.strip()}
     files = [m[1] for m in re.finditer(r'^LOAD (\S.*)$', read_text(path), re.M) if m[1] != 'linker stubs']
     if not known & {os.path.realpath(f) for f in files}:
@@ -408,6 +429,7 @@ def lint_strangers(path, objects):
     for name in dict.fromkeys(f for f in files if os.path.realpath(f) not in known):
         if re.search(r'\.(ltrans[0-9]*\.ltrans|debug\.temp|lto)\.o$', name):
             continue                                    # what LTO has made of the objects themselves, most often gone behind the link
+                                                        # LTO가 오브젝트 자체를 변환한 결과로, 대부분 링크 후 사라진다.
         with open(name, 'rb') as f:
             data = f.read()
         out += [f'{name} names {door}(), and it is not an object of this image: {text}' for door, (_, text) in DOORS.items() if door.encode() in data]
@@ -416,6 +438,8 @@ def lint_strangers(path, objects):
 
 # The sources of the eMMC stack that stand in every image with an eMMC, and a function that only they can define: the linker allows
 # one definition that is neither weak nor common. A source without its function, because of an option, uses nothing of the others either.
+# eMMC가 있는 모든 이미지에 들어가는 eMMC 스택 소스와 해당 소스만 정의할 수 있는 함수다. 링커는 weak도 common도 아닌 정의를 하나만
+# 허용한다. 옵션 때문에 함수가 빠진 소스는 다른 소스의 함수도 쓰지 않는다.
 EMMC_HEADER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'include', 'kw', 'emmc.h')
 EMMC_ANCHORS = {'mmc_core.c': 'kw_mmc_owner_request', 'kw_emmc.c': 'kw_emmc_attach', 'kw_emmc_storage.c': 'kw_emmc_read',
                 'kw_emmc_erase.c': 'kw_emmc_erase'}
@@ -434,6 +458,8 @@ def lint_emmc(symbols, path, header):
         return []
     public = set(re.findall(r'\b(kw_emmc_\w+)\s*\(', re.sub(r'/\*.*?\*/', ' ', read_text(header), flags=re.S)))
     has, sole, group = {}, {}, set()                        # what each object defines; what of it no other object can define, too
+                                                            # 각 오브젝트가 정의하는 항목과 그중 다른 오브젝트가 중복 정의할 수
+                                                            # 없는 항목
     for one, letter, name in symbols:
         defined, alone = has.setdefault(one, set()), sole.setdefault(one, set())
         if letter.isupper() and letter != 'U' or letter in 'ui':
@@ -444,13 +470,16 @@ def lint_emmc(symbols, path, header):
     for source in sources:
         base = source.rpartition('/')[2]
         # Not by the path: the build tool may have shortened that to a number.
+        # 빌드 도구가 경로를 숫자로 줄였을 수 있어 경로로 식별하지 않는다.
         sure = {one for one, place in places.items() if place.rpartition('/')[2] == base and
                 (EMMC_ANCHORS.get(base) in sole[one] or sole[one] & drivers)}
         if not sure and base not in EMMC_ANCHORS:           # one more source of a driver has nothing but its path
+                                                            # 드라이버의 추가 소스 하나에는 경로만 있다.
             sure = {one for one, place in places.items() if place.endswith('/' + source.lstrip('/'))}
         group |= sure
     closed = {name: one for one in group for name in has[one] if name not in public}
     tables = {name for driver in drivers for name in (driver, driver[len('kw_drv_'):] + '_api')}       # what a device object points at
+        # 장치 오브젝트가 가리키는 대상
     return [f'{one} uses {name}, which belongs to the eMMC stack ({closed[name].rpartition("/")[2]}): an eMMC is reached with the functions '
             f'of kw/emmc.h' for one, letter, name in symbols if letter in 'Uw' and name in closed and one not in group and
             not (name in tables and 'kw_devices' in sole[one])]

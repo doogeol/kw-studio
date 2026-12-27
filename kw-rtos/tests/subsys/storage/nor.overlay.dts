@@ -1,6 +1,6 @@
 /*
  * One NOR chip without a partition. Behind boards/sim/board.dts and tests/drivers/spi/spi.overlay.dts.
- */
+ * 파티션이 없는 NOR 칩 하나를 둔다. boards/sim/board.dts와 tests/drivers/spi/spi.overlay.dts 뒤에 적용한다. */
 &spi0 {
 	nor0: flash@0 {
 		compatible = "jedec,spi-nor";

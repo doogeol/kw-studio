@@ -1,6 +1,9 @@
 /* Host test: the driver of the UART of Arm's CMSDK, with the serial class on the real kernel. The class itself is tested by
  * test_serial.c; here is what is particular to this block: buffers of one byte, requests that are events, two lines, no
- * bit for an empty shift register. */
+ * bit for an empty shift register.
+ * 실제 커널의 serial 클래스와 함께 Arm CMSDK UART 드라이버를 호스트에서 테스트한다. 클래스 자체는 test_serial.c에서 검사한다.
+ * 여기서는 1바이트 버퍼, 이벤트 방식 요청, 라인 두 개, 시프트 레지스터가 비었음을 나타내는 비트가 없는 점 등 이 블록의 특징을
+ * 검사한다. */
 #include "kw_test_pool.h"
 #include "devicetree_generated.h"
 #include <kw/console.h>
@@ -12,7 +15,8 @@
 #include "serial/cmsdk_uart.h"
 
 const void *kw_mod_base(const void *addr);
-const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
+     * 모든 호출자가 펌웨어다. */
 
 #define UART (&kw_dev_uart0)
 #define RX KW_CFG_SERIAL_RX_RING
@@ -21,7 +25,8 @@ const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* e
 static struct cmsdk_uart_model m;
 static uint8_t out[2000], in[2000];
 
-/* ---- the far end, while the cores run ------------------------------------------------------------------- */
+/* ---- the far end, while the cores run -------------------------------------------------------------------
+ * 코어 실행 중의 통신 상대편 */
 struct far { uint8_t byte; uint8_t *buf; uint32_t n, r; int op; };
 
 static void far_fn(void *arg)
@@ -52,7 +57,8 @@ static uint32_t take_all(uint8_t *b, uint32_t n)
     return got;
 }
 
-/* ---- boot: polled ----------------------------------------------------------------------------------------- */
+/* ---- boot: polled -----------------------------------------------------------------------------------------
+ * 부팅 중에는 폴링 사용 */
 void kw_test_boot(void)
 {
     static struct kw_sim_region r = { KW_DT_UART0_REG_BASE, 0x1000, &cmsdk_uart_model_ops, &m, "uart0" };
@@ -63,7 +69,7 @@ void kw_test_boot(void)
     cmsdk_uart_model_init(&m, &kw_sim_host_env, &cfg);
     CHECK(kw_sim_bus_map(&r) == KW_OK);
     CHECK(kw_dev_init(0) == 0 && kw_dev_is_ready(KW_DT_CONSOLE));
-    CHECK(cmsdk_uart_model_reg(&m, CMSDK_UART_BAUDDIV) == 217u);        /* 25 MHz / 115200 */
+    CHECK(cmsdk_uart_model_reg(&m, CMSDK_UART_BAUDDIV) == 217u);        /* 25 MHz / 115200 / 클록 분주비는 25 MHz / 115200 */
     CHECK(cmsdk_uart_model_reg(&m, CMSDK_UART_CTRL) ==
           (CMSDK_UART_CTRL_TXEN | CMSDK_UART_CTRL_RXEN | (RX > 0 ? CMSDK_UART_CTRL_RXIE : 0u)));
     kw_console_puts("boot\n");
@@ -71,11 +77,13 @@ void kw_test_boot(void)
     CHECK(cmsdk_uart_model_take(&m, b, 8) == 5u && memcmp(b, "boot\n", 5) == 0);
 }
 
-/* ---- tests -------------------------------------------------------------------------------------------------- */
+/* ---- tests --------------------------------------------------------------------------------------------------
+ * 테스트 */
 static void test_settings(void)
 {
     struct kw_uart_config c = { 115200, 8, KW_UART_PARITY_NONE, 1, KW_UART_FLOW_NONE }, bad;
-    static const uint32_t none[] = { 0, 2000000, 20 };                  /* 12.5 clocks per bit; more than 20 bits of divider */
+    static const uint32_t none[] = { 0, 2000000, 20 };                  /* 12.5 clocks per bit; more than 20 bits of divider
+         * 비트당 12.5클록인 경우와 분주값이 20비트를 넘는 경우 */
     uint32_t i;
 
     bad = c; bad.data_bits = 7;
@@ -90,12 +98,14 @@ static void test_settings(void)
         bad = c; bad.baud = none[i];
         CHECK(kw_serial_configure(UART, &bad) == KW_EINVAL);
     }
-    c.baud = 1562500;                                                   /* 16 clocks per bit: the least divider */
+    c.baud = 1562500;                                                   /* 16 clocks per bit: the least divider
+         * 비트당 16클록이 최소 분주값이다. */
     CHECK(kw_serial_configure(UART, &c) == KW_OK && cmsdk_uart_model_reg(&m, CMSDK_UART_BAUDDIV) == 16u);
     CHECK((cmsdk_uart_model_reg(&m, CMSDK_UART_CTRL) & CMSDK_UART_CTRL_RXIE) == (RX > 0 ? CMSDK_UART_CTRL_RXIE : 0u));
 }
 
-/* A free buffer raises no request: the first byte has to start the others. */
+/* A free buffer raises no request: the first byte has to start the others.
+ * 빈 버퍼에서는 요청이 발생하지 않는다. 첫 바이트가 나머지 전송을 시작해야 한다. */
 static void test_write(void)
 {
     uint32_t i, round;
@@ -118,17 +128,19 @@ static void set_baud(uint32_t baud)
     CHECK(kw_serial_configure(UART, &c) == KW_OK);
 }
 
-/* "Empty" means that the shift register is, too, although no bit shows it: slow enough here for the test to look between. */
+/* "Empty" means that the shift register is, too, although no bit shows it: slow enough here for the test to look between.
+ * 빈 상태는 이를 표시하는 비트가 없더라도 시프트 레지스터까지 비었다는 뜻이다. 여기서는 테스트가 중간 상태를 살펴볼 수 있을
+ * 정도로 느리다. */
 static void test_flush(void)
 {
     uint32_t i;
 
-    set_baud(1200);                             /* 8.3 ms for a byte */
+    set_baud(1200);                             /* 8.3 ms for a byte / 한 바이트에 8.3 ms */
     for (i = 1; i <= 3u; i++) {
         CHECK(kw_serial_write(UART, out, i) == (int)i && kw_serial_flush(UART, 1000) == KW_OK);
         CHECK(take(in, 20) == i);
     }
-    CHECK(kw_serial_flush(UART, 0) == KW_OK);   /* nothing has been written since */
+    CHECK(kw_serial_flush(UART, 0) == KW_OK);   /* nothing has been written since / 그 뒤로 아무것도 쓰지 않았다. */
     freeze(1);
     CHECK(kw_serial_write(UART, out, 2) == 2 && kw_serial_flush(UART, 20) == KW_ETIMEOUT);
     freeze(0);
@@ -174,26 +186,29 @@ static void test_receive(void)
     CHECK(kw_serial_set_rx_callback(UART, NULL, NULL) == KW_OK);
 }
 
-/* A byte that came while the receive interrupt was off has raised no request: the callback gets it all the same. */
+/* A byte that came while the receive interrupt was off has raised no request: the callback gets it all the same.
+ * 수신 인터럽트가 꺼진 동안 들어온 바이트는 요청을 발생시키지 않았지만 콜백이 정상적으로 가져간다. */
 static void test_early_byte(void)
 {
     uint32_t i, n;
 
     if (RX > 0)
-        return;                                 /* the interrupt is on from the probe */
+        return;                                 /* the interrupt is on from the probe / probe 때부터 인터럽트가 켜져 있다. */
     for (i = 0; i < 20u; i++) {
         n = __atomic_load_n(&cb_n, __ATOMIC_SEQ_CST);
         CHECK(feed((uint8_t)i) == 1u);
         CHECK(kw_serial_set_rx_callback(UART, on_byte, NULL) == KW_OK);
         CHECK(wait_bytes(n + 1u));
-        CHECK(feed((uint8_t)i) == 1u);          /* the buffer is free again, and requests come as usual */
+        CHECK(feed((uint8_t)i) == 1u);          /* the buffer is free again, and requests come as usual
+                                                 * 버퍼가 다시 비고 요청이 평소처럼 들어온다. */
         CHECK(wait_bytes(n + 2u));
         CHECK(kw_serial_set_rx_callback(UART, NULL, NULL) == KW_OK);
     }
     CHECK(cb_status == 0u && kw_irq_spurious == 0u);
 }
 
-/* A byte that nobody has taken is replaced by the next one, which says so. */
+/* A byte that nobody has taken is replaced by the next one, which says so.
+ * 아무도 가져가지 않은 바이트를 다음 바이트가 덮어쓰며 그 사실이 표시된다. */
 static void test_overrun(void)
 {
     struct kw_uart_stats before, after;
@@ -201,7 +216,8 @@ static void test_overrun(void)
     uint32_t key;
 
     CHECK(kw_serial_get_stats(UART, &before) == KW_OK);
-    key = kw_irq_lock();                        /* with one core the handler waits; with several it may be in time */
+    key = kw_irq_lock();                        /* with one core the handler waits; with several it may be in time
+                                                 * 코어가 하나면 핸들러가 기다린다. 여러 개면 제때 실행될 수도 있다. */
     (void)feed('1');
     (void)feed('2');
     kw_irq_unlock(key);
@@ -214,7 +230,9 @@ static void test_overrun(void)
 }
 
 /* Both requests at once, far more often than the driver core takes "no work" on a line (KW_IRQ_IDLE_LIMIT): the handler of the
- * first line serves both, so the other line comes in vain every time. */
+ * first line serves both, so the other line comes in vain every time.
+ * 두 요청을 동시에 발생시킨다. 드라이버 코어가 라인에서 처리할 일이 없는 경우를 허용하는 횟수(KW_IRQ_IDLE_LIMIT)보다 훨씬 많이
+ * 반복한다. 첫 라인의 핸들러가 둘 다 처리하므로 나머지 라인은 매번 처리할 일 없이 들어온다. */
 static void test_both_directions(void)
 {
     uint32_t i, sent = 0;
@@ -223,12 +241,14 @@ static void test_both_directions(void)
     cb_n = 0;
     CHECK(kw_serial_set_rx_callback(UART, on_byte, NULL) == KW_OK);
     for (i = 0; i < 600u; i++) {
-        uint32_t key = kw_irq_lock();           /* one core: both requests are there when the handler comes */
+        uint32_t key = kw_irq_lock();           /* one core: both requests are there when the handler comes
+                                                 * 코어가 하나면 핸들러가 실행될 때 두 요청이 모두 들어와 있다. */
 
         n = kw_serial_write(UART, out + i, 1);
         (void)feed((uint8_t)i);
         if (TX > 0)
-            kw_sim_irq_raise(KW_DT_UART0_IRQ_1);        /* an NVIC remembers a line that has gone down again */
+            kw_sim_irq_raise(KW_DT_UART0_IRQ_1);        /* an NVIC remembers a line that has gone down again
+                                                         * NVIC는 다시 내려간 라인도 기억한다. */
         kw_irq_unlock(key);
         CHECK(n == 1);
         sent++;
@@ -247,16 +267,18 @@ static void test_suspend(void)
     CHECK(kw_serial_write(UART, out, 2) == 2 && kw_pm_suspend() == KW_OK);
     CHECK(cmsdk_uart_model_reg(&m, CMSDK_UART_CTRL) == 0u && kw_serial_write(UART, out, 1) == KW_ENODEV);
     CHECK(take_all(in, 4) == 4u);
-    CHECK(TX > 0 || take(in, 4) == 2u);         /* a ring keeps what had no time to leave */
+    CHECK(TX > 0 || take(in, 4) == 2u);         /* a ring keeps what had no time to leave
+                                                 * 미처 나가지 못한 바이트는 링 버퍼에 남는다. */
     CHECK(kw_pm_resume() == 0 && kw_serial_write(UART, "again", 5) == 5);
     CHECK(kw_serial_flush(UART, 1000) == KW_OK && take_all(in, 8) >= 5u);
     CHECK(feed('r') == 1u && kw_serial_read(UART, b, 1, 1000) == 1 && b[0] == 'r');
 }
 
-/* Suspend gives the last bytes the time that they need at this baud rate. */
+/* Suspend gives the last bytes the time that they need at this baud rate.
+ * 일시 중단할 때 현재 보율로 마지막 바이트까지 보낼 시간을 준다. */
 static void test_suspend_slow(void)
 {
-    set_baud(50);                               /* 200 ms for a byte */
+    set_baud(50);                               /* 200 ms for a byte / 한 바이트에 200 ms */
     CHECK(kw_serial_write(UART, "z", 1) == 1 && kw_pm_suspend() == KW_OK);
     CHECK(take(in, 4) == 1u && in[0] == 'z');
     CHECK(kw_pm_resume() == 0);

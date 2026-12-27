@@ -1,5 +1,6 @@
 /* Behavioural model of the Synopsys DWC_mshc, see dwcmshc_model.h. It depends only on kw_sim_model.h and on the model of the
- * device. */
+ * device.
+ * Synopsys DWC_mshc의 동작 모델이다. dwcmshc_model.h를 참고한다. kw_sim_model.h와 장치 모델에만 의존한다. */
 #include <string.h>
 #include <kw/reg.h>
 #include "dwcmshc_model.h"
@@ -45,7 +46,7 @@
 #define E_CMD       0x000Fu
 #define E_DTOUT     0x0010u
 #define E_DCRC      0x0020u
-#define E_DATA      0x0270u             /* the errors that stop the data phase */
+#define E_DATA      0x0270u             /* the errors that stop the data phase / 데이터 단계를 중단하는 오류 */
 #define E_ADMA      0x0200u
 #define NIE     0x34u
 #define EIE     0x36u
@@ -58,17 +59,23 @@
 #define ADMAPTR 0x58u
 #define VPTR    0xE8u
 #define VERSION 0xFEu
-#define V_SIZE      0x48u               /* of the vendor area */
+#define V_SIZE      0x48u               /* of the vendor area / 공급업체 전용 영역의 값 */
 #define V_EMMC      0x2Cu
 #define V_RST_N     0x0004u
 #define V_RST_OE    0x0008u
 
-enum { C_IDLE, C_SENT, C_HELD };        /* CMD line: free; the response is under way; blocked until its reset, or for ever */
-enum { D_IDLE, D_ARMED,                 /* DAT lines: free; the command of this transfer has no response yet */
-       D_RX, D_RXFULL, D_SILENT,        /* a block comes in; it waits for the driver; the device sends nothing */
-       D_TXEMPTY, D_TXWAIT, D_TX,       /* the buffer waits for the driver; for the device; a block goes out */
-       D_PROG, D_BUSY,                  /* the device programs the last block; busy after a response */
-       D_HELD };                        /* an error: blocked until the reset of the lines */
+enum { C_IDLE, C_SENT, C_HELD };        /* CMD line: free; the response is under way; blocked until its reset, or for ever
+                                         * CMD 라인은 유휴 상태, 응답 전송 중, 리셋 때까지 또는 영구 차단 상태 중 하나다. */
+enum { D_IDLE, D_ARMED,                 /* DAT lines: free; the command of this transfer has no response yet
+                                         * DAT 라인은 유휴 상태이거나 이 전송의 명령에 아직 응답이 없는 상태다. */
+       D_RX, D_RXFULL, D_SILENT,        /* a block comes in; it waits for the driver; the device sends nothing
+                                         * 블록이 들어오거나 드라이버를 기다리거나 장치가 아무것도 보내지 않는다. */
+       D_TXEMPTY, D_TXWAIT, D_TX,       /* the buffer waits for the driver; for the device; a block goes out
+                                         * 버퍼가 드라이버 또는 장치를 기다리거나 블록이 나간다. */
+       D_PROG, D_BUSY,                  /* the device programs the last block; busy after a response
+                                         * 장치가 마지막 블록을 프로그램하거나 응답 후 사용 중이다. */
+       D_HELD };                        /* an error: blocked until the reset of the lines
+                                         * 오류가 나서 라인을 리셋할 때까지 차단된다. */
 
 static uint32_t r16(const struct dwcmshc_model *m, uint32_t off) { return m->reg[off] | (uint32_t)m->reg[off + 1u] << 8; }
 static uint32_t r32(const struct dwcmshc_model *m, uint32_t off) { return r16(m, off) | r16(m, off + 2u) << 16; }
@@ -85,7 +92,8 @@ static void bad(const struct dwcmshc_model *m, const char *what, uint32_t a, uin
     m->env->violation(m->env->host, what, a, b);
 }
 
-/* ---- status ----------------------------------------------------------------------------------------------------------- */
+/* ---- status -----------------------------------------------------------------------------------------------------------
+ * 상태 */
 static void line(struct dwcmshc_model *m)
 {
     uint8_t level = (m->nis & r16(m, NSIG) & 0x7FFFu) != 0u || (m->eis & r16(m, ESIG)) != 0u;
@@ -96,7 +104,8 @@ static void line(struct dwcmshc_model *m)
     }
 }
 
-/* An event reaches the status only through its status enable. */
+/* An event reaches the status only through its status enable.
+ * 이벤트는 해당 상태 활성화 비트가 켜져 있어야 상태에 반영된다. */
 static void raise(struct dwcmshc_model *m, uint32_t normal, uint32_t error)
 {
     normal &= r16(m, NIE);
@@ -107,7 +116,8 @@ static void raise(struct dwcmshc_model *m, uint32_t normal, uint32_t error)
     m->eis |= (uint16_t)error;
 }
 
-/* ---- bus -------------------------------------------------------------------------------------------------------------- */
+/* ---- bus --------------------------------------------------------------------------------------------------------------
+ * 버스 */
 static int inserted(const struct dwcmshc_model *m)
 {
     return (m->reg[HC1] & 0x80u) != 0u ? (m->reg[HC1] & 0x40u) != 0u : (m->param[DWCMSHC_P_FLAGS] & DWCMSHC_PF_PIN_OPEN) == 0u;
@@ -145,7 +155,8 @@ static void drive(struct dwcmshc_model *m)
     }
 }
 
-/* Microseconds for so many card clocks, rounded up. */
+/* Microseconds for so many card clocks, rounded up.
+ * 지정한 카드 클록 수에 해당하는 시간을 마이크로초 단위로 올림한다. */
 static uint32_t clocks_us(const struct dwcmshc_model *m, uint32_t n)
 {
     uint32_t hz = dwcmshc_model_sd_hz(m);
@@ -154,7 +165,8 @@ static uint32_t clocks_us(const struct dwcmshc_model *m, uint32_t n)
 }
 static uint32_t block_us(const struct dwcmshc_model *m) { return clocks_us(m, 4096u / width(m) + 24u); }
 
-/* The device sees time that never goes back. */
+/* The device sees time that never goes back.
+ * 장치가 보는 시간은 뒤로 가지 않는다. */
 static uint64_t card_time(struct dwcmshc_model *m, uint64_t t)
 {
     if (t > m->card_now)
@@ -163,7 +175,8 @@ static uint64_t card_time(struct dwcmshc_model *m, uint64_t t)
 }
 static int busy(struct dwcmshc_model *m, uint64_t t) { return emmc_card_dat0_low(m->card, card_time(m, t)); }
 
-/* ---- ADMA2 ------------------------------------------------------------------------------------------------------------ */
+/* ---- ADMA2 ------------------------------------------------------------------------------------------------------------
+ * ADMA2 처리 */
 static void adma_error(struct dwcmshc_model *m, uint32_t state)
 {
     m->reg[ADMAERR] = (uint8_t)state;
@@ -171,7 +184,8 @@ static void adma_error(struct dwcmshc_model *m, uint32_t state)
     m->dstate = D_HELD;
 }
 
-/* The next line that transfers data. 0: there is none, or the error is reported. */
+/* The next line that transfers data. 0: there is none, or the error is reported.
+ * 다음으로 데이터를 전송할 행이다. 0이면 해당 행이 없거나 오류를 보고했다. */
 static int adma_fetch(struct dwcmshc_model *m)
 {
     uint8_t b[8];
@@ -207,7 +221,8 @@ static int adma_fetch(struct dwcmshc_model *m)
     return 0;
 }
 
-/* Moves the block between the buffer and memory. 0: an error, which is reported. */
+/* Moves the block between the buffer and memory. 0: an error, which is reported.
+ * 버퍼와 메모리 사이에서 블록을 옮긴다. 0이면 오류가 발생해 보고했다. */
 static int adma_move(struct dwcmshc_model *m)
 {
     uint32_t at = 0, n;
@@ -239,7 +254,8 @@ static int adma_move(struct dwcmshc_model *m)
     return 1;
 }
 
-/* ---- data phase ------------------------------------------------------------------------------------------------------- */
+/* ---- data phase -------------------------------------------------------------------------------------------------------
+ * 데이터 단계 */
 static void wait_limit(struct dwcmshc_model *m, uint64_t t)
 {
     m->deadline = t + ((uint64_t)1000000u << (13u + (m->reg[TOUT] & 15u))) / m->param[DWCMSHC_P_TMCLK];
@@ -252,7 +268,8 @@ static void data_done(struct dwcmshc_model *m)
         raise(m, N_XFER, m->fault.tout_too ? E_DTOUT : 0u);
 }
 
-/* The error bits of a test or of the device: the transfer stops and holds the lines. */
+/* The error bits of a test or of the device: the transfer stops and holds the lines.
+ * 테스트 또는 장치의 오류 비트다. 전송이 멈추고 라인을 점유한다. */
 static void data_error(struct dwcmshc_model *m, uint32_t error)
 {
     m->dstate = D_HELD;
@@ -283,7 +300,7 @@ static void data_start(struct dwcmshc_model *m, uint64_t t)
         data_error(m, m->fault.force_data);
         m->fault.force_data = 0;
     } else if (m->left == 0u) {
-        data_done(m);                   /* a count of 0 */
+        data_done(m);                   /* a count of 0 / 개수가 0인 경우 */
     } else if ((m->mode & MODE_READ) != 0u) {
         next_rx(m, t);
     } else {
@@ -316,7 +333,8 @@ static void tx_block(struct dwcmshc_model *m, uint64_t t)
 {
     int r = emmc_card_write_block(m->card, m->buf, card_time(m, t));
 
-    if (r != 2) {                       /* negative CRC status; none at all is a time-out and, on the DWC, also a CRC error */
+    if (r != 2) {                       /* negative CRC status; none at all is a time-out and, on the DWC, also a CRC error
+                                         * CRC 실패 상태다. 상태 자체가 없으면 타임아웃이며 DWC에서는 CRC 오류이기도 하다. */
         data_error(m, r == 0 ? E_DCRC | E_DTOUT : E_DCRC);
         return;
     }
@@ -330,7 +348,8 @@ static void tx_block(struct dwcmshc_model *m, uint64_t t)
     }
 }
 
-/* The driver has emptied or filled the buffer. */
+/* The driver has emptied or filled the buffer.
+ * 드라이버가 버퍼를 비우거나 채웠다. */
 static void buffer_done(struct dwcmshc_model *m)
 {
     m->pio_blocks++;
@@ -347,7 +366,8 @@ static void buffer_done(struct dwcmshc_model *m)
         next_rx(m, now(m));
 }
 
-/* ---- commands --------------------------------------------------------------------------------------------------------- */
+/* ---- commands ---------------------------------------------------------------------------------------------------------
+ * 명령 */
 static void response(struct dwcmshc_model *m, uint64_t t)
 {
     uint32_t resp[4], index = m->cmd >> 8 & 63u, type = m->cmd & CMD_TYPE, error = 0, i;
@@ -358,17 +378,21 @@ static void response(struct dwcmshc_model *m, uint64_t t)
             error = E_CTOUT;
         } else {
             if ((kind == EMMC_RSP_136) != (type == 1u)) {
-                error |= E_CEND;                                /* the end bit is not where the controller looks */
+                error |= E_CEND;                                /* the end bit is not where the controller looks
+                                                                 * 종료 비트가 컨트롤러가 확인하는 위치에 없다. */
             } else if (kind == EMMC_RSP_48) {
                 w32(m, RESP, resp[0]);
-            } else {                                            /* bits 127:8 from bit 0 on; the last byte is not touched */
+            } else {                                            /* bits 127:8 from bit 0 on; the last byte is not touched
+                                                                 * 비트 127:8을 비트 0부터 넣고 마지막 바이트는 건드리지
+                                                                 * 않는다. */
                 for (i = 0; i < 15u; i++)
                     m->reg[RESP + i] = (uint8_t)(resp[(i + 1u) / 4u] >> 8u * ((i + 1u) % 4u));
             }
             if ((m->cmd & CMD_CRC) != 0u && !crc_ok)
                 error |= E_CCRC;
             if ((m->cmd & CMD_INDEX) != 0u && (kind == EMMC_RSP_136 || index == 1u))
-                error |= E_CINDEX;                              /* these carry 111111b in place of the index */
+                error |= E_CINDEX;                              /* these carry 111111b in place of the index
+                                                                 * 여기에는 인덱스 대신 111111b가 들어간다. */
         }
     }
     if ((m->cmd & CMD_DATA) != 0u) {
@@ -448,14 +472,16 @@ static void launch(struct dwcmshc_model *m)
     if (m->rst_low || now(m) < m->rst_high_at)
         bad(m, "dwcmshc: a command within 200 us of a reset of the device", m->cmd, 0);
     if (dwcmshc_model_sd_hz(m) == 0u || !inserted(m)) {
-        m->cstate = C_HELD;             /* no card clock, no power, "no card": it never completes */
+        m->cstate = C_HELD;             /* no card clock, no power, "no card": it never completes
+                                         * 카드 클록이나 전원이 없거나 카드 없음 상태이면 끝내 완료되지 않는다. */
         return;
     }
     m->cstate = C_SENT;
     m->cmd_at = now(m) + clocks_us(m, 48u + 64u + (type == 1u ? 136u : 48u));
 }
 
-/* Everything that is due. 0: nothing was. */
+/* Everything that is due. 0: nothing was.
+ * 처리할 시점이 된 작업을 모두 처리한다. 0이면 처리할 일이 없었다. */
 static int step(struct dwcmshc_model *m, uint64_t t)
 {
     if (m->cstate == C_SENT && t >= m->cmd_at) {
@@ -508,11 +534,13 @@ static void run(struct dwcmshc_model *m)
     if (t >= m->swrst_at)
         m->swrst = m->fault.reset_stuck;
     if ((m->reg[CLK] & CLK_SD) != 0u)
-        drive(m);                       /* the internal clock may have become stable with the output already open */
+        drive(m);                       /* the internal clock may have become stable with the output already open
+                                         * 출력이 이미 열린 상태에서 내부 클록이 안정됐을 수도 있다. */
     line(m);
 }
 
-/* ---- registers -------------------------------------------------------------------------------------------------------- */
+/* ---- registers --------------------------------------------------------------------------------------------------------
+ * 레지스터 */
 static uint32_t vendor(const struct dwcmshc_model *m) { return m->param[DWCMSHC_P_VENDOR]; }
 static int in_vendor(const struct dwcmshc_model *m, uint32_t off)
 {
@@ -525,7 +553,8 @@ static int exists(const struct dwcmshc_model *m, uint32_t off)
 
 static uint32_t pstate(const struct dwcmshc_model *m)
 {
-    uint32_t v = 0x01EA00F0u;           /* CMD, DAT7..1 high; not write protected; card detect settled */
+    uint32_t v = 0x01EA00F0u;           /* CMD, DAT7..1 high; not write protected; card detect settled
+                                         * CMD와 DAT7..1은 High이고 쓰기 보호는 꺼졌으며 카드 감지는 안정됐다. */
 
     if (m->cstate != C_IDLE || m->fault.inhibit_stuck)
         v |= KW_BIT(0);
@@ -581,7 +610,8 @@ static void constants(struct dwcmshc_model *m)
         w32(m, vendor(m), 0x3138302Au);
 }
 
-/* The reset pin of the device: low for at least 1 us, then 200 us until the first command. */
+/* The reset pin of the device: low for at least 1 us, then 200 us until the first command.
+ * 장치의 리셋 핀은 최소 1 us 동안 Low로 유지한 뒤 첫 명령까지 200 us를 기다린다. */
 static void reset_pin(struct dwcmshc_model *m)
 {
     uint32_t v = r16(m, vendor(m) + V_EMMC);
@@ -645,7 +675,7 @@ static void put8(struct dwcmshc_model *m, uint32_t off, uint8_t v)
     }
     switch (off) {
     case BLKSZ: case BLKSZ + 1u: case BLKCNT: case BLKCNT + 1u: case MODE: case MODE + 1u:
-        if (m->dstate == D_IDLE)        /* else the write is ignored */
+        if (m->dstate == D_IDLE)        /* else the write is ignored / 그 외에는 쓰기를 무시한다. */
             m->reg[off] = v;
         return;
     case CMD + 1u:
@@ -732,7 +762,7 @@ static void put8(struct dwcmshc_model *m, uint32_t off, uint8_t v)
     case ADMAPTR: case ADMAPTR + 1u: case ADMAPTR + 2u: case ADMAPTR + 3u:
         m->reg[off] = v;
         return;
-    case NIS + 1u:                      /* nothing there can be cleared */
+    case NIS + 1u:                      /* nothing there can be cleared / 이곳에는 지울 수 있는 것이 없다. */
         return;
     default:
         bad(m, "dwcmshc: write to a register that is read-only or not modelled", off, v);
@@ -809,7 +839,8 @@ static void model_write(void *model, uint32_t off, uint32_t w, uint32_t v)
 
 static void model_tick(void *model) { run(model); }
 
-/* ---- set-up ----------------------------------------------------------------------------------------------------------- */
+/* ---- set-up -----------------------------------------------------------------------------------------------------------
+ * 설정 */
 void dwcmshc_model_defaults(struct kw_sim_model_cfg *cfg)
 {
     memset(cfg->param, 0, sizeof cfg->param);
@@ -831,7 +862,8 @@ void dwcmshc_model_init(void *model, const struct kw_sim_env *env, const struct 
     m->irq = cfg->irq[0];
     memcpy(m->param, cfg->param, sizeof m->param);
     constants(m);
-    /* What the last stage or a power-on may leave: the driver must not count on zeros. */
+    /* What the last stage or a power-on may leave: the driver must not count on zeros.
+     * 이전 단계나 전원을 켠 직후에 남아 있을 수 있는 값이다. 드라이버는 모두 0이라고 가정하면 안 된다. */
     m->reg[HC1] = 0x02u;
     m->reg[NIE] = 0xFFu;
 }

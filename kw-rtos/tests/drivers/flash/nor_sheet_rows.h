@@ -1,5 +1,7 @@
 /* Rows of the protection tables of 24 data sheets: part, rule B, size of the chip, code (spi_nor_parts.h), first protected
- * address, the address behind the last. */
+ * address, the address behind the last.
+ * 데이터시트 24개의 보호 표를 옮긴 행이다. 부품, 규칙 B, 칩 크기, 코드(spi_nor_parts.h), 첫 보호 주소, 마지막 보호 주소 바로
+ * 다음 주소 순이다. */
 {"W25Q32JV",0u,0x400000u,0x0u,0x0u,0x0u},
 {"W25Q32JV",0u,0x400000u,0x1u,0x3f0000u,0x400000u},
 {"W25Q32JV",0u,0x400000u,0x2u,0x3e0000u,0x400000u},

@@ -1,12 +1,16 @@
 /* kw-bl1 host tests: the machine around bl1_main(): RAM, address map, one start, and the checks after every start.
  *
  * A start is what the ROM does: information block in data RAM, bl1_main(r0, r1). It ends by longjmp out of bl1_jump(),
- * out of the reset request, at a power cut, or when BL1 does not come to an end. */
+ * out of the reset request, at a power cut, or when BL1 does not come to an end.
+ * kw-bl1 호스트 테스트에서 bl1_main()을 실행하는 환경이다. RAM, 주소 맵, 한 번의 시작과 매번 시작 뒤의 검사를 다룬다. 시작은
+ * ROM과 같이 데이터 RAM에 정보 블록을 두고 bl1_main(r0, r1)을 호출한다. bl1_jump(), 리셋 요청, 전원 차단 또는 BL1이 끝나지
+ * 않는 경우 longjmp로 빠져나와 끝낸다. */
 #include <setjmp.h>
 #include <stdio.h>
 #include "host.h"
 
-#define FILL 0xA5                       /* RAM before a start: BL1 must not count on zeros */
+#define FILL 0xA5                       /* RAM before a start: BL1 must not count on zeros
+                                         * 시작 전 RAM이다. BL1은 0으로 채워져 있다고 가정하면 안 된다. */
 
 uint8_t code_ram[KW_DT_CODE_RAM_SIZE] __attribute__((aligned(8)));
 uint8_t data_ram[KW_DT_DATA_RAM_SIZE] __attribute__((aligned(8)));
@@ -33,7 +37,8 @@ void forbidden(const char *what, uint32_t a, uint32_t b, uint32_t c)
     leave(OUT_HANG);
 }
 
-/* ---- events ---- */
+/* ---- events ----
+ * 이벤트 */
 void ev_add(uint32_t kind, uint32_t slot, uint32_t n)
 {
     if (ev_n < sizeof(ev) / sizeof(ev[0]))
@@ -59,7 +64,8 @@ int ev_find(uint32_t from, uint32_t kind, uint32_t slot, uint32_t first, uint32_
     return -1;
 }
 
-/* ---- registers: the placeholder clock controller is modelled here, everything else in a file of its own ---- */
+/* ---- registers: the placeholder clock controller is modelled here, everything else in a file of its own ----
+ * 레지스터 모델. 가상 클록 컨트롤러만 여기서 구현하며 나머지는 각각 별도 파일에 있다. */
 static uint32_t clk_rd(uint32_t off)
 {
     if (off == 4)
@@ -132,7 +138,8 @@ void *host_ram(uint32_t addr)
     forbidden("use of an address that is no RAM", addr, 0, 0);
 }
 
-/* ---- the ways out of bl1_main() ---- */
+/* ---- the ways out of bl1_main() ----
+ * bl1_main()에서 빠져나가는 경로 */
 void bl1_jump(uint32_t table)
 {
     const uint8_t *f = bl1_share->fw_slot ? slot_ptr(bl1_share->medium, bl1_share->fw_slot) : uart_k.file;
@@ -160,14 +167,16 @@ void cut_power(void)
     leave(OUT_CUT);
 }
 
-/* ---- hooks ---- */
+/* ---- hooks ----
+ * 훅 */
 void t_fix_ran(unsigned first_rom)
 {
     CHECK(!ev_count(EV_READ, 0), "a work-around ran after the first access to storage");
     fixes_ran |= 1u << first_rom;
 }
 
-/* ---- what the ROM leaves in data RAM ---- */
+/* ---- what the ROM leaves in data RAM ----
+ * ROM이 데이터 RAM에 남기는 내용 */
 struct kw_share *share(void)
 {
     return (void *)data_ram;
@@ -182,15 +191,15 @@ void rom_block(uint32_t medium, uint32_t bl1_slot, uint32_t bl1_how, uint32_t fl
 {
     memset(data_ram, FILL, 48);
     memset(data_ram, 0, 36);
-    data_ram[4] = 1;                                            /* version */
-    put32(data_ram + 8, (uint32_t)KW_DT_CHIP_ID << 16 | 1u);       /* chip, ROM version */
+    data_ram[4] = 1;                                            /* version / 버전 */
+    put32(data_ram + 8, (uint32_t)KW_DT_CHIP_ID << 16 | 1u);       /* chip, ROM version / 칩과 ROM 버전 */
     data_ram[12] = (uint8_t)medium;
-    data_ram[13] = 1;                                           /* power-on */
-    data_ram[14] = 2;                                           /* cores */
+    data_ram[13] = 1;                                           /* power-on / 전원 켜기 */
+    data_ram[14] = 2;                                           /* cores / 코어 */
     data_ram[15] = (uint8_t)flags;
     data_ram[16] = (uint8_t)bl1_slot;
     data_ram[17] = (uint8_t)bl1_how;
-    data_ram[20] = bl1_slot == 1;                               /* reject codes of the BL1 slots */
+    data_ram[20] = bl1_slot == 1;                               /* reject codes of the BL1 slots / BL1 slot의 거부 코드 */
     data_ram[21] = bl1_slot == 2;
     put32(data_ram + 24, KW_CFG_BL1_VERSION);
     put32(data_ram + 28, 8000000);
@@ -204,7 +213,8 @@ void request(uint32_t cmd)
     put32(data_ram + 44, ~cmd);
 }
 
-/* ---- the checks after every start: contract 5 and 7, and the memory BL1 may write ---- */
+/* ---- the checks after every start: contract 5 and 7, and the memory BL1 may write ----
+ * 매번 시작 뒤 규약 5와 7, BL1이 쓸 수 있는 메모리를 확인한다. */
 static void check_block(const uint8_t *was)
 {
     const uint8_t *is = data_ram;
@@ -239,7 +249,8 @@ static void check_block(const uint8_t *was)
     }
 }
 
-/* Code RAM may differ from the fill only where an image was loaded, and a started image is there byte for byte. */
+/* Code RAM may differ from the fill only where an image was loaded, and a started image is there byte for byte.
+ * 코드 RAM은 이미지를 적재한 곳에서만 초기 채움값과 다를 수 있다. 시작한 이미지는 바이트 단위까지 일치해야 한다. */
 static void check_code_ram(void)
 {
     static uint8_t fill[KW_DT_CODE_RAM_SIZE];
@@ -285,7 +296,7 @@ static void check_after(const uint8_t *was)
     check_block(was);
     CHECK((run_.out != OUT_JUMP && run_.out != OUT_RESET) || !uart_sending(), "the last byte of the UART is cut off");
     CHECK(clk_ctrl == 0 || clk_ctrl == 3, "clock controller left at %X: neither off nor in use", clk_ctrl);
-    for (i = 48; i < sizeof(data_ram); i++)                     /* the gates and all of the rest */
+    for (i = 48; i < sizeof(data_ram); i++)                     /* the gates and all of the rest / 게이트와 그 밖의 모든 부분 */
         if (data_ram[i] != FILL) {
             t_fail("data RAM changed at offset %X", i);
             break;
@@ -296,7 +307,7 @@ static void check_after(const uint8_t *was)
     run_.starts++;
 }
 
-static void (*the_part)(void);          /* 0: bl1_main() */
+static void (*the_part)(void);          /* 0: bl1_main() / 0이면 bl1_main()이다. */
 
 static int start(void)
 {
@@ -342,7 +353,8 @@ void run_part(void (*part)(void))
         t_fail("the part of the test did not come back: %d", run_.out);
 }
 
-/* ---- expected results ---- */
+/* ---- expected results ----
+ * 예상 결과 */
 static const char *const out_name[] = { "?", "jump", "reset request", "no start", "power cut", "no end", "back" };
 
 void expect_start(uint32_t slot, uint32_t how)

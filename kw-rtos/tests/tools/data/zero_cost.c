@@ -1,5 +1,7 @@
 /* The image of tests/tools/test_zero_cost.py: a firmware that uses component diag wherever a header allows it without a
- * condition. With MARKS=0 it has none of these lines. */
+ * condition. With MARKS=0 it has none of these lines.
+ * tests/tools/test_zero_cost.py의 이미지다. 헤더에서 조건 없이 허용하는 모든 곳에서 diag 구성 요소를 쓰는 펌웨어다.
+ * MARKS=0이면 이 줄들이 모두 빠진다. */
 #include <kw/boot.h>
 #include <kw/counters.h>
 #include <kw/crash.h>
@@ -31,7 +33,8 @@ static void work(void *arg)
 #if MARKS
     int client = kw_sup_register("worker", 1000);
 #else
-    int client = 0;                 /* else the compiler picks another register for nothing */
+    int client = 0;                 /* else the compiler picks another register for nothing
+                                     * 그렇지 않으면 컴파일러가 불필요하게 다른 레지스터를 고른다. */
 #endif
 
     (void)arg;
@@ -62,7 +65,8 @@ static void start_shell(void)
 {
     static const kw_shell_io_t io = { .putc = put };
 
-    (void)kw_dev_init(0);           /* a firmware with a console has started its devices: the list of them is in the image */
+    (void)kw_dev_init(0);           /* a firmware with a console has started its devices: the list of them is in the image
+                                     * 콘솔이 있는 펌웨어는 장치를 이미 시작했다. 장치 목록은 이미지에 있다. */
     kw_shell_init(&shell, &io);
     kw_shell_feed(&shell, '\n');
 }

@@ -1,6 +1,7 @@
 /*
  * Two controllers of an eMMC on one board, of which one is in use, as on a chip that has both. An overlay of simdma.overlay.dts.
- */
+ * 컨트롤러 두 개를 갖춘 칩처럼 보드 하나에 eMMC 컨트롤러 둘을 두고 하나를 사용한다. simdma.overlay.dts 위에 적용하는
+ * 오버레이다. */
 &bus {
 	emmc0: mmc@5000 {
 		compatible = "kw,sim-mmctest";

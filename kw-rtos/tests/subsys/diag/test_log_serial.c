@@ -1,5 +1,7 @@
 /* The log, the shell stream and a third writer on one UART whose transmit ring is shorter than a line: every line arrives
- * whole. The output of the log is the one of the component, not a stand-in. */
+ * whole. The output of the log is the one of the component, not a stand-in.
+ * 한 UART에서 로그, 셸 스트림, 세 번째 쓰기 주체가 송신 링을 공유한다. 링이 한 줄보다 짧아도 모든 줄이 온전히 도착한다. 구성
+ * 요소의 실제 로그 출력을 쓴다. */
 #include "../../drivers/serial/serial_bench.h"
 #include <kw/diag.h>
 #include <kw/kw_shell.h>
@@ -11,7 +13,7 @@
 
 #define LINES 1000u
 static struct xuart_model m0;
-static uint32_t nl, ns, nx, bad;                        /* what has arrived */
+static uint32_t nl, ns, nx, bad;                        /* what has arrived / 도착한 내용 */
 static kw_shell_t shell;
 
 void kw_test_boot(void)
@@ -23,11 +25,13 @@ void kw_test_boot(void)
     place(&m0, &r, &kw_sim_host_env, KW_DT_UART0_REG_BASE,
           (struct kw_sim_model_cfg){ .irq = { KW_DT_UART0_IRQ }, .param = { 16, 0, 0, 64000000u }, .link = { &uclk_on } }, "uart0");
     CHECK(kw_diag_init() == 0 && kw_sys_workq_start() == KW_OK);
-    CHECK(kw_log_can_output() == 0 && kw_log_flush() == 0);             /* the console was not probed yet */
+    CHECK(kw_log_can_output() == 0 && kw_log_flush() == 0);             /* the console was not probed yet
+         * 아직 콘솔을 탐색하지 않았다 */
     CHECK(kw_dev_init(0) == 0 && kw_log_can_output() == 1);
 }
 
-/* None of them is ahead of the far end by more than the ring of the log holds. */
+/* None of them is ahead of the far end by more than the ring of the log holds.
+ * 어느 쪽도 수신 측보다 로그 링 용량을 초과해 앞서지 않는다. */
 static void logs(void *arg)
 {
     uint32_t i;
@@ -73,7 +77,8 @@ static void requests(void *arg)
 
 static void arrived(const char *line, uint32_t len)
 {
-    const char *start = strstr(line, "$K");                 /* the greeting and the prompt of the shell stand in front of it */
+    const char *start = strstr(line, "$K");                 /* the greeting and the prompt of the shell stand in front of it
+                                                             * 셸 인사말과 프롬프트가 그 앞에 있다 */
     struct log_seen s;
 
     if (start == NULL)

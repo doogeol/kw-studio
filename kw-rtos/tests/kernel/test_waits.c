@@ -7,7 +7,15 @@
  *   test_boost_ends           a waiter that gives up lends no priority from that moment, though it does not run
  *   test_owner_may_exit       a mutex whose last waiter has given up does not count as one that others wait for
  *   test_writer_gives_up      readers behind a writer enter when it gives up, though it does not run
- *   test_writer_first         and do not enter while it waits */
+ *   test_writer_first         and do not enter while it waits
+ * 제한 시간, 중단, 블로킹 불가로 원하는 것을 받지 못하고 대기가 끝나는 경우다. 스레드가 아무것도 받지 않아야 하며 그 스레드
+ * 때문에 우선순위가 오르거나 진행이 막힌 쪽도 다음 실행까지 기다리지 않고 즉시 알아야 한다. test_masked_and_aborted는
+ * 인터럽트를 마스킹한 채 종료된 스레드가 잠금이나 메시지를 받지 않고 KW_EISR을 받는지 본다. test_masked_no_trace는 블로킹이나
+ * 전환이 필요한 호출이 잠깐이라도 상태를 바꾸지 않는지 본다. test_abort_self_masked는 마스킹 중 스스로 종료한 스레드가
+ * 마스킹을 풀 때 사라지는지 확인한다. test_boost_ends는 대기자가 포기한 순간부터 실행되지 않아도 우선순위를 더 빌려주지 않는지
+ * 본다. test_owner_may_exit는 마지막 대기자가 포기한 mutex에 더 이상 대기자가 없는 것으로 보는지 확인한다.
+ * test_writer_gives_up은 쓰기 대기자가 포기하면 다시 실행되기 전이라도 그 뒤의 읽기 대기자가 들어가는지 본다.
+ * test_writer_first는 쓰기 대기자가 기다리는 동안 읽기 대기자가 진입하지 않는지 본다. */
 #include <unistd.h>
 #include "kw_test.h"
 #include "kw_internal.h"
@@ -38,7 +46,8 @@ static void until_blocked(int i)
         (void)kw_thread_sleep(1);
 }
 
-/* Somebody else has every object. With `arg` the victim is ended between its mask and its call. */
+/* Somebody else has every object. With `arg` the victim is ended between its mask and its call.
+ * 모든 객체를 다른 쪽이 소유한다. `arg`를 주면 대상 스레드가 마스킹한 뒤 호출하기 전에 종료된다. */
 static void victim(void *arg)
 {
     char data[4];
@@ -74,7 +83,8 @@ static void test_masked_and_aborted(void)
             ready = go = got = 0;
             result = 99;
             start(0, victim, aborted ? &ready : NULL, 3, KW_CORE(NC - 1));
-            while (!GET(ready))             /* no sleep: the simulation has no ticks while a core is masked */
+            while (!GET(ready))             /* no sleep: the simulation has no ticks while a core is masked
+                                             * 코어 하나가 마스킹하면 시뮬레이션에 틱이 없어 sleep을 쓰지 않는다 */
                 usleep(50);
             if (aborted && NC > 1)
                 CHECK(kw_thread_abort(&th[0]) == KW_OK);
@@ -87,7 +97,7 @@ static void test_masked_and_aborted(void)
     (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
 }
 
-static void owner(void *arg)            /* arg: it ends without an unlock */
+static void owner(void *arg)            /* arg: it ends without an unlock / arg를 주면 잠금을 풀지 않고 끝난다 */
 {
     CHECK(kw_mutex_lock(&mutex, KW_FOREVER) == KW_OK);
     PUT(ready, 1);
@@ -122,7 +132,7 @@ static void test_masked_no_trace(void)
         CHECK(kw_thread_migrate(NULL, (here + 1u) % NC) == KW_EISR);
         CHECK(kw_thread_get_affinity(NULL) == 0 && kw_thread_get_affinity(me) != KW_CORE((here + 1u) % NC));
     }
-    CHECK(kw_thread_migrate(NULL, here) == KW_OK && kw_core_id() == here);      /* nothing to move */
+    CHECK(kw_thread_migrate(NULL, here) == KW_OK && kw_core_id() == here);      /* nothing to move / 이동할 것이 없다 */
     kw_irq_unlock(key);
     CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
     kw_sem_give(&release);
@@ -135,7 +145,7 @@ static void self_aborter(void *arg)
 
     (void)arg;
     CHECK(kw_thread_abort(kw_thread_self()) == KW_OK);
-    PUT(got, 1);                        /* comes back: it cannot leave the core */
+    PUT(got, 1);                        /* comes back: it cannot leave the core / 코어를 떠날 수 없어 복귀한다 */
     kw_irq_unlock(key);
     PUT(got, 2);
 }
@@ -155,7 +165,8 @@ static void locker(void *arg)
         (void)kw_mutex_unlock(&mutex);
 }
 
-/* The waiter is suspended, so that its time limit ends and it does not run: the owner's boost must go by itself. */
+/* The waiter is suspended, so that its time limit ends and it does not run: the owner's boost must go by itself.
+ * 대기자를 일시 중지하면 시간이 만료돼도 실행되지 않는다. 소유자의 우선순위 상승은 저절로 해제돼야 한다. */
 static void test_boost_ends(void)
 {
     own(NULL);
@@ -167,7 +178,7 @@ static void test_boost_ends(void)
     CHECK(kw_thread_suspend(&th[1]) == KW_OK);
     while (kw_thread_state(&th[1]) != KW_THREAD_SUSPENDED)
         (void)kw_thread_sleep(1);
-    CHECK(th[0].prio == 6 && mutex.linked);     /* the other waiter still counts */
+    CHECK(th[0].prio == 6 && mutex.linked);     /* the other waiter still counts / 다른 대기자는 여전히 센다 */
     CHECK(kw_thread_abort(&th[2]) == KW_OK);
     end(2);
     CHECK(th[0].prio == 20 && !mutex.linked && !th[0].owned);
@@ -181,7 +192,7 @@ static void test_boost_ends(void)
 }
 
 static int fatal_code;
-void kw_fatal_hook(int code, kw_thread_t *thread)       /* overrides the weak default */
+void kw_fatal_hook(int code, kw_thread_t *thread)       /* overrides the weak default / 약한 기본 정의를 재정의한다 */
 {
     (void)thread;
     PUT(fatal_code, code);
@@ -219,7 +230,8 @@ static void reader(void *arg)
     CHECK(kw_rwlock_unlock(&rwlock) == KW_OK);
 }
 
-/* The runner reads and does not unlock until the reader behind the writer is in. */
+/* The runner reads and does not unlock until the reader behind the writer is in.
+ * 실행 스레드는 읽기 잠금을 잡고 쓰기 대기자 뒤의 읽기 대기자가 진입할 때까지 풀지 않는다. */
 static void test_writer_gives_up(void)
 {
     enum { LIMIT, SUSPENDED, ABORT, WAYS } way;
@@ -259,7 +271,8 @@ static void test_writer_first(void)
     until_blocked(1);
     CHECK(kw_rwlock_read_lock(&rwlock, KW_NO_WAIT) == KW_EAGAIN);
     CHECK(kw_rwlock_read_lock(&rwlock, 3) == KW_ETIMEOUT);
-    CHECK(kw_thread_abort(&th[0]) == KW_OK);    /* one of two: the other still goes first */
+    CHECK(kw_thread_abort(&th[0]) == KW_OK);    /* one of two: the other still goes first
+                                                 * 두 명 중 한 명이다. 다른 한 명이 여전히 우선한다 */
     end(0);
     CHECK(kw_rwlock_read_lock(&rwlock, 3) == KW_ETIMEOUT);
     CHECK(kw_rwlock_unlock(&rwlock) == KW_OK);

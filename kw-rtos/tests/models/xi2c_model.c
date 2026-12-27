@@ -1,5 +1,7 @@
 /* Behavioural model of the invented I2C controller, see xi2c_model.h. The registers are those of the table in its
- * specification, written down here a second time: a wrong number in the header of the driver is found. */
+ * specification, written down here a second time: a wrong number in the header of the driver is found.
+ * 가상 I2C 컨트롤러의 동작 모델이다. xi2c_model.h를 참고한다. 드라이버 헤더에서 잘못 적은 번호를 찾도록 명세의 표에 있는
+ * 레지스터를 여기에도 직접 적었다. */
 #include <string.h>
 #include <kw/reg.h>
 #include "xi2c_model.h"
@@ -41,7 +43,7 @@
 #define S_W1C       (S_DONE | S_ARB | S_T_ENDS)
 #define TDATA   0x18u
 #define TACK    0x1Cu
-#define OWN     0x20u                   /* four of them */
+#define OWN     0x20u                   /* four of them / 총 네 개 */
 #define OWN_ON      KW_BIT(15)
 #define OWN_GC      KW_BIT(16)
 
@@ -85,7 +87,8 @@ static void note_byte(struct xi2c_model *m, uint8_t byte, int ack)
     note(m, text);
 }
 
-/* The target role holds SCL until the driver has answered. */
+/* The target role holds SCL until the driver has answered.
+ * 타깃 역할에서는 드라이버가 응답할 때까지 SCL을 잡아 둔다. */
 static int scl_free(const struct xi2c_model *m) { return !m->t_addr && !m->t_rx && !m->t_tx; }
 
 static uint32_t status(struct xi2c_model *m)
@@ -104,7 +107,8 @@ static void update_irq(struct xi2c_model *m)
     m->wake = (ctrl & CTRL_EN) && (ctrl & CTRL_WAKE) && m->t_addr;
 }
 
-/* ---- the engine ----------------------------------------------------------------------------------------- */
+/* ---- the engine -----------------------------------------------------------------------------------------
+ * 명령 처리 엔진 */
 uint32_t xi2c_model_scl_ns(const struct xi2c_model *m)
 {
     return (uint32_t)(4000000000ull * (get(m, CLKDIV) + 1u) / m->clk_hz);
@@ -136,7 +140,8 @@ static void stop_condition(struct xi2c_model *m)
             m->target[i]->stop(m->target[i]);
 }
 
-/* A command that is not started is not completed either: the driver sees a time-out. */
+/* A command that is not started is not completed either: the driver sees a time-out.
+ * 시작하지 않은 명령은 완료되지도 않으므로 드라이버에 타임아웃이 발생한다. */
 static void command(struct xi2c_model *m, uint32_t v)
 {
     uint32_t what = v & ~C_NACK, bits = 9, target_us = 0;
@@ -169,7 +174,8 @@ static void command(struct xi2c_model *m, uint32_t v)
     m->nack = 0;
     switch (what) {
     case C_START:
-        if (m->owner == OTHER && !m->seen_busy && !m->aborted) {    /* it was quicker than our look at the bus */
+        if (m->owner == OTHER && !m->seen_busy && !m->aborted) {    /* it was quicker than our look at the bus
+             * 버스를 확인하기 전에 끝났다. */
             note(m, "A");
             flag(m, S_ARB);
             return;
@@ -218,7 +224,8 @@ static void command(struct xi2c_model *m, uint32_t v)
     m->done_ns = now_ns(m) + (uint64_t)bits * xi2c_model_scl_ns(m) + 1000ull * target_us;
 }
 
-/* The running command ends when its time has come and nobody holds SCL. */
+/* The running command ends when its time has come and nobody holds SCL.
+ * 처리 시간이 끝나고 아무도 SCL을 잡고 있지 않으면 실행 중인 명령이 끝난다. */
 static void engine(struct xi2c_model *m)
 {
     uint32_t v = m->cmd;
@@ -257,27 +264,30 @@ static void engine(struct xi2c_model *m)
         note_byte(m, byte, ack);
         m->nack = !ack;
         if (!ack)
-            m->selected = NULL;             /* nobody waits for more */
+            m->selected = NULL;             /* nobody waits for more / 더 기다리는 쪽이 없다. */
     } else {
         if (v & C_RECOVER) {
             note(m, "C");
             if (m->sda_pulses != ~0u)
                 m->sda_pulses -= m->sda_pulses < 9u ? m->sda_pulses : 9u;
         }
-        if (m->sda_pulses == 0u)            /* else SDA cannot rise: no STOP comes out */
+        if (m->sda_pulses == 0u)            /* else SDA cannot rise: no STOP comes out
+                                             * 그렇지 않으면 SDA가 올라가지 못해 STOP이 나오지 않는다. */
             stop_condition(m);
     }
     flag(m, S_DONE);
 }
 
-/* ---- the other controller -------------------------------------------------------------------------------------- */
+/* ---- the other controller --------------------------------------------------------------------------------------
+ * 다른 컨트롤러 */
 static void other_done(struct xi2c_model *m, int result)
 {
     m->ext_result = result;
     __atomic_store_n(&m->ext, XI2C_EXT_NONE, __ATOMIC_RELEASE);
 }
 
-/* The exchange with us is over because of `cause`. */
+/* The exchange with us is over because of `cause`.
+ * cause 때문에 이쪽과의 통신이 끝났다. */
 static void end_exchange(struct xi2c_model *m, uint32_t cause)
 {
     if (m->matched) {
@@ -289,7 +299,8 @@ static void end_exchange(struct xi2c_model *m, uint32_t cause)
     m->matched = m->t_loaded = m->t_addr = m->t_rx = m->t_tx = 0;
 }
 
-/* START of the other controller: which own address is it? */
+/* START of the other controller: which own address is it?
+ * 다른 컨트롤러의 START가 자체 주소 중 어느 주소를 가리키는지 확인한다. */
 static void match(struct xi2c_model *m, uint32_t addr, uint32_t read, uint32_t repeated)
 {
     uint32_t i, own;
@@ -308,22 +319,26 @@ static void match(struct xi2c_model *m, uint32_t addr, uint32_t read, uint32_t r
     m->t_info = (m->t_info & S_T_DROP) | (repeated ? S_T_RSA : 0u) | (addr == 0u ? S_T_GC : 0u) | i << 20 | addr << 24;
 }
 
-/* The IP has let the clock go: the command of the other controller goes on. Returns 1 when it is done. */
+/* The IP has let the clock go: the command of the other controller goes on. Returns 1 when it is done.
+ * IP가 클록을 놓아서 다른 컨트롤러의 명령이 계속 진행된다. 완료되면 1을 반환한다. */
 static int answered(struct xi2c_model *m, uint32_t what)
 {
     if (what == XI2C_EXT_START && m->ext_begun == 1u) {
         m->ext_result = m->t_ack || m->auto_ack;
         if (!m->ext_result)
-            m->matched = 0;                             /* not our exchange, so no end is reported */
+            m->matched = 0;                             /* not our exchange, so no end is reported
+                                                         * 이쪽과의 통신이 아니므로 종료를 보고하지 않는다. */
         else if (m->t_read) {
-            m->t_tx = 1;                                /* the first byte is fetched before the clock goes on */
+            m->t_tx = 1;                                /* the first byte is fetched before the clock goes on
+                                                         * 클록을 다시 진행하기 전에 첫 바이트를 가져온다. */
             m->ext_begun = 2;
             return 0;
         }
     } else if (what == XI2C_EXT_WRITE) {
         m->ext_result = m->t_ack;
     }
-    return 1;                                           /* START of a read, READ: the result is there already */
+    return 1;                                           /* START of a read, READ: the result is there already
+                                                         * 읽기용 START와 READ는 이미 결과가 나와 있다. */
 }
 
 static void other(struct xi2c_model *m)
@@ -340,7 +355,8 @@ static void other(struct xi2c_model *m)
         return;
     }
     if (!scl_free(m)) {
-        if (m->late_us != 0u && now_ns(m) - m->ext_ns >= 1000ull * m->late_us) {     /* it has gone on without an answer */
+        if (m->late_us != 0u && now_ns(m) - m->ext_ns >= 1000ull * m->late_us) {     /* it has gone on without an answer
+             * 응답 없이 계속 진행했다. */
             end_exchange(m, S_T_ERR);
             m->owner = FREE;
             m->busy = 0;
@@ -356,13 +372,14 @@ static void other(struct xi2c_model *m)
     m->ext_ns = now_ns(m);
     switch (what) {
     case XI2C_EXT_START:
-        if (m->owner == US && (m->cmd & C_START) && m->bytes == 0u) {     /* both send an address: the IP loses */
+        if (m->owner == US && (m->cmd & C_START) && m->bytes == 0u) {     /* both send an address: the IP loses
+             * 양쪽이 모두 주소를 보내 IP가 중재에서 진다. */
             m->cmd = 0;
             m->nack = 0;
             note(m, "A");
             flag(m, S_ARB);
         } else if (m->owner == US || (m->busy && m->owner != OTHER)) {
-            return;                                     /* it waits for a free bus */
+            return;                                     /* it waits for a free bus / 버스가 빌 때까지 기다린다. */
         }
         {
             uint32_t repeated = m->matched || m->owner == OTHER;
@@ -410,7 +427,8 @@ static void other(struct xi2c_model *m)
     other_done(m, 0);
 }
 
-/* ---- registers ----------------------------------------------------------------------------------------------------- */
+/* ---- registers -----------------------------------------------------------------------------------------------------
+ * 레지스터 */
 static void off(struct xi2c_model *m)
 {
     m->cmd = 0;
@@ -419,7 +437,8 @@ static void off(struct xi2c_model *m)
     m->t_info = 0;
     kw_regfile_set(&m->regs, STATUS, 0u);
     if (m->owner == US) {
-        m->owner = FREE;                    /* both lines rise: the bus takes it for a STOP */
+        m->owner = FREE;                    /* both lines rise: the bus takes it for a STOP
+                                             * 두 라인이 모두 올라가면 버스는 이를 STOP으로 본다. */
         m->busy = 0;
         m->last_acked = 0;
     }
@@ -442,14 +461,15 @@ static void on_write(struct kw_regfile *f, uint32_t at, uint32_t old, uint32_t v
         m->t_info &= ~S_T_DROP;
     } else if (at == TDATA) {
         if (!m->t_tx && (get(m, STATUS) & S_T_ERR))
-            return;                 /* the error has come between the look of the driver at STATUS and its answer */
+            return;                 /* the error has come between the look of the driver at STATUS and its answer
+                                     * 드라이버가 STATUS를 읽은 뒤 응답하기 전에 오류가 발생했다. */
         if (!m->t_tx)
             bad(m, "xi2c: TDATA written although no byte is needed", v);
         m->t_tx = 0;
         m->t_loaded = 1;
     } else if (at == TACK) {
         if (!m->t_addr && !m->t_rx && (get(m, STATUS) & S_T_ERR))
-            return;                 /* as above */
+            return;                 /* as above / 위와 같다. */
         if (!m->t_addr && !m->t_rx)
             bad(m, "xi2c: TACK without an address or a byte", v);
         m->t_addr = m->t_rx = 0;
@@ -505,7 +525,8 @@ static void tick(void *model)
     refresh(m);
 }
 
-/* ---- the test ------------------------------------------------------------------------------------------------------------ */
+/* ---- the test ------------------------------------------------------------------------------------------------------------
+ * 테스트 */
 const char *xi2c_model_log(const struct xi2c_model *m) { return m->log; }
 void xi2c_model_log_clear(struct xi2c_model *m) { m->log_len = 0; m->log[0] = '\0'; }
 
@@ -525,7 +546,8 @@ void xi2c_model_hold_scl(struct xi2c_model *m, uint32_t us)
 void xi2c_model_hold_sda(struct xi2c_model *m, uint32_t pulses)
 {
     m->sda_pulses = pulses;
-    m->busy = pulses != 0u;                 /* SDA falls while SCL is high: a START for whoever listens */
+    m->busy = pulses != 0u;                 /* SDA falls while SCL is high: a START for whoever listens
+                                             * SCL이 High일 때 SDA가 내려가면 수신하는 쪽은 START로 인식한다. */
 }
 
 void xi2c_model_bus_busy(struct xi2c_model *m, int busy)

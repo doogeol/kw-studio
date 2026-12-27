@@ -1,2 +1,3 @@
-/* The devices for tests/emu/kernel/run_drv.py. */
+/* The devices for tests/emu/kernel/run_drv.py.
+ * tests/emu/kernel/run_drv.py용 장치들. */
 #include "devices.dtsi"

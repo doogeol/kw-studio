@@ -1,4 +1,5 @@
-/* eMMC subsystem: trim and discard, option KW_CFG_EMMC_ERASE. */
+/* eMMC subsystem: trim and discard, option KW_CFG_EMMC_ERASE.
+ * eMMC 하위 시스템의 trim과 discard다. KW_CFG_EMMC_ERASE 옵션으로 켠다. */
 #include <kw/kw_export.h>
 #include "kw_emmc_priv.h"
 
@@ -13,11 +14,14 @@ static int emmc_erase_cmd(const struct kw_device *dev, uint32_t opcode, uint32_t
 }
 
 /* One range, both ends included, as a sequence that nothing may come between: the lock of the host is held. It may touch two erase
- * groups, and the device states its time for one: hence twice the unit of 300 ms. */
+ * groups, and the device states its time for one: hence twice the unit of 300 ms.
+ * 양 끝을 포함한 범위 하나를 처리한다. 호스트 잠금을 잡아 중간에 다른 명령이 끼지 않도록 한다. 지우기 그룹 두 개에 걸칠 수
+ * 있는데 장치가 알리는 시간은 한 그룹 기준이므로 300 ms 단위의 두 배를 쓴다. */
 static int emmc_erase_piece(const struct kw_device *dev, uint32_t area, uint32_t first, uint32_t last, uint32_t mode)
 {
     const struct kw_emmc_card *c = emmc_card(dev);
-    const uint32_t n = last - first + 1u;               /* 0 or a huge number if the ends are the wrong way round */
+    const uint32_t n = last - first + 1u;               /* 0 or a huge number if the ends are the wrong way round
+                                                         * 양 끝의 순서가 바뀌면 0 또는 매우 큰 값 */
     uint32_t from;
     int r = kw_emmc_issue(dev, area, first, n, EMMC_ERASE_BLOCKS, &from);
 
@@ -58,7 +62,8 @@ int kw_emmc_erase(const struct kw_device *dev, uint32_t area, uint32_t block, ui
             if (r == KW_OK && count != 0u)
                 r = kw_emmc_may(dev, area, block, count, EMMC_OP_ERASE);
         } while (r == KW_OK && count != 0u);
-        if (r != KW_OK)                 /* not repeated: the caller has lost nothing, the blocks hold no data for him */
+        if (r != KW_OK)                 /* not repeated: the caller has lost nothing, the blocks hold no data for him
+                                         * 재시도하지 않는다. 이 블록에는 호출자에게 필요한 데이터가 없어 잃은 것이 없다. */
             kw_emmc_settle(dev);
         if (area != KW_EMMC_AREA_USER)
             r = kw_emmc_area_end(dev, r);

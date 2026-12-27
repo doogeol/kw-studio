@@ -17,17 +17,17 @@
 	};
 
 	rom: rom@0 {
-		reg = <0x00000000 0x4000>;		/* 16 KB */
+		reg = <0x00000000 0x4000>;		/* 16 KB / 크기 16 KB */
 	};
 
 	code_ram: memory@10000000 {
 		device_type = "memory";
-		reg = <0x10000000 0x20000>;		/* 128 KB */
+		reg = <0x10000000 0x20000>;		/* 128 KB / 크기 128 KB */
 	};
 
 	data_ram: memory@20000000 {
 		device_type = "memory";
-		reg = <0x20000000 0x10000>;		/* 64 KB */
+		reg = <0x20000000 0x10000>;		/* 64 KB / 크기 64 KB */
 	};
 
 	cpus {
@@ -49,7 +49,8 @@
 			reg = <0x2000000 0x10000>;
 		};
 
-		/* 0 is the most urgent level here, as everywhere in kw-rtos; the architecture layer converts. */
+		/* 0 is the most urgent level here, as everywhere in kw-rtos; the architecture layer converts.
+		 * kw-rtos의 다른 곳과 마찬가지로 0이 가장 긴급하며 아키텍처 계층이 변환한다. */
 		plic: interrupt-controller@c000000 {
 			compatible = "riscv,plic0";
 			reg = <0xc000000 0x4000000>;

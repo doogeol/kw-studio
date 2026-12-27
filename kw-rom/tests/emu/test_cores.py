@@ -29,6 +29,7 @@ def gates(b):
         raise NotHere('this chip has one core and its ROM no parking code')
     firmware = b.make.firmware(1, confirmed=True, action=RELEASE_CORES)
     for late in (False, True):              # late: the chip holds the other cores in reset until the firmware runs
+                                            # 지연 시작이다. 펌웨어가 실행될 때까지 칩이 다른 코어를 리셋 상태로 둔다.
         rig = b.rig(ncores=c.KW_DT_NUM_CPUS + 1)
         rig.install(b.medium, 3, firmware)
         for cpu in rig.m.cores[1:]:
@@ -36,7 +37,9 @@ def gates(b):
         rig.boot()
         arrived(rig, firmware, medium=b.medium, fw_slot=3, fw_how=HOW_CONFIRMED)
         expect('stray writes', rig.stray_writes(firmware), [])      # the gates among them: a loader never writes one
+            # 그중 게이트에는 로더가 절대 쓰지 않는다
         rig.m.write32(c.KW_DT_DATA_RAM_BASE, 0x12345678)              # a relay word: a late core must not clear it
+            # 예외 전달 워드다. 늦게 시작한 코어가 지우면 안 된다.
         for cpu in rig.m.cores[1:]:
             cpu.halted = False
         released(rig)
@@ -44,6 +47,7 @@ def gates(b):
         unknown = rig.m.cores[-1]
         expect('place of the unknown core', rig.m.symbolize(unknown.pc).split('+')[0], 'rom_park')
         gate = c.KW_DT_DATA_RAM_BASE + GATES + 12 * (c.KW_DT_NUM_CPUS - 1)     # where its gate would be
+            # 해당 코어의 게이트가 있을 위치
         expect('RAM behind the last gate', rig.m.read_bytes(gate, 12), b'\xA5' * 12)
         rig.m.write32(gate, STOP)
         rig.m.run(1000)

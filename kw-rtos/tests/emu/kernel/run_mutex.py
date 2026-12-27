@@ -17,6 +17,7 @@ import sys
 from kwrun import Board, EmuError, Image, verdict
 
 DEAD = 5                                                        # enum kw_thread_state in kw/kw.h
+                                                                # kw/kw.h의 enum kw_thread_state
 WAYS = ('taken', 'refused', 'timed_out', 'masked_out')
 
 
@@ -26,11 +27,13 @@ class Watched(Board):
     def look(self, _):
         """Called after every step. Returns the end of the run."""
         for core in self.cores[:self.image.cores]:              # the others stay in the stub
+                                                                # 나머지는 스텁에 머문다.
             if core.primask:
                 return False
         t = self.table
         now = (self.read32(t[0]), self.read32(t[1]), self.read32(t[2]), self.read8(t[3]))
         if now == self.last:                                    # nothing has changed since
+                                                                # 이후로 달라진 것이 없다.
             return False
         self.last = now
         self.checks += 1

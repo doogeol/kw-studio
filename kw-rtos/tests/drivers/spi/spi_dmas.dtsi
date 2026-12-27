@@ -2,7 +2,9 @@
  * The channels of the controllers of spi.overlay.dts at the DMA controller dma0, the receive direction of an xspi on the more
  * urgent one. Included behind the node of dma0 by the overlays for each DMA controller, which say what cell 1 is.
  * SPI0_IS_Q, SPI1_IS_Q, SPI3_IS_Q: spi_q0, spi_q1, spi_q3.overlay.dts stand before this file.
- */
+ * spi.overlay.dts의 각 컨트롤러가 DMA 컨트롤러 dma0에서 쓸 채널이다. xspi 수신에 우선순위가 더 높은 채널을 쓴다. 각 DMA
+ * 컨트롤러의 오버레이가 셀 1의 의미를 정하고 dma0 노드 뒤에서 이 파일을 포함한다. SPI0_IS_Q, SPI1_IS_Q, SPI3_IS_Q는 이 파일
+ * 앞의 spi_q0, spi_q1, spi_q3.overlay.dts에서 정한다. */
 #ifdef SPI0_IS_Q
 &spi0 { dmas = <&dma0 0 SPI_DMA_RX(4)>; dma-names = "rx-tx"; };
 #else

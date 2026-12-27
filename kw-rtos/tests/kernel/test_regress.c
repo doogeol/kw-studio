@@ -16,7 +16,20 @@
  *
  * Most of them need a second core and do nothing with one. A test stops after a few bad rounds, so that a kernel
  * with a defect fails and does not only run into the time limit. No good result depends on the speed of the host:
- * where a test waits for something that must happen, it waits without a limit of its own or for many seconds. */
+ * where a test waits for something that must happen, it waits without a limit of its own or for many seconds.
+ * 커널의 대기와 깨우기 경로에서 두 코어가 만날 때 보장해야 할 동작을 하나씩 시험한다. test_abort_entering_wait는 중단 대상이
+ * 동시에 대기를 시작해도 중단이 취소되지 않는지 확인한다. test_time_monotonic은 타이머 콜백과 kw_tick_advance()가 겹쳐도
+ * 시간이 거꾸로 가지 않는지 본다. test_block_masked는 블로킹할 수 없는 호출이 즉시 이를 알리고 아무것도 바꾸지 않는지
+ * 확인한다. test_poll_race는 kw_poll()이 저장 중인 메시지를 놓치고 잠들지 않는지 본다. test_lifetime_*와 test_flush_lifetime은
+ * 대기에서 복귀하자마자 객체를 없앨 수 있는지 본다. test_sem_give_full은 받으려는 대기자가 있는 세마포어를 가득 찬 것으로 보지
+ * 않는지 확인한다. test_late_ipi는 다른 코어의 인터럽트가 도착하기 전에도 블로킹하는 코어가 전환하는지 본다.
+ * test_start_order는 코어 0이 동작하기 전에 다른 코어가 스레드를 스케줄하지 않는지 확인한다. test_boost_of_ended는 시간 만료
+ * 후 다시 실행되기 전에 종료된 대기자가 우선순위를 빌려주지 않는지 본다. test_cond_announced는 kw_cond_wait()에서 mutex를 놓은
+ * 쪽을 다른 쪽이 mutex를 얻기 전에 대기자로 세는지 확인한다. test_dwork_at_once는 즉시 실행을 요청한 지연 작업이 한 번만
+ * 실행되고 원래 지연이 끝날 때 반복되지 않는지 본다. test_mutex_storm은 모든 종류의 호출이 몰려도 mutex 소유자가 하나이고 이후
+ * 초기 상태로 돌아오는지 확인한다. 대부분은 코어가 두 개 이상 필요해 단일 코어에서 동작하지 않는다. 몇 회 실패하면 테스트를
+ * 멈춰 커널 결함이 전체 시간 초과 대신 검사 실패로 드러나게 한다. 호스트 속도가 성공 여부에 영향을 주지 않도록 반드시 일어나야
+ * 하는 일은 자체 시간 제한 없이 또는 여러 초 동안 기다린다. */
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
@@ -30,9 +43,10 @@
 #define NC KW_CFG_NUM_CORES
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
 #define PUT(x, v) __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)
-#define BAD_ENOUGH 3u           /* bad rounds after which a test gives up */
+#define BAD_ENOUGH 3u           /* bad rounds after which a test gives up / 테스트를 포기하기까지의 실패 횟수 */
 
-/* One check for a whole race test: the number of rounds that run depends on the machine. */
+/* One check for a whole race test: the number of rounds that run depends on the machine.
+ * 장비에 따라 반복 횟수가 달라지므로 경쟁 테스트 전체에 대해 한 번 검사한다. */
 static void report(const char *what, uint32_t bad, uint32_t rounds)
 {
     if (bad)
@@ -54,9 +68,12 @@ static void end(int i)
     CHECK(kw_thread_join(&th[i], KW_FOREVER) == KW_OK);
 }
 
-/* ---- abort against the start of a wait --------------------------------- */
+/* ---- abort against the start of a wait ---------------------------------
+ * 대기 시작과 중단의 경합 */
 /* The runner holds the kernel lock until the victim, on its way into a wait, and the aborter both spin on it.
- * Who gets it first is up to the host; both orders come up. */
+ * Who gets it first is up to the host; both orders come up.
+ * 테스트 실행 스레드는 대기에 진입하는 대상과 이를 중단할 스레드가 모두 커널 잠금을 기다리며 돌 때까지 그 잠금을 잡는다. 어느
+ * 쪽이 먼저 얻는지는 호스트가 결정해 두 순서가 모두 나타난다. */
 static volatile int a_go, a_done;
 static kw_sem_t a_sem;
 
@@ -78,7 +95,7 @@ static void abort_victim(void *arg)
         (void)kw_poll(&ev, 1, 30);
         break;
     }
-    for (;;)                            /* only a victim that survived gets here */
+    for (;;)                            /* only a victim that survived gets here / 중단되지 않은 대상만 여기까지 온다 */
         (void)kw_thread_sleep(100000);
 }
 
@@ -95,7 +112,8 @@ static void test_abort_entering_wait(void)
 {
     uint32_t round, bad = 0;
 
-    if (NC < 3)                         /* the runner, the victim and the aborter each occupy a core */
+    if (NC < 3)                         /* the runner, the victim and the aborter each occupy a core
+                                         * 실행 스레드, 중단 대상, 중단하는 쪽이 각각 코어 하나를 차지한다 */
         return;
     for (round = 0; round < 90u && bad < BAD_ENOUGH; round++) {
         kw_key_t key;
@@ -111,9 +129,10 @@ static void test_abort_entering_wait(void)
         usleep(2000);
         kw_unlock(key);
         CHECK(kw_thread_join(&th[2], KW_FOREVER) == KW_OK);
-        (void)kw_thread_sleep(60);      /* longer than any wait of the victim */
+        (void)kw_thread_sleep(60);      /* longer than any wait of the victim / 대상 스레드의 어떤 대기보다도 길다 */
         key = kw_lock();
-        /* dead for good, and nothing of it is left at the semaphore */
+        /* dead for good, and nothing of it is left at the semaphore
+         * 완전히 종료됐고 세마포어에도 흔적이 없다 */
         if (!GET(a_done) || th[1].state != KW_ST_DEAD || a_sem.nwait ||
             !kw_list_empty(&a_sem.waitq) || !kw_list_empty(&a_sem.pollq))
             bad++;
@@ -123,7 +142,8 @@ static void test_abort_entering_wait(void)
     report("abort against the start of a wait", bad, round);
 }
 
-/* ---- time while a timer callback runs ---------------------------------- */
+/* ---- time while a timer callback runs ----------------------------------
+ * 타이머 콜백 실행 중의 시간 */
 #if !KW_CFG_TICKLESS
 static volatile int cb_started, cb_release, cb_done;
 
@@ -143,7 +163,8 @@ static void test_time_monotonic(void)
 
     if (NC < 2)
         return;
-    (void)kw_thread_migrate(NULL, KW_CFG_TICK_CORE ? 0 : 1);    /* the callback occupies the tick core */
+    (void)kw_thread_migrate(NULL, KW_CFG_TICK_CORE ? 0 : 1);    /* the callback occupies the tick core
+                                                                 * 콜백이 틱 코어를 점유한다 */
     kw_timer_init(&tm, slow_callback, NULL);
     (void)kw_timer_start(&tm, 2, 0);
     while (!GET(cb_started))
@@ -160,8 +181,10 @@ static void test_time_monotonic(void)
 }
 #endif
 
-/* ---- blocking calls where blocking is not allowed ---------------------- */
-#define MASKED_WAIT 5000u       /* ticks: a call that does wait is seen by the time it takes */
+/* ---- blocking calls where blocking is not allowed ----------------------
+ * 블로킹이 허용되지 않는 곳에서의 블로킹 호출 */
+#define MASKED_WAIT 5000u       /* ticks: a call that does wait is seen by the time it takes
+                                 * 틱 단위다. 실제로 기다리는 호출은 소요 시간으로 알 수 있다 */
 static kw_mutex_t c_mutex;
 static kw_rwlock_t c_rwlock;
 static volatile int c_hold;
@@ -178,14 +201,16 @@ static void c_holder(void *arg)
     (void)kw_mutex_unlock(&c_mutex);
 }
 
-/* Waits for the mutex that the test holds: it gets it at once if a call lets go of it. */
+/* Waits for the mutex that the test holds: it gets it at once if a call lets go of it.
+ * 테스트가 잡은 mutex를 기다린다. 어떤 호출이 mutex를 놓으면 즉시 얻는다. */
 static void c_contender(void *arg)
 {
     (void)kw_mutex_lock((kw_mutex_t *)arg, KW_FOREVER);
     (void)kw_mutex_unlock((kw_mutex_t *)arg);
 }
 
-/* Has the call left the running thread behind as blocked? Then it is taken back, and the test goes on. */
+/* Has the call left the running thread behind as blocked? Then it is taken back, and the test goes on.
+ * 호출 후 실행 중인 스레드가 블로킹 상태로 남았다면 원상 복구한 뒤 테스트를 계속한다. */
 static int left_blocked(void)
 {
     kw_key_t key = kw_lock();
@@ -209,7 +234,7 @@ static void masked_call(int good, const char *text, uint32_t round)
         return;
     c_bad++;
     printf("  %s with %s%s\n", text, round ? "a spinlock held" : "interrupts masked", blocked ? ": left blocked" : "");
-    fflush(stdout);                     /* a later call may not come back */
+    fflush(stdout);                     /* a later call may not come back / 이후 호출이 복귀하지 않을 수 있다 */
 }
 #define MASKED(expr) masked_call((expr), #expr, round)
 
@@ -272,7 +297,8 @@ static void test_block_masked(void)
         MASKED(kw_rwlock_read_lock(&c_rwlock, MASKED_WAIT) == KW_EISR);
         MASKED(kw_rwlock_write_lock(&c_rwlock, MASKED_WAIT) == KW_EISR);
         MASKED(kw_cond_wait(&cond, &mutex, MASKED_WAIT) == KW_EISR);
-        MASKED(mutex.owner == kw_current() && mutex.nest == 2u);        /* neither released nor half released */
+        MASKED(mutex.owner == kw_current() && mutex.nest == 2u);        /* neither released nor half released
+             * 완전히 풀리지도 일부만 풀리지도 않았다 */
         MASKED(kw_evt_wait(&evt, 1, 0, MASKED_WAIT, NULL) == KW_EISR);
         MASKED(kw_msgq_recv(&empty_q, &v, MASKED_WAIT) == KW_EISR);
         MASKED(kw_msgq_send(&full_q, &v, MASKED_WAIT) == KW_EISR);
@@ -304,7 +330,8 @@ static void test_block_masked(void)
         MASKED(kw_list_empty(&mbox.txq) && kw_list_empty(&mbox.rxq) && kw_list_empty(&th[1].joinq));
     }
     (void)kw_timer_stop(&timer);
-    /* and afterwards everything works as before */
+    /* and afterwards everything works as before
+     * 이후에도 모두 이전처럼 동작한다 */
     round = 0;
     MASKED(kw_mutex_unlock(&mutex) == KW_OK && kw_mutex_unlock(&mutex) == KW_OK);
     CHECK(kw_thread_join(&th[2], KW_FOREVER) == KW_OK);
@@ -316,10 +343,13 @@ static void test_block_masked(void)
     report("blocking calls where blocking is not allowed", c_bad, c_calls);
 }
 
-/* ---- poll against a sender in its fast path ---------------------------- */
-/* The item is so large that the copy into the queue takes most of a millisecond: kw_poll() begins inside it. */
+/* ---- poll against a sender in its fast path ----------------------------
+ * poll과 송신자의 빠른 경로 간 경합 */
+/* The item is so large that the copy into the queue takes most of a millisecond: kw_poll() begins inside it.
+ * 항목이 커서 큐에 복사하는 데 거의 1밀리초가 걸린다. 그동안 kw_poll()이 시작된다. */
 #define ITEM (8u << 20)
-#define POLL_WAIT 2000u         /* ticks: much longer than the copy, also on a busy host */
+#define POLL_WAIT 2000u         /* ticks: much longer than the copy, also on a busy host
+                                 * 틱 단위다. 바쁜 호스트에서도 복사 시간보다 훨씬 길다 */
 static kw_msgq_t d_queue;
 static uint8_t *d_src, *d_dst;
 static kw_sem_t d_go;
@@ -350,7 +380,8 @@ static void test_poll_race(void)
     CHECK(buf && d_src && d_dst);
     if (!buf || !d_src || !d_dst)
         return;
-    memset(buf, 0, ITEM);               /* every page is there before the copies are timed */
+    memset(buf, 0, ITEM);               /* every page is there before the copies are timed
+                                         * 복사 시간을 재기 전에 모든 페이지를 준비한다 */
     memset(d_src, 1, ITEM);
     memset(d_dst, 0, ITEM);
     kw_msgq_init(&d_queue, buf, ITEM, 1);
@@ -367,7 +398,8 @@ static void test_poll_race(void)
         usleep(20);
         kw_thread_self()->wait_result = KW_OK;
         r = kw_poll(&ev, 1, POLL_WAIT);
-        /* Ready only because the time was up: it has slept while the message was there. */
+        /* Ready only because the time was up: it has slept while the message was there.
+         * 시간 만료로만 준비 상태가 됐다면 메시지가 있는데도 잠들어 있었다는 뜻이다. */
         if (r != KW_OK || kw_thread_self()->wait_result == KW_ETIMEOUT)
             bad++;
         while (GET(d_state) != 2) { }
@@ -381,11 +413,14 @@ static void test_poll_race(void)
     report("poll against a sender", bad, round);
 }
 
-/* ---- the object after the wait has returned ---------------------------- */
+/* ---- the object after the wait has returned ----------------------------
+ * 대기가 복귀한 뒤의 객체 */
 /* As soon as the wait has returned the object is overwritten with values that a late giver would act on: a
- * waiter count that is not 0, a wait queue with a thread in it. Then nothing of it may change any more. */
-#define LIFE_ROUNDS 20000u      /* or ... */
-#define LIFE_US     5000000u    /* ... this long, whichever ends first */
+ * waiter count that is not 0, a wait queue with a thread in it. Then nothing of it may change any more.
+ * 대기에서 복귀하자마자 늦게 도착한 제공자가 반응할 값으로 객체를 덮어쓴다. 대기자 수를 0이 아니게 하고 대기 큐에 스레드를
+ * 넣는다. 이후에는 아무것도 바뀌면 안 된다. */
+#define LIFE_ROUNDS 20000u      /* or ... / 또는 */
+#define LIFE_US     5000000u    /* ... this long, whichever ends first / 이 시간까지 중 먼저 끝나는 쪽 */
 enum { LIFE_SEM, LIFE_EVT, LIFE_QUEUE, LIFE_STACK, LIFE_MSGQ };
 static union {
     kw_sem_t sem;
@@ -408,7 +443,8 @@ static void e_giver(void *arg)
     for (;;) {
         while ((now = GET(e_go)) == last) { }
         if (now == 0xFFFFFFFFu)
-            return;                     /* the simulation cannot abort a thread that spins without a call */
+            return;                     /* the simulation cannot abort a thread that spins without a call
+                                         * 시뮬레이션은 호출 없이 계속 도는 스레드를 중단할 수 없다 */
         last = now;
         switch (e_kind) {
         case LIFE_SEM:
@@ -431,7 +467,8 @@ static void e_giver(void *arg)
     }
 }
 
-/* A new object of the kind under test. */
+/* A new object of the kind under test.
+ * 시험할 종류의 새 객체. */
 static void life_begin(void)
 {
     memset(&obj, 0, sizeof(obj));
@@ -490,7 +527,9 @@ static uint32_t *life_nwait(void)
 }
 
 /* The giver sees a waiter, but by the time it has the kernel lock the waiter has given up: what it does then for
- * nobody is seen by a later call of the former waiter that never blocks. The runner plays the waiter's part. */
+ * nobody is seen by a later call of the former waiter that never blocks. The runner plays the waiter's part.
+ * 제공자가 대기자를 확인했지만 커널 잠금을 잡을 때는 대기자가 이미 포기했다. 이때 받을 사람 없이 처리한 결과를 이전 대기자가
+ * 나중에 블로킹 없는 호출로 확인한다. 테스트 실행 스레드가 대기자 역할을 한다. */
 static int life_wait_again(uint32_t round)
 {
     kw_key_t key = kw_lock();
@@ -499,14 +538,16 @@ static int life_wait_again(uint32_t round)
 
     kw_nwait_inc(life_nwait());
     PUT(e_go, round);
-    for (spin = 400u + round % 64u; spin; spin--) { }           /* the giver is on its way to the kernel lock */
+    for (spin = 400u + round % 64u; spin; spin--) { }           /* the giver is on its way to the kernel lock
+                                                                 * 제공자가 커널 잠금을 잡으러 가는 중이다 */
     kw_nwait_dec(life_nwait());
     kw_unlock(key);
     while ((r = life_wait(KW_NO_WAIT)) == KW_EAGAIN) { }
     return r;
 }
 
-/* The object is the caller's again and becomes something else, well-formed for a late giver. */
+/* The object is the caller's again and becomes something else, well-formed for a late giver.
+ * 객체는 다시 호출자 소유가 되며 늦은 제공자가 보기에 형식이 올바른 다른 객체로 바뀐다. */
 static void life_end(kw_thread_t *fake)
 {
     switch (e_kind) {
@@ -535,7 +576,7 @@ static void life_end(kw_thread_t *fake)
 
 static void life_rounds(int kind, int again, const char *what)
 {
-    static kw_thread_t fake;            /* what a late giver finds in the wait queue */
+    static kw_thread_t fake;            /* what a late giver finds in the wait queue / 늦은 제공자가 대기 큐에서 발견하는 내용 */
     uint32_t round, bad = 0;
     uint64_t limit = kw_arch_time_us() + LIFE_US;
     volatile uint32_t spin;
@@ -556,7 +597,7 @@ static void life_rounds(int kind, int again, const char *what)
         kw_list_init(&fake.node);
         kw_list_init(&fake.timeout.node);
         fake.state = KW_THREAD_BLOCKED;
-        fake.suspend_req = 1;           /* waking it only parks it */
+        fake.suspend_req = 1;           /* waking it only parks it / 깨워도 일시 중지 상태가 될 뿐이다 */
         fake.cpu = KW_CPU_NONE;
         fake.wait_result = -99;
         fake.wait_bits = 1u;
@@ -595,7 +636,9 @@ static void test_lifetime_stack(void) { lifetime(LIFE_STACK, "stack touched afte
 static void test_lifetime_msgq(void) { lifetime(LIFE_MSGQ, "message queue touched after its return"); }
 
 /* kw_workq_flush() waits on a semaphore in its own frame: the next function that its caller calls uses that memory
- * again at once. The pattern is what a late kw_sem_give() would take for a waiter count and a wait queue. */
+ * again at once. The pattern is what a late kw_sem_give() would take for a waiter count and a wait queue.
+ * kw_workq_flush()는 자기 스택 프레임의 세마포어에서 기다린다. 호출자가 다음에 호출하는 함수가 그 메모리를 즉시 재사용한다.
+ * 패턴은 뒤늦은 kw_sem_give()가 대기자 수와 대기 큐로 인식할 값이다. */
 static volatile uint32_t w_running;
 
 static void short_work(kw_work_t *w)
@@ -630,7 +673,8 @@ static void test_flush_lifetime(void)
         int r;
 
         PUT(w_running, 0);
-        PUT(e_given, round);            /* length of the handler: the give comes at another moment of the take */
+        PUT(e_given, round);            /* length of the handler: the give comes at another moment of the take
+                                         * 핸들러 길이를 바꿔 take 중 다른 시점에 give가 오게 한다 */
         (void)kw_work_submit(&kw_sys_workq, &w);
         while (NC > 1 && !GET(w_running)) { }
         r = kw_workq_flush(&kw_sys_workq, KW_FOREVER);
@@ -640,8 +684,10 @@ static void test_flush_lifetime(void)
     report("stack frame touched after kw_workq_flush()", bad, round);
 }
 
-/* ---- two gives at once with two blocked takers ------------------------- */
-static kw_sem_t f_sem;                  /* max 1: the second token has no room, but a taker */
+/* ---- two gives at once with two blocked takers -------------------------
+ * 두 수신자가 대기할 때 동시에 두 번 주기 */
+static kw_sem_t f_sem;                  /* max 1: the second token has no room, but a taker
+                                         * 최댓값이 1이라 두 번째 토큰을 저장할 공간은 없지만 받을 쪽이 있다 */
 static volatile uint32_t f_go, f_done, f_woken;
 static volatile int f_result;
 
@@ -682,7 +728,7 @@ static void test_sem_give_full(void)
         uint32_t before;
         int r;
 
-        while (GET(f_sem.nwait) != 2u || GET(f_sem.count))      /* both takers wait */
+        while (GET(f_sem.nwait) != 2u || GET(f_sem.count))      /* both takers wait / 두 수신자가 모두 기다린다 */
             kw_thread_yield();
         before = GET(f_woken);
         PUT(f_go, round);
@@ -692,22 +738,25 @@ static void test_sem_give_full(void)
             kw_thread_yield();
         for (i = 0; r == KW_OK && f_result == KW_OK && GET(f_woken) - before != 2u && i < 6000u; i++) {
             if (i > 1000u)
-                usleep(1000);           /* 5 s in steps: the host may run something else first */
+                usleep(1000);           /* 5 s in steps: the host may run something else first
+                                         * 호스트가 다른 작업을 먼저 실행할 수 있어 5 s를 나눠 기다린다 */
             kw_thread_yield();
         }
         if (r != KW_OK || f_result != KW_OK || GET(f_woken) - before != 2u) {
             bad++;
-            (void)kw_sem_give(&f_sem);  /* for the taker that was left out */
+            (void)kw_sem_give(&f_sem);  /* for the taker that was left out / 빠진 수신자를 위한 것 */
         }
     }
     for (i = 1; i < 4u; i++)
         end((int)i);
     kw_sem_init(&f_sem, 1, 1);
-    CHECK(kw_sem_give(&f_sem) == KW_EAGAIN);                    /* really full, nobody waits */
+    CHECK(kw_sem_give(&f_sem) == KW_EAGAIN);                    /* really full, nobody waits
+                                                                 * 실제로 가득 찼고 아무도 기다리지 않는다 */
     report("give refused or lost", bad, round - 1u);
 }
 
-/* ---- the short ways through a mutex -------------------------------------- */
+/* ---- the short ways through a mutex --------------------------------------
+ * mutex의 빠른 경로 */
 static kw_mutex_t g_mutex;
 static volatile int g_stop;
 static uint32_t g_inside, g_total, g_bad, g_turns[4];
@@ -725,10 +774,12 @@ static void g_waiter(void *arg)
 {
     (void)arg;
     (void)kw_mutex_lock(&g_mutex, 20);
-    CHECK(0);                                                   /* it is ended before it runs again */
+    CHECK(0);                                                   /* it is ended before it runs again
+                                                                 * 다시 실행되기 전에 종료된다 */
 }
 
-/* The most urgent thread of core 0: the waiter's time runs out while this one keeps the core. */
+/* The most urgent thread of core 0: the waiter's time runs out while this one keeps the core.
+ * 코어 0에서 우선순위가 가장 높은 스레드다. 이 스레드가 코어를 점유하는 동안 대기자의 제한 시간이 끝난다. */
 static void g_judge(void *arg)
 {
     kw_thread_info_t info;
@@ -739,10 +790,11 @@ static void g_judge(void *arg)
     start(2, g_waiter, NULL, 7, KW_CORE(0));
     while (kw_thread_state(&th[2]) != KW_THREAD_BLOCKED)
         kw_thread_sleep(1);
-    CHECK(kw_thread_get_info(&th[1], &info) == KW_OK && info.prio == 7);        /* lent by the waiter */
+    CHECK(kw_thread_get_info(&th[1], &info) == KW_OK && info.prio == 7);        /* lent by the waiter
+         * 대기자가 빌려준 우선순위 */
     while (kw_thread_state(&th[2]) != KW_THREAD_READY) { }
     end(2);
-    CHECK(kw_thread_get_info(&th[1], &info) == KW_OK && info.prio == 12);       /* and given back */
+    CHECK(kw_thread_get_info(&th[1], &info) == KW_OK && info.prio == 12);       /* and given back / 다시 돌려줬다 */
     PUT(g_stop, 1);
 }
 
@@ -755,7 +807,8 @@ static void test_boost_of_ended(void)
     CHECK(g_mutex.owner == NULL && g_mutex.nwait == 0 && !g_mutex.linked);
 }
 
-/* Only the owner touches g_inside and g_total. */
+/* Only the owner touches g_inside and g_total.
+ * 소유자만 g_inside와 g_total을 건드린다. */
 static void g_worker(void *arg)
 {
     uint32_t me = (uint32_t)(uintptr_t)arg, i, key;
@@ -764,7 +817,8 @@ static void g_worker(void *arg)
         uint32_t kind = (i * 7u + me) % 8u, bad = 0;
         int r;
 
-        if (kind == 0u) {                                       /* may not block: at once or not at all */
+        if (kind == 0u) {                                       /* may not block: at once or not at all
+                                                                 * 블로킹할 수 없어 즉시 얻거나 포기한다 */
             key = kw_irq_lock();
             r = kw_mutex_lock(&g_mutex, KW_FOREVER);
             kw_irq_unlock(key);
@@ -788,7 +842,8 @@ static void g_worker(void *arg)
             if (kind == 4u)
                 kw_thread_yield();
             if (kind == 5u && i % 64u == 0u)
-                kw_thread_sleep(1);                             /* long enough for the limit of the others */
+                kw_thread_sleep(1);                             /* long enough for the limit of the others
+                                                                 * 다른 쪽의 제한 시간이 끝날 만큼 길다 */
             g_total++;
             g_turns[me]++;
             bad |= --g_inside != 0u;
@@ -817,9 +872,12 @@ static void test_mutex_storm(void)
     report("mutex storm", g_bad, 24000u);
 }
 
-/* ---- a switch request whose interrupt is late -------------------------- */
+/* ---- a switch request whose interrupt is late --------------------------
+ * 인터럽트가 늦게 도착하는 전환 요청 */
 /* Another core that wants this one to switch sets its flag and then interrupts it. The interrupt has no bound on its
- * delay. Here the flag is up and the interrupt does not come at all: the wait must still give the core away. */
+ * delay. Here the flag is up and the interrupt does not come at all: the wait must still give the core away.
+ * 다른 코어가 이 코어의 전환을 요청할 때 플래그를 설정한 뒤 인터럽트를 보낸다. 인터럽트 지연에는 상한이 없다. 여기서는
+ * 플래그만 설정하고 인터럽트가 아예 오지 않아도 대기 시 코어를 넘겨야 한다. */
 static void test_late_ipi(void)
 {
     uint32_t round, bad = 0;
@@ -837,20 +895,24 @@ static void test_late_ipi(void)
         r = kw_wait_commit(key);
         key = kw_lock();
         if (r != KW_ETIMEOUT || cur->state != KW_ST_RUNNING)
-            bad++;                      /* it has returned from the wait without having waited */
+            bad++;                      /* it has returned from the wait without having waited
+                                         * 실제로 기다리지 않고 대기에서 복귀했다 */
         if (cur->state == KW_ST_BLOCKED) {
             kw_unblock(cur, KW_OK);
-            kw_arch_pend_switch();      /* the late interrupt: it takes the flag down */
+            kw_arch_pend_switch();      /* the late interrupt: it takes the flag down / 뒤늦은 인터럽트가 플래그를 내린다 */
         }
         kw_unlock(key);
     }
     report("wait without a switch", bad, round);
 }
 
-/* ---- the first core ---------------------------------------------------- */
+/* ---- the first core ----------------------------------------------------
+ * 첫 코어 */
 /* Core 1 starts while core 0 is still in main(). That needs a kernel in which nothing runs yet: a child process, made
- * before main() has a second host thread. Its exit status is the result. */
-static int start_status = -1;           /* as waitpid() gives it */
+ * before main() has a second host thread. Its exit status is the result.
+ * 코어 0이 아직 main() 안에 있을 때 코어 1이 시작한다. 아직 아무것도 실행되지 않은 커널이 필요하므로 main()에서 두 번째 호스트
+ * 스레드가 생기기 전에 자식 프로세스를 만든다. 그 종료 상태가 결과다. */
+static int start_status = -1;           /* as waitpid() gives it / waitpid()가 반환한 그대로다 */
 static volatile int start_entered;
 
 static void start_core(void *arg)
@@ -862,7 +924,8 @@ static void start_core(void *arg)
 
 static void *start_host_thread(void *arg)
 {
-    kw_sim_isr((uint32_t)(uintptr_t)arg, start_core, NULL);     /* gives the host thread its core number */
+    kw_sim_isr((uint32_t)(uintptr_t)arg, start_core, NULL);     /* gives the host thread its core number
+                                                                 * 호스트 스레드에 코어 번호를 준다 */
     return NULL;
 }
 
@@ -873,7 +936,8 @@ static void start_order_child(void)
     pthread_t core0, core1;
     int i;
 
-    (void)alarm(100);                   /* never reached unless something hangs: the machine may pause us */
+    (void)alarm(100);                   /* never reached unless something hangs: the machine may pause us
+                                         * 무언가 멈추지 않는 한 도달하지 않는다. 장비가 잠시 실행을 중단할 수도 있다 */
     kw_kernel_init();
     if (pthread_create(&core1, NULL, start_host_thread, (void *)(uintptr_t)1) != 0)
         _exit(3);
@@ -881,12 +945,12 @@ static void start_order_child(void)
         usleep(100);
     usleep(20000);
     if (start_online(1))
-        _exit(1);                       /* it did not wait for core 0 */
+        _exit(1);                       /* it did not wait for core 0 / 코어 0을 기다리지 않았다 */
     if (pthread_create(&core0, NULL, start_host_thread, (void *)(uintptr_t)0) != 0)
         _exit(3);
     for (i = 0; i < 5000 && !(start_online(0) && start_online(1)); i++)
         usleep(1000);
-    _exit(start_online(0) && start_online(1) ? 0 : 2);          /* 2: core 1 waits for ever */
+    _exit(start_online(0) && start_online(1) ? 0 : 2);          /* 2: core 1 waits for ever / 2이면 코어 1이 무한정 기다린다 */
 }
 
 __attribute__((constructor)) static void start_order(void)
@@ -911,9 +975,12 @@ static void test_start_order(void)
     CHECK(start_status == 0);
 }
 
-/* ---- kw_cond_wait() against a signal ------------------------------------ */
+/* ---- kw_cond_wait() against a signal ------------------------------------
+ * kw_cond_wait()와 신호의 경합 */
 /* The step in question is a store into the condition variable. Its page is read-only, so the store traps, and the handler
- * holds the waiter there for a while: if the mutex were already free, the signaller would find nobody waiting. */
+ * holds the waiter there for a while: if the mutex were already free, the signaller would find nobody waiting.
+ * 확인할 단계는 조건 변수에 값을 저장하는 순간이다. 페이지가 읽기 전용이라 저장 시 트랩이 발생하고 핸들러가 대기자를 잠시
+ * 붙잡는다. mutex가 이미 풀렸다면 신호를 보내는 쪽은 대기자를 찾지 못한다. */
 static struct { kw_cond_t cond; } *u_page;
 static size_t u_page_size;
 static kw_mutex_t u_mutex;
@@ -923,7 +990,7 @@ static volatile sig_atomic_t u_traps;
 static void u_trap(int sig)
 {
     (void)sig;
-    if (u_traps++)                          /* anything but the one store: a real fault */
+    if (u_traps++)                          /* anything but the one store: a real fault / 지정한 저장 연산 외에는 실제 폴트다 */
         _exit(3);
     usleep(20000);
     (void)mprotect(u_page, u_page_size, PROT_READ | PROT_WRITE);
@@ -966,7 +1033,7 @@ static void test_cond_announced(void)
     CHECK(kw_mutex_lock(&u_mutex, KW_FOREVER) == KW_OK);
     start(1, u_signaller, NULL, 5, KW_CORE(1));
     while (!GET(u_tries))
-        (void)kw_thread_sleep(1);           /* from here on it needs nothing but the mutex */
+        (void)kw_thread_sleep(1);           /* from here on it needs nothing but the mutex / 여기서부터는 mutex만 필요하다 */
     (void)mprotect(u_page, u_page_size, PROT_READ);
     PUT(u_set, 1);
     CHECK(kw_cond_wait(&u_page->cond, &u_mutex, 3000) == KW_OK);
@@ -979,7 +1046,8 @@ static void test_cond_announced(void)
     (void)munmap(u_page, u_page_size);
 }
 
-/* ---- delayed work, wanted at once --------------------------------------- */
+/* ---- delayed work, wanted at once ---------------------------------------
+ * 즉시 실행을 요청한 지연 작업 */
 static uint32_t dwork_runs;
 static void dwork_count(kw_work_t *w) { (void)w; (void)__atomic_add_fetch(&dwork_runs, 1, __ATOMIC_SEQ_CST); }
 

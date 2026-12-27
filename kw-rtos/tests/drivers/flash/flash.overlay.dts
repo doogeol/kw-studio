@@ -1,6 +1,6 @@
 /*
  * SPI NOR chips behind the controllers of tests/drivers/spi/spi.overlay.dts, which stands before this file.
- */
+ * 이 파일 앞의 tests/drivers/spi/spi.overlay.dts에 있는 컨트롤러에 SPI NOR 칩을 연결한다. */
 #include <kw/dt-bindings/spi_nor.h>
 
 / {
@@ -10,7 +10,7 @@
 };
 
 &spi0 {
-	nor0: flash@0 {			/* four lines; the boot slots of a board */
+	nor0: flash@0 {			/* four lines; the boot slots of a board / 라인 네 개와 보드의 부팅 slot */
 		compatible = "jedec,spi-nor";
 		reg = <0>;
 		size = <0x400000>;
@@ -30,7 +30,7 @@
 		};
 	};
 
-	nor1: flash@1 {			/* shares the bus; nothing about it but the clock */
+	nor1: flash@1 {			/* shares the bus; nothing about it but the clock / 버스를 공유하며 클록만 지정한다. */
 		compatible = "jedec,spi-nor";
 		reg = <1>;
 		spi-max-frequency = <20000000>;
@@ -40,7 +40,7 @@
 };
 
 &spi1 {
-	nor2: flash@0 {			/* a read-only device */
+	nor2: flash@0 {			/* a read-only device / 읽기 전용 장치 */
 		compatible = "jedec,spi-nor";
 		reg = <0>;
 		spi-max-frequency = <50000000>;
@@ -53,7 +53,8 @@
 };
 
 &spi3 {
-	nor3: flash@0 {			/* the part is named; a protected range at every start */
+	nor3: flash@0 {			/* the part is named; a protected range at every start
+                                         * 부품 이름을 지정하고 시작할 때마다 보호 범위를 설정한다. */
 		compatible = "jedec,spi-nor";
 		reg = <0>;
 		spi-max-frequency = <50000000>;

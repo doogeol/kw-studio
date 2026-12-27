@@ -1,15 +1,15 @@
 /*
  * Changes of a derived chip that cannot be right, and one that can: on top of clock.overlay.dts.
- */
+ * clock.overlay.dts 위에 파생 칩의 잘못된 변경들과 유효한 변경 하나를 적용한다. */
 &clk0 {
-	/delete-node/ clock@3;			/* still the parent of clocks 6 and 8 */
+	/delete-node/ clock@3;			/* still the parent of clocks 6 and 8 / 여전히 클록 6과 8의 상위 클록이다. */
 };
 
 &clk1 {
 	clock@1 {
 		kw,div-reg = <0x20>;
 		kw,div-width = <6>;
-		kw,div-power-of-two;		/* would shift by up to 63 */
+		kw,div-power-of-two;		/* would shift by up to 63 / 최대 63비트까지 시프트하게 된다. */
 	};
 };
 
@@ -26,7 +26,7 @@
 			reg = <0>;
 			kw,gate-reg = <0x00>;
 		};
-		clock@c8 {			/* more clocks than any other controller */
+		clock@c8 {			/* more clocks than any other controller / 다른 모든 컨트롤러보다 클록이 많다. */
 			reg = <200>;
 			kw,parent = <0>;
 			kw,gate-reg = <0xfc>;

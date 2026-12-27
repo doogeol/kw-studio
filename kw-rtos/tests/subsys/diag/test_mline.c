@@ -1,4 +1,5 @@
-/* Machine lines (kw/mline.h). The checks of the fixed lines were made with zlib.crc32() of Python. */
+/* Machine lines (kw/mline.h). The checks of the fixed lines were made with zlib.crc32() of Python.
+ * 기계 판독용 줄(kw/mline.h)을 검사한다. 고정된 줄의 검사값은 Python의 zlib.crc32()로 만들었다. */
 #include <kw/crc.h>
 #include <kw/mline.h>
 #include "kw_test.h"
@@ -11,7 +12,8 @@ static const char *line_of(struct kw_mline *m)
     return m->buf;
 }
 
-/* A reader of its own: 1 if the check fits and every field is one that the format allows; the last string goes to `text`. */
+/* A reader of its own: 1 if the check fits and every field is one that the format allows; the last string goes to `text`.
+ * 독립적인 판독 함수다. 검사값이 맞고 모든 필드가 형식에 맞으면 1을 반환한다. 마지막 문자열은 `text`에 넣는다. */
 static int parse(const char *s, char *text, uint32_t *text_len, int *cut)
 {
     const char *star = strrchr(s, '*');
@@ -50,7 +52,7 @@ static int parse(const char *s, char *text, uint32_t *text_len, int *cut)
             *cut = 1;
             s++;
         }
-        if (s != star)                  /* the last field */
+        if (s != star)                  /* the last field / 마지막 필드 */
             return 0;
     }
     return 1;
@@ -104,7 +106,8 @@ static void test_mline_bytes(void)
     }
 }
 
-/* Every way to append at every fill level: the line stays a line, and what is missing is marked. */
+/* Every way to append at every fill level: the line stays a line, and what is missing is marked.
+ * 모든 채움 수준에서 모든 추가 방식을 시험한다. 줄 형식은 유지하고 빠진 내용은 표시한다. */
 static void test_mline_full(void)
 {
     static const char long_text[] = "0123456789012345678901234567890123456789012345678901234567890123456789"
@@ -144,7 +147,8 @@ static void test_mline_full(void)
             if (fill < 100u && kind != 3u && kind != 2u)
                 CHECK(x.m.cut == 0);
             if (kind == 3u)
-                CHECK(cut == 1 || x.m.len == before + 6u);      /* always too long: marked, or not there at all */
+                CHECK(cut == 1 || x.m.len == before + 6u);      /* always too long: marked, or not there at all
+                                                                 * 항상 너무 길어서 표시하거나 통째로 생략한다 */
         }
 }
 

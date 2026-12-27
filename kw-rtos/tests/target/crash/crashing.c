@@ -1,6 +1,9 @@
 /* A program that leaves a file open with unwritten data, wants to be supervised, starts a thread and fails:
  * crashing [ms before that [syncs]]. After `syncs` updates of the directory the close in the unload finds its log anywhere between
- * empty and full: the full one needs the most stack. */
+ * empty and full: the full one needs the most stack.
+ * 기록되지 않은 데이터가 있는 파일을 열어 두고 감시를 요청한 뒤 스레드를 시작하고 실패하는 프로그램이다. 호출 형식은 crashing
+ * [실패까지 ms [syncs]]다. 디렉터리를 `syncs`번 갱신한 뒤 언로드 중 닫을 때 로그는 빈 상태부터 가득 찬 상태까지 가능하다. 가득
+ * 찼을 때 스택이 가장 많이 필요하다. */
 #include <stdlib.h>
 #include <kw/app.h>
 #include <kw/kw.h>

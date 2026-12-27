@@ -1,5 +1,5 @@
-/* Peripherals inside every ARMv7-M core (Cortex-M3, M4, M7). SysTick, PendSV and SVC are not
- * devicetree lines: they belong to the architecture layer. */
+/* Peripherals inside every ARMv7-M core (Cortex-M3, M4, M7). SysTick, PendSV and SVC are not devicetree lines: they belong to the architecture layer.
+ * 모든 ARMv7-M 코어(Cortex-M3, M4, M7)에 내장된 주변 장치다. SysTick, PendSV, SVC는 devicetree 라인이 아니며 아키텍처 계층이 맡는다. */
 / {
 	soc {
 		interrupt-parent = <&nvic>;
@@ -8,8 +8,8 @@
 			compatible = "arm,v7m-nvic";
 			reg = <0xe000e100 0xc00>;
 			interrupt-controller;
-			#interrupt-cells = <2>;			/* line, priority (0 = most urgent) */
-			/* arm,num-irq-priority-bits (3 to 8) is a fact of the chip: soc.dtsi sets it */
+			#interrupt-cells = <2>;			/* line, priority (0 = most urgent) / 라인, 우선순위(0이 가장 긴급) */
+			/* arm,num-irq-priority-bits (3 to 8) is a fact of the chip: soc.dtsi sets it / arm,num-irq-priority-bits(3~8)는 칩의 특성이므로 soc.dtsi에서 정한다. */
 		};
 	};
 };

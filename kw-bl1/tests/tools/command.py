@@ -4,6 +4,8 @@ import signal
 import subprocess
 
 SECONDS = 1800                          # wall clock, so far above what a step needs: the machine may be busy with other work
+                                        # 머신이 다른 작업으로 바쁠 수 있고 실제 경과 시간을 재므로 한 단계에 필요한 시간보다 훨씬
+                                        # 길게 잡는다.
 
 
 def run(command, **more):

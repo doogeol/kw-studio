@@ -22,6 +22,7 @@ CC = None
 BINDINGS = os.path.join(ROOT, 'dts', 'bindings')
 
 # error, text of good.dts, what replaces it, and the text in whose line the error must be found; None: in the changed line
+# 오류, good.dts의 원문, 대체할 텍스트, 오류가 보고되어야 하는 줄의 텍스트 순이다. None이면 수정한 줄이다
 MISTAKES = (
     ('E01', 'kw,rom-version = <7>;', 'kw,rom-version = <7>', '    kw,cpu-accept'),
     ('E01', 'kw,rom-version = <7>;', 'kw,rom-version = 7;', None),
@@ -45,16 +46,19 @@ MISTAKES = (
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <(1 / 0)>', None),
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <KB(4)>', None),
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <((1 - 8) / 2 + 100)>', None),       # C and Python round it differently
+        # C와 Python의 반올림 방식이 다르다
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <(100 - 7 / (1 - 3))>', None),
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <((5)(6))>', None),
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <(7 // 2)>', None),
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <(010 + 2)>', None),                 # 8 in C
+        # C에서는 8이다
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <(1 << (0 - 1))>', None),
     ('E04', 'kw,board-id = <0x12>', 'kw,board-id = <()>', None),
     ('E05', '"kw,placeholder-uart"', '"kw,placeholder-uarts"', None),
     ('E05', 'compatible = "kw,placeholder-uart"; ', '', None),
     ('E06', 'kw,div-id = <10>;', 'kw,div-id = <10>; kw,div-idx = <10>;', None),
     ('E06', 'kw,div-id = <11>;', 'kw,fifo-offset = <0x100>;', None),                    # on a disabled device as well
+        # 비활성 장치에서도 확인한다
     ('E06', 'kw,board-id = <0x12>', 'kw,board-id = <0x12>; kw,clock-hz = <1>', None),
     ('E06', 'kw,vector-relay;', 'kw,vector-table;', None),
     ('E06', 'reg = <0x40060000 0x1000>;', 'reg = <0x40060000 0x1000>; status = "okay";', None),
@@ -63,18 +67,24 @@ MISTAKES = (
     ('E07', 'kw,divider = <0>;', '', 'spi0:'),
     ('E07', 'kw,chip-id = <0x4B7E>;', '', ''),
     ('E07', 'ranges;', 'serial@0 { compatible = "kw,placeholder-uart"; reg = <0 4>; kw,divider = <1>; };', None),     # no label
+        # 레이블 없음
     ('E07', 'kw,boot-media = <3 1>;', '', 'chosen {'),
     ('E08', 'kw,divider = <69>', 'kw,divider = <0>', None),                             # min
+        # 최솟값
     ('E08', 'kw,divider = <69>', 'kw,divider = <0x100000>', None),                      # max
+        # 최댓값
     ('E08', 'kw,divider = <0>', 'kw,divider = <0x10000>', None),                        # u16
+        # u16 형식
     ('E08', 'kw,divider = <69>', 'kw,divider = <69 1>', None),
     ('E08', 'kw,divider = <69>', 'kw,divider = "69"', None),
     ('E08', 'kw,fifo-offset = <0x200>', 'kw,fifo-offset = <0x180>', None),              # enum
+        # enum 형식
     ('E08', 'kw,erratum-reset-twice;', 'kw,erratum-reset-twice = <1>;', None),
     ('E08', 'status = "okay"', 'status = "ok"', None),
     ('E08', 'kw,div-id = <11>', 'kw,div-id = <256>', None),
     ('E08', 'kw,chip-id = <0x4B7E>', 'kw,chip-id = <0>', None),
     ('E08', 'reg = <0>; };\n        };', 'reg = <1>; };\n        };', None),              # the driver has one chip select
+        # 이 드라이버에는 칩 선택 신호가 하나 있다
     ('E08', 'reg = <0x40020000 0x1000>', 'reg = <0x40020000>', None),
     ('E09', 'kw,rom = &rom;', '', 'chosen {'),
     ('E09', 'kw,rom = &rom;', 'kw,rom = &cpus;', None),
@@ -88,37 +98,49 @@ MISTAKES = (
      'nor1:'),
     ('E13', 'nor0: flash@0 {', 'mmc@1 { compatible = "snps,dw-mshc"; reg = <1>; status = "disabled"; };\n            nor0: flash@0 {',
      None),                                                                             # a bus of the CPU is meant
+         # CPU의 버스를 가리킨다
     ('E13', 'nor0: flash@0 {', 'sys2: syscon@1 { compatible = "kw,placeholder-sys"; reg = <1>; };\n            nor0: flash@0 {', None),
     ('E14', 'kw,boot-media = <3 1>', 'kw,boot-media = <3 1 3>', None),
     ('E14', 'kw,boot-media = <3 1>', 'kw,boot-media = <3 1 2>', None),
     ('E14', 'kw,boot-media = <3 1>', 'kw,boot-media = <3 1 4>', None),
     ('E14', 'kw,boot-media = <3 1>', 'kw,boot-media = <3>', None),                      # the board names an eMMC host
+        # 보드가 eMMC 호스트를 지정한다
     ('E14', 'kw,boot-mmc = &emmc0;', '', 'kw,boot-media'),
     ('E15', 'reg = <0x20000000 0x8000>', 'reg = <0x20000000 0>', None),
     ('E15', 'reg = <0x20000000 0x8000>', 'reg = <0x20000000 0x8002>', None),
     ('E15', 'reg = <0x20000000 0x8000>', 'reg = <0x10010000 0x8000>', None),
     ('E15', 'rom: rom@0 {', 'rom: rom@100 {', None),                                    # the name of a node is its address
+        # 노드 이름이 곧 주소다
     ('E15', 'cpu1: cpu@1 {', 'cpu1: cpu@10 {', None),
     ('E15', 'nor0: flash@0 {', 'nor0: flash@1 {', None),
     ('E15', 'uart0: serial@40030000 {', 'uart0: serial {', None),
     ('E15', 'reg = <0x40030000 0x1000>', 'reg = <0x40050000 0x1000>', None),
     ('E15', 'reg = <0x40018000 0x1000>', 'reg = <0x40019000 0x1000>', None),            # on a disabled device as well
+        # 비활성 장치에서도 확인한다
     ('E15', 'serial@40030000 { compatible = "kw,placeholder-uart"; reg = <0x40030000 0x1000>',      # the address of spi0
+        # spi0의 주소
      'serial@40020000 { compatible = "kw,placeholder-uart"; reg = <0x40020000 0x1000>', None),
     ('E15', 'serial@40030000 { compatible = "kw,placeholder-uart"; reg = <0x40030000 0x1000>',      # reaches into sys
+        # sys 영역까지 침범한다
      'serial@4005f800 { compatible = "kw,placeholder-uart"; reg = <0x4005F800 0x1000>', 'sys: syscon'),
     ('E15', 'serial@40030000 { compatible = "kw,placeholder-uart"; reg = <0x40030000 0x1000>',      # in data RAM
+        # 데이터 RAM 안에 있다
      'serial@20000000 { compatible = "kw,placeholder-uart"; reg = <0x20000000 0x1000>', None),
     ('E15', 'rom: rom@0 {', 'other: memory@40030800 { reg = <0x40030800 0x10>; };\n    rom: rom@0 {', 'uart0:'),   # any memory node
+        # 임의의 메모리 노드
     ('E15', 'reg = <0x40030000 0x1000>', 'reg = <0x40030000 0>', None),
     ('E15', 'reg = <0x40030000 0x1000>', 'reg = <0x40030000 0x1002>', None),
     ('E15', 'serial@40030000 { compatible = "kw,placeholder-uart"; reg = <0x40030000 0x1000>',
      'serial@40030001 { compatible = "kw,placeholder-uart"; reg = <0x40030001 0x1000>', None),
     ('E15', 'serial@40030000 { compatible = "kw,placeholder-uart"; reg = <0x40030000 0x1000>',      # beyond 32 bits
+        # 32비트 범위를 벗어난다
      'serial@fffff000 { compatible = "kw,placeholder-uart"; reg = <0xFFFFF000 0x2000>', None),
     ('E16', 'kw,vector-relay;', '', 'cpus: cpus'),                                      # no exception would reach an image
+        # 어떤 예외도 이미지에 전달되지 않는다
     ('E16', 'kw,cpu-accept = <(1 << 1 | 4)>', 'kw,cpu-accept = <8>', None),             # images for a Cortex-M3 alone
+        # Cortex-M3 전용 이미지
     ('E16', 'kw,cpu-accept = <(1 << 1 | 4)>', 'kw,cpu-accept = <(1 << 1 | 8)>', None),  # and in addition
+        # 여기에 더해
     ('E16', 'cpu1: cpu@1 { compatible = "arm,cortex-m0"; reg = <1>', 'cpu1: cpu@1 { compatible = "arm,cortex-m0"; reg = <3>', None),
     ('E16', 'cpu1: cpu@1 { compatible = "arm,cortex-m0"', 'cpu1: cpu@1 { compatible = "arm,cortex-m3"', None),
     ('E16', '/delete-node/ &cpu2;', '/delete-node/ &cpu2; /delete-node/ &cpu1; /delete-node/ &cpu0;', 'cpus: cpus'),
@@ -128,6 +150,7 @@ MISTAKES = (
 )
 
 # file below dts/bindings/, text, what replaces it; all are E18
+# dts/bindings/ 아래 파일, 원문, 대체할 텍스트 순이다. 모두 E18이다
 WRONG_BINDINGS = (
     ('serial/xuart.json', '"driver":', '"drivers":'),
     ('spi/xspi.json', '"type": "u16"', '"type": "u12"'),
@@ -138,6 +161,7 @@ WRONG_BINDINGS = (
     ('serial/xuart.json', '"driver": "xuart"', '"driver": "xspi"'),
     ('serial/xuart.json', '"class": "serial"', '"class": "uart"'),
     ('serial/xuart.json', '"name": "div"', '"name": "base"'),                           # two numbers of one name
+        # 한 이름에 숫자 두 개
     ('serial/xuart.json', '"cfg": [', '"cfg": [['),
     ('flash/spi_nor.json', '"parent": "spi"', '"parent": "i2c"'),
     ('classes.json', '"header": "kw/drivers/spi.h", ', ''),
@@ -160,6 +184,7 @@ class Generator(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.tmp = os.path.realpath(folder.name)
         text = read(os.path.join(HERE, 'dt', 'good.dts'))       # this text does not go through the preprocessor
+                                                                # 이 텍스트는 전처기를 거치지 않는다
         self.good = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m[0]), text, flags=re.S)
 
     def small(self, text, bindings=BINDINGS):

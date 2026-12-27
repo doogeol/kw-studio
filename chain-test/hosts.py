@@ -14,6 +14,8 @@ which that may change without an access (None: not by itself).
 from media import BLOCK
 
 BUSY_SOON = 40                                           # cycles until a register write has its effect: nobody may expect it at once
+                                                         # 레지스터 쓰기가 반영되기까지의 사이클 수다. 즉시 반영된다고 가정하면 안
+                                                         # 된다.
 
 
 class DwMshc:
@@ -35,9 +37,11 @@ class DwMshc:
         self.regs = {self.FIFOTH: (self.DEPTH - 1) << 16, self.BLKSIZ: BLOCK, self.BYTCNT: BLOCK}
         self.raw, self.fifo, self.index = 0, [], 0
         self.pending = None                              # (CMD value, time at which the card side takes it)
+                                                         # (CMD 값, 카드 쪽에서 받아들이는 시각)
         self.shadow = {self.CLKDIV: 0, self.CLKENA: 0}
         self.reset_until = 0
         self.data = None                                 # [direction, bytes left on the card side, words left for the CPU]
+                                                         # [방향, 카드 쪽 남은 바이트 수, CPU 쪽 남은 워드 수]
         self.incoming = b""
         self._drive()
 
@@ -47,6 +51,7 @@ class DwMshc:
         self.card.clock(self.input_hz / (2 * divider or 1) if on else 0)
 
     # -- the card side
+    # 카드 쪽
 
     def _sync(self):
         if self.pending and self.world.now >= self.pending[1]:
@@ -75,6 +80,7 @@ class DwMshc:
                 self.card.extra_clocks(80)
             answer = self.card.command(index, arg)
         if cmd & 1 << 14:                                # stop_abort: the data path ends
+                                                         # stop_abort로 데이터 경로가 끝난다.
             self.data, self.incoming = None, b""
             self.raw |= self.DTO
         self.raw |= self.DONE
@@ -90,6 +96,7 @@ class DwMshc:
             self.world.violation(f"DW MSHC: wrong response length for CMD{index}")
         if cmd & 1 << 8 and kind == "R3":
             self.raw |= self.RCRC | self.RE              # an R3 has no CRC and no index
+                                                         # R3에는 CRC와 인덱스가 없다.
         for i in range(4 if long else 1):
             self.regs[self.RESP0 + 4 * i] = value >> 32 * i & 0xFFFFFFFF
         if cmd & 1 << 9:
@@ -111,6 +118,7 @@ class DwMshc:
                 if not self.incoming:
                     self.incoming = self.card.read_block() or b""
                     if not self.incoming:                # nothing comes: data read timeout
+                                                         # 아무것도 오지 않아 데이터 읽기 시간이 초과된다.
                         self.raw |= 1 << 9 | self.DTO
                         self.data = None
                         return
@@ -121,6 +129,7 @@ class DwMshc:
                 self.raw |= self.RXDR
             self.data[1] = left
             if not left:                                 # the card is done; the CPU may still have words to take
+                                                         # 카드는 끝났지만 CPU가 가져갈 워드가 남아 있을 수 있다.
                 self.raw |= self.DTO
                 self.data = None
             return
@@ -131,7 +140,9 @@ class DwMshc:
             self.incoming, left = b"", left - BLOCK
             if not self.card.write_block(block):
                 self.raw |= 1 << 7                       # negative CRC status
+                                                         # CRC 실패 상태
         if left and self.fifo:                           # the card side takes words before the block is complete
+                                                         # 블록이 완성되기 전에 카드 쪽에서 워드를 가져간다.
             self.incoming += b"".join(w.to_bytes(4, "little") for w in self.fifo)
             self.fifo.clear()
         if left and len(self.fifo) <= self.regs[self.FIFOTH] & 0xFFF:
@@ -142,6 +153,7 @@ class DwMshc:
             self.data = None
 
     # -- the interrupt line
+    # 인터럽트 라인
 
     def raised(self):
         return bool(self.regs.get(self.CTRL, 0) & 1 << 4 and self.raw & self.regs.get(self.INTMASK, 0))
@@ -153,6 +165,7 @@ class DwMshc:
         return self.pending[1] if self.world.now < self.pending[1] else self.world.now + 200
 
     # -- the bus side
+    # 버스 쪽
 
     def read(self, offset, size):
         if size != 4:
@@ -216,6 +229,7 @@ class DwMshc:
                 self.fifo.append(value)
         elif offset in (self.STATUS, self.MINTSTS, self.VERID, self.HCON) or self.RESP0 <= offset < self.MINTSTS:
             pass                                         # read-only
+                                                         # 읽기 전용
         else:
             self.regs[offset] = value
             if offset == self.PWREN:
@@ -230,6 +244,7 @@ class Sdhci:
     VENDOR = 0x500
     SIZE = 0x1000
     LINE = None                                          # its line is not in this model
+                                                         # 이 모델에는 해당 라인이 없다.
 
     def __init__(self, world, card, input_hz, depth=None):
         self.world, self.card, self.input_hz = world, card, input_hz
@@ -238,13 +253,16 @@ class Sdhci:
     def reset(self):
         self.regs = bytearray(self.SIZE)
         self.regs[0x40:0x44] = (0x44 << 24 | 0x04 << 16 | 8 << 8 | 0x81).to_bytes(4, "little")   # embedded slot, 8 bit, 8 MHz
+            # 내장 slot, 8비트, 8 MHz
         self.regs[0xE8:0xEA], self.regs[0xFE] = self.VENDOR.to_bytes(2, "little"), 0x05
         self.normal = self.error = 0
         self.stable_at = self.reset_until = 0
         self.reset_bits = 0
         self.cmd_inhibit, self.busy, self.stuck = False, False, False
         self.response_at = None                          # (time, what happens then)
+                                                         # (시각, 그때 일어나는 일)
         self.data, self.buffer, self.at = None, b"", 0   # data: [direction, blocks left or None]
+                                                         # 데이터는 [방향, 남은 블록 수 또는 None]이다.
         self._drive()
 
     def _half(self, offset):
@@ -264,6 +282,7 @@ class Sdhci:
         self.error |= error & self._half(0x36)
 
     # -- the card side
+    # 카드 쪽
 
     def _sync(self):
         if self.response_at and self.world.now >= self.response_at[0]:
@@ -297,6 +316,7 @@ class Sdhci:
             self.data, self.buffer = None, b""
         if kind and answer is None:
             self.stuck = True                            # until Software Reset For CMD Line
+                                                         # Software Reset For CMD Line까지
             self._raise(error=1)
             return
         self.cmd_inhibit = False
@@ -353,6 +373,7 @@ class Sdhci:
             self._raise(self.WRITE_READY)
 
     # -- the bus side
+    # 버스 쪽
 
     def _present(self):
         reading = bool(self.data and self.data[0] == "read")
@@ -397,12 +418,14 @@ class Sdhci:
                 self._block_done()
             return
         if offset & ~3 == 0x30:                          # write 1 to clear
+                                                         # 1을 쓰면 지워진다.
             bits = value << 8 * (offset & 3)
             self.normal &= ~(bits & 0xFF)
             self.error &= ~(bits >> 16)
             return
         if offset & ~3 in (0x10, 0x14, 0x18, 0x1C, 0x24, 0x40, 0x44) or offset >= 0xFC and offset < 0x100:
             return                                       # read-only
+                                                         # 읽기 전용
         before = self._half(self.CLOCK)
         if self.data and 4 <= offset < 8:
             self.world.violation("SDHCI: block size or count written during a transfer")
@@ -423,6 +446,7 @@ class Sdhci:
         if offset <= self.RESET <= last:
             self._software_reset(self.regs[self.RESET])
         if offset <= 0x37 and last >= 0x34:              # a status bit without its enable bit does not exist
+                                                         # 활성화 비트가 없으면 해당 상태 비트도 없다.
             self.normal &= self._half(0x34)
             self.error &= self._half(0x36)
 
@@ -458,6 +482,7 @@ class PlaceholderSpi:
     EN, CPHA, LSBF, CSHIGH, DIROUT, RXDIS, CSON = 1 << 0, 1 << 1, 1 << 3, 1 << 4, 1 << 14, 1 << 15, 1 << 16
     CS, LINES, SETTLED = 7 << 8, 3 << 12, 0x71F
     LINE = None                                          # no interrupt line
+                                                         # 인터럽트 라인 없음
 
     def __init__(self, world, flash, input_hz=8_000_000, depth=16, lines=4):
         self.world, self.flash, self.input_hz, self.depth, self.lines = world, flash, input_hz, depth, lines
@@ -466,6 +491,7 @@ class PlaceholderSpi:
     def reset(self):
         self.ctrl = self.divider = self.fifocfg = self.overrun = 0
         self.waiting, self.received, self.wire = [], [], None    # wire: [byte that comes in, end of the byte]
+            # 회선은 [들어오는 바이트, 바이트 종료 시점]이다.
         self.flash.select(False)
 
     def _start(self, at):
@@ -547,6 +573,7 @@ class PlaceholderSpi:
             if was and not value & self.CSON and self.received:
                 self.world.violation("SPI: chip select released with bytes in the receive FIFO")
         else:                                            # everything stops at once
+                                                         # 모두 즉시 멈춘다.
             if value & self.CSON:
                 self.world.violation("SPI: chip select without the controller")
             self.waiting, self.received, self.wire = [], [], None
@@ -569,6 +596,7 @@ class PlaceholderUart:
     SIZE = 0x1000
     EN, RXIE, TXIE = 1, 2, 4
     FORMAT = 0x378                                       # what must be 8N1 without flow control
+                                                         # 흐름 제어 없이 8N1이어야 하는 항목
     LINE = "uart"
 
     def __init__(self, world, sender, input_hz, baud, depth=16):
@@ -579,6 +607,7 @@ class PlaceholderUart:
     def reset(self):
         self.ctrl = self.set_divider = 0
         self.received, self.next_at, self.sent_at, self.out = [], None, 0, []      # out[0] is in the shift register
+            # out[0]은 시프트 레지스터에 있다.
 
     def _sync(self):
         while self.out and self.world.now >= self.sent_at:
@@ -589,11 +618,13 @@ class PlaceholderUart:
             self.next_at = None
             return
         if self.next_at is None:                         # the first bit of a block that was just asked for
+                                                         # 방금 요청한 블록의 첫 비트
             self.next_at = self.world.now + self.byte_cycles
         while queue and self.world.now >= self.next_at:
             full = len(self.received) >= self.world.fifo(self.depth)
             if self.sender.console and not self.sender.paced and (full or not self.ctrl & self.EN):
                 self.next_at = self.world.now + self.byte_cycles      # a person who types waits; a file has a pace of its own
+                    # 입력하는 사람은 기다리지만 파일은 정해진 속도로 전송된다.
                 return
             byte = queue.pop(0)
             if full:
@@ -612,6 +643,7 @@ class PlaceholderUart:
         return bool(self.out)
 
     # -- the interrupt line
+    # 인터럽트 라인
 
     def raised(self):
         return bool(self.ctrl & self.EN and (self.ctrl & self.RXIE and self.received
@@ -625,6 +657,7 @@ class PlaceholderUart:
         return min(times, default=None)
 
     # -- the bus side
+    # 버스 쪽
 
     def read(self, offset, size):
         self._sync()

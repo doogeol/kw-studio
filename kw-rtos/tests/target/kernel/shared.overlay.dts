@@ -1,4 +1,5 @@
-/* The lock words in a region of their own (KW_DT_SHARED_RAM_BASE): test_conform.py watches it as a device. */
+/* The lock words in a region of their own (KW_DT_SHARED_RAM_BASE): test_conform.py watches it as a device.
+ * 잠금 워드 전용 영역(KW_DT_SHARED_RAM_BASE)을 test_conform.py가 장치처럼 감시한다. */
 / {
 	shared_ram: memory@30000000 {
 		device_type = "memory";

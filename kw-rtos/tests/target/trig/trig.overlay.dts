@@ -1,5 +1,7 @@
 /* Two spare lines: the source of the frames, which software pends (its handler is in the test), and the soft stage. The second
- * is as little urgent as the inter-processor interrupt allows. Nothing answers at the address. */
+ * is as little urgent as the inter-processor interrupt allows. Nothing answers at the address.
+ * 여분 라인 두 개를 둔다. 하나는 소프트웨어가 요청하는 프레임 발생원이며 핸들러는 테스트에 있다. 다른 하나는 소프트 단계로
+ * 프로세서 간 인터럽트가 허용하는 가장 낮은 우선순위다. 해당 주소에는 응답하는 것이 없다. */
 / {
 	soc {
 		source: timer@40010000 {

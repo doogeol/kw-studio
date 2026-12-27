@@ -11,7 +11,9 @@ import sys
 
 MAKE, NINJA = 'Unix Makefiles', 'Ninja'
 LIMIT_REACHED = 124                                 # exit status, as timeout(1) has it
+                                                    # timeout(1)과 같은 종료 상태
 GRACE = 2                                           # seconds between SIGTERM and SIGKILL
+                                                    # SIGTERM과 SIGKILL 사이의 시간(초)
 
 
 class Stop(Exception):
@@ -26,6 +28,7 @@ def end_group(child):
     """Ends every process of a child that leads a group of its own."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         with contextlib.suppress(ProcessLookupError, PermissionError):      # PermissionError: macOS, only zombies left
+            # PermissionError는 macOS에서 좀비 프로세스만 남은 경우다.
             os.killpg(child.pid, sig)
         with contextlib.suppress(subprocess.TimeoutExpired):
             child.wait(GRACE)
@@ -66,8 +69,10 @@ class Context:
         self.root, self.app, self.roots, self.dry, self.quiet = root, app, list(roots), dry, quiet
         self.source = app or root
         self.output = ''                            # what the last command with hide=True printed
+                                                    # hide=True로 실행한 마지막 명령의 출력
 
     # ---- names
+    # 이름
 
     def path(self, path):
         """As short as it can be written for somebody in the current directory."""
@@ -103,6 +108,7 @@ class Context:
             raise Stop('--app: not built yet: this tree has no cmake/KwRtosConfig.cmake')
 
     # ---- programs
+    # 프로그램
 
     def say(self, text):
         """A line for the person at the terminal; standard output holds the result of the command only."""
@@ -168,6 +174,7 @@ class Context:
             raise Stop(f'{cmd[0]} ended with status {status}', 1)
 
     # ---- build trees
+    # 빌드 트리
 
     def configure(self, board, make=False, extra=()):
         """Configures the tree of a board, quietly; returns its directory."""
@@ -181,6 +188,7 @@ class Context:
             cmd.append('-DKW_EXTRA_ROOTS=' + ';'.join(self.roots))
         if self.run([*cmd, *extra], hide=True):
             missing = re.search(r'KW_NOT_BUILT: *(.*)', self.output)        # said by the toolchain files
+                # 툴체인 파일이 지정한 값
             raise Stop(f'{board}: {missing.group(1)}' if missing else f'{board}: the configure step failed', 2 if missing else 1)
         return tree
 

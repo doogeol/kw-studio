@@ -1,4 +1,5 @@
-/* A board derived from the one of off.overlay.dts, with an eMMC. */
+/* A board derived from the one of off.overlay.dts, with an eMMC.
+ * off.overlay.dts의 보드에서 파생되어 eMMC를 갖춘 보드다. */
 &emmc {
 	status = "okay";
 };

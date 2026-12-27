@@ -1,4 +1,5 @@
-/* A line whose handler the test brings, kw_soc_irq(): the source of the frames. */
+/* A line whose handler the test brings, kw_soc_irq(): the source of the frames.
+ * 테스트에서 핸들러 kw_soc_irq()를 제공하는 라인이 프레임 발생원이다. */
 &bus {
 	source: timer@1000 {
 		compatible = "arm,cmsdk-timer";

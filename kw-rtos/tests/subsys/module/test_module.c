@@ -2,7 +2,11 @@
  *
  * A module file is made in memory. Its image holds no code of the host: `entry` and `exit` are indices into code[], which
  * kw_mod_host_fn() returns. What a module would have in its .bss lies behind its image, in the block of the loader, so
- * the purges find it by its address as on a chip. Every test ends with all memory of the loader free again. */
+ * the purges find it by its address as on a chip. Every test ends with all memory of the loader free again.
+ * 시뮬레이션의 커널, 드라이버 코어, 파일 시스템, 셸을 사용한 모듈 로더 테스트다. 모듈 파일은 메모리에서 만든다. 이미지에는
+ * 호스트 코드가 없으며 `entry`와 `exit`는 kw_mod_host_fn()이 반환할 code[] 항목의 인덱스다. 모듈의 .bss에 들어갈 내용은 로더
+ * 블록에서 이미지 뒤에 놓는다. 따라서 실제 칩에서처럼 정리할 때 주소로 찾는다. 각 테스트가 끝나면 로더의 모든 메모리가 다시
+ * 해제된다. */
 #include <unistd.h>
 #include "kw_test.h"
 #include "kw_sim.h"
@@ -20,7 +24,8 @@
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
 #define PUT(x, v) __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)
 #define COUNT(x)  (void)__atomic_add_fetch(&(x), 1, __ATOMIC_SEQ_CST)
-/* Looks once per tick; a loader with a defect fails here instead of running into the time limit. */
+/* Looks once per tick; a loader with a defect fails here instead of running into the time limit.
+ * 틱마다 한 번 확인한다. 로더에 결함이 있으면 시간 제한에 걸리기 전에 여기서 실패한다. */
 #define AWAIT(cond) do { \
         uint32_t left_ = 20000u; \
         while (!(cond) && left_--) \
@@ -28,7 +33,8 @@
         CHECK(cond); \
     } while (0)
 
-/* ---- what the loader gets from outside --------------------------------------- */
+/* ---- what the loader gets from outside ---------------------------------------
+ * 로더가 외부에서 받는 것 */
 const kw_export_t kw_export_table[] = {
     { 0x11u, (void *)0x1000 }, { 0x2223u, (void *)0x2001 }, { 0x80000001u, (void *)0x3000 }
 };
@@ -43,12 +49,14 @@ void kw_arch_code_sync(const void *addr, uint32_t len)
     syncs++;
 }
 
-/* ---- files ------------------------------------------------------------------- */
+/* ---- files -------------------------------------------------------------------
+ * 파일 */
 #define IMAGE_WORDS 16u
-#define FILE_SIZE   (KW_MOD_HDR_SIZE + KW_MOD_NAME_LEN + 4u * IMAGE_WORDS + 4u)      /* without units */
+#define FILE_SIZE   (KW_MOD_HDR_SIZE + KW_MOD_NAME_LEN + 4u * IMAGE_WORDS + 4u)      /* without units / 단위 없음 */
 static uint8_t f1[512], f2[512];
 
-/* Put the CRC behind the first n bytes. Returns the size of the file. */
+/* Put the CRC behind the first n bytes. Returns the size of the file.
+ * 처음 n바이트 뒤에 CRC를 넣고 파일 크기를 반환한다. */
 static uint32_t seal(uint8_t *f, uint32_t n)
 {
     uint32_t crc = kw_crc32(0, f, n);
@@ -57,7 +65,8 @@ static uint32_t seal(uint8_t *f, uint32_t n)
     return n + 4u;
 }
 
-/* exit_fn < 0: none. A program gets 16 KB of stack and priority 12. */
+/* exit_fn < 0: none. A program gets 16 KB of stack and priority 12.
+ * exit_fn < 0이면 없다. 프로그램에는 스택 16 KB와 우선순위 12를 준다. */
 static kw_mod_header_t header(int type, int entry, int exit_fn, uint32_t bss_words)
 {
     kw_mod_header_t h;
@@ -81,7 +90,8 @@ static kw_mod_header_t header(int type, int entry, int exit_fn, uint32_t bss_wor
     return h;
 }
 
-/* words, units: may be NULL, then zeros and none. */
+/* words, units: may be NULL, then zeros and none.
+ * words와 units는 NULL일 수 있다. 그러면 워드는 0으로 채우고 단위는 없다. */
 static uint32_t put(uint8_t *f, const kw_mod_header_t *h, const char *name, const uint32_t *words, const uint16_t *units)
 {
     uint32_t n = KW_MOD_HDR_SIZE;
@@ -105,13 +115,16 @@ static uint32_t make(uint8_t *f, const char *name, int type, int entry, int exit
     return put(f, &h, name, NULL, NULL);
 }
 
-/* ---- the loader, as the tests use it ----------------------------------------- */
+/* ---- the loader, as the tests use it -----------------------------------------
+ * 테스트에서 사용하는 로더 */
 static uint8_t arena[200000] __attribute__((aligned(32)));
-static uint32_t free0;                                  /* bytes free without any module */
+static uint32_t free0;                                  /* bytes free without any module
+                                                         * 모듈이 하나도 없을 때의 여유 바이트 수 */
 
 #define ALL_FREE() CHECK(kw_mod_free_bytes() == free0)
 
-/* State of the module `name`, 0: not listed. out: may be NULL. */
+/* State of the module `name`, 0: not listed. out: may be NULL.
+ * `name` 모듈의 상태다. 0이면 목록에 없다. out은 NULL이어도 된다. */
 static int state(const char *name, kw_mod_status_t *out)
 {
     kw_mod_status_t st[16];
@@ -126,7 +139,8 @@ static int state(const char *name, kw_mod_status_t *out)
     return 0;
 }
 
-/* A load in pieces of `chunk` bytes. miss: may be NULL. */
+/* A load in pieces of `chunk` bytes. miss: may be NULL.
+ * `chunk`바이트씩 나눠 로드한다. miss는 NULL이어도 된다. */
 static int load(const uint8_t *f, uint32_t n, uint32_t flags, uint32_t chunk, uint32_t *miss)
 {
     kw_mod_loader_t ld;
@@ -146,7 +160,8 @@ static int load(const uint8_t *f, uint32_t n, uint32_t flags, uint32_t chunk, ui
 
 static int load_file1(uint32_t n) { return kw_mod_load(f1, n, 0, NULL); }
 
-/* .bss of the newest module: of the one whose init() or main() asks, as long as no other one is loaded meanwhile. */
+/* .bss of the newest module: of the one whose init() or main() asks, as long as no other one is loaded meanwhile.
+ * 가장 최근에 로드한 모듈의 .bss다. 그 사이 다른 모듈이 로드되지 않으면 요청한 init() 또는 main()이 속한 모듈의 영역이다. */
 static void *own(void)
 {
     kw_mod_status_t st;
@@ -154,7 +169,8 @@ static void *own(void)
     return kw_mod_list(&st, 1) ? (uint8_t *)st.base + 4u * IMAGE_WORDS : NULL;
 }
 
-/* ---- code of the modules ------------------------------------------------------ */
+/* ---- code of the modules ------------------------------------------------------
+ * 모듈 코드 */
 static int inits, exits, slow, quit, runs, held, timer_runs, work_runs, work_hold, cmd_runs, cmd_hold, late, gone;
 static int seen_argc;
 static char seen[256];
@@ -166,7 +182,8 @@ static int d_error(void) { COUNT(inits); return -5; }
 static int d_positive(void) { COUNT(inits); return 7; }
 static int d_slow(void) { PUT(slow, 1); (void)kw_thread_sleep(60); PUT(slow, 0); return 0; }
 
-/* A module cannot unload or pin itself while it starts, and it is known by its address already. */
+/* A module cannot unload or pin itself while it starts, and it is known by its address already.
+ * 모듈이 시작되는 동안 자신의 언로드나 고정은 불가능하지만 주소로 이미 식별할 수 있다. */
 static int d_self(void)
 {
     kw_mod_status_t st;
@@ -177,7 +194,7 @@ static int d_self(void)
     return 0;
 }
 
-static const void *self_block;                          /* set by the test */
+static const void *self_block;                          /* set by the test / 테스트가 설정한다 */
 static void d_self_exit(void) { CHECK(kw_mod_base(self_block) == self_block); COUNT(exits); }
 
 static int a_args(int argc, char **argv)
@@ -210,14 +227,15 @@ static int a_self(int argc, char **argv)
     return kw_mod_unload(argv[0]) == KW_EINVAL && kw_mod_wait(argv[0], NULL, 5) == KW_EINVAL ? 3 : 4;
 }
 
-/* A second thread in the memory of the module. */
+/* A second thread in the memory of the module.
+ * 모듈 메모리에 있는 두 번째 스레드. */
 static void second_start(void (*fn)(void *), uint8_t prio)
 {
     uint8_t *b = (uint8_t *)own();
 
     CHECK(kw_thread_create((kw_thread_t *)(void *)b, "second", fn, NULL, b + 512, 2048, prio, KW_AFFINITY_ANY) == KW_OK);
 }
-#define SECOND_WORDS 1024u                              /* .bss for it */
+#define SECOND_WORDS 1024u                              /* .bss for it / 이 스레드용 .bss */
 #define PROBE_TICKS  (KW_MS(KW_CFG_MOD_KILL_WAIT_MS) + 100u)
 
 static void counter(void *arg)
@@ -238,7 +256,8 @@ static int a_second(int argc, char **argv)
     return 1;
 }
 
-/* Holds a mutex of the firmware until `quit`, then sleeps for ever. */
+/* Holds a mutex of the firmware until `quit`, then sleeps for ever.
+ * `quit`까지 펌웨어의 mutex를 잡고 있다가 무기한 잔다. */
 static void holder(void *arg)
 {
     (void)arg;
@@ -262,7 +281,8 @@ static int a_holder(int argc, char **argv)
     return 2;
 }
 
-/* Its second thread outlives main() and does what every load does. */
+/* Its second thread outlives main() and does what every load does.
+ * 두 번째 스레드는 main()이 끝나도 살아 있고 로드마다 하는 작업을 수행한다. */
 static int reaper_go, reaper_back;
 static void reaper(void *arg)
 {
@@ -300,13 +320,14 @@ static int d_work(void)
     return kw_work_submit(&kw_sys_workq, w) == 1 ? 0 : -1;
 }
 
-/* The usual polling driver: a delayed work item that schedules itself again; exit() cancels it. */
+/* The usual polling driver: a delayed work item that schedules itself again; exit() cancels it.
+ * 일반적인 폴링 드라이버다. 지연 작업이 스스로 다시 예약하며 exit()가 취소한다. */
 static kw_dwork_t *poll_work;
 static void poll_fn(kw_work_t *w)
 {
     COUNT(work_runs);
     if (GET(gone)) {
-        COUNT(late);                                    /* the memory of w is free */
+        COUNT(late);                                    /* the memory of w is free / w의 메모리가 해제됐다 */
         return;
     }
     (void)kw_dwork_schedule(&kw_sys_workq, (kw_dwork_t *)(void *)w, 2);
@@ -319,7 +340,8 @@ static int d_poll(void)
 }
 static void d_poll_exit(void) { (void)kw_dwork_cancel(poll_work); }
 
-/* A work queue of its own: object, item and stack in .bss. */
+/* A work queue of its own: object, item and stack in .bss.
+ * 객체, 항목, 스택을 .bss에 둔 자체 작업 큐. */
 #define QUEUE_WORDS 2048u
 static int d_queue(void)
 {
@@ -354,7 +376,8 @@ static int d_command(void)
 }
 static int d_command_fails(void) { return d_command() == KW_OK ? -9 : -10; }
 
-/* A device driver. The log shows the order of the calls at the unload. */
+/* A device driver. The log shows the order of the calls at the unload.
+ * 장치 드라이버다. 로그에서 언로드 시 호출 순서를 확인한다. */
 static char order[16];
 static void note(char c) { size_t n = strlen(order); if (n < sizeof(order) - 1) order[n] = c; }
 static int dev_probe(const struct kw_device *dev) { (void)dev; note('p'); return KW_OK; }
@@ -369,7 +392,8 @@ static int d_driver(void)
 }
 static void d_driver_exit(void) { note('x'); }
 
-/* A program whose second thread registers a driver with a probe() that sleeps, longer than an unload waits. */
+/* A program whose second thread registers a driver with a probe() that sleeps, longer than an unload waits.
+ * 두 번째 스레드가 드라이버를 등록하는 프로그램이다. 그 드라이버의 probe()는 언로드 대기 시간보다 오래 잔다. */
 static int slow_probe(const struct kw_device *dev) { (void)dev; note('p'); (void)kw_thread_sleep(PROBE_TICKS); note('P'); return KW_OK; }
 static void registers(void *arg)
 {
@@ -391,12 +415,14 @@ static int a_register(int argc, char **argv)
     return 0;
 }
 
-/* Its second thread ends with a code of its own after main() has returned 5. */
+/* Its second thread ends with a code of its own after main() has returned 5.
+ * main()이 5를 반환한 뒤 두 번째 스레드가 자체 코드로 종료한다. */
 static void ends_with_77(void *arg) { (void)arg; (void)kw_thread_sleep(5); COUNT(late); kw_mod_exit(77); }
 static int a_code(int argc, char **argv) { (void)argc; (void)argv; second_start(ends_with_77, 11); return 5; }
 static int d_driver_fails(void) { CHECK(d_driver() == KW_OK && kw_dev_get(&kw_dev_mdev) == KW_OK); return -5; }
 
-/* A program that leaves a file and a directory open, both objects in its memory. */
+/* A program that leaves a file and a directory open, both objects in its memory.
+ * 파일과 디렉터리를 열어 둔 채 끝나는 프로그램이다. 두 객체 모두 자체 메모리에 있다. */
 struct left { kw_file_t file; kw_dir_t dir; };
 static int a_files(int argc, char **argv)
 {
@@ -410,7 +436,8 @@ static int a_files(int argc, char **argv)
     return 0;
 }
 
-/* main() runs, so the program is LIVE, wherever the thread is that loads it. */
+/* main() runs, so the program is LIVE, wherever the thread is that loads it.
+ * 로드하는 스레드가 어디에 있든 main()이 실행 중이므로 프로그램은 LIVE 상태다. */
 static int a_live(int argc, char **argv)
 {
     kw_mod_status_t st;
@@ -450,10 +477,12 @@ uintptr_t kw_mod_host_fn(uint32_t index)
     return code[index];
 }
 
-/* A module of 16 image words: its number of code[] must be an offset / 2 inside them. */
+/* A module of 16 image words: its number of code[] must be an offset / 2 inside them.
+ * 이미지가 16워드인 모듈이다. code[] 번호는 그 범위 안의 오프셋 / 2여야 한다. */
 _Static_assert(FUNCTIONS <= 2 * 16, "entry and exit lie in the image");
 
-/* ---- helper threads ------------------------------------------------------------ */
+/* ---- helper threads ------------------------------------------------------------
+ * 보조 스레드 */
 static kw_thread_t helper;
 static uint32_t helper_stack[1024];
 
@@ -489,12 +518,14 @@ static uint32_t threads_named(const char *name, const kw_thread_t **t)
     return found;
 }
 
-/* ---- files that are refused, fix-ups -------------------------------------------- */
+/* ---- files that are refused, fix-ups --------------------------------------------
+ * 거부되는 파일과 주소 보정 */
 #define FIX_UNITS 9
 static const uint16_t fix_units[FIX_UNITS] = { 0, 1, 0x8002, 3, 4, 0x8006, 7, 0x8008, 9 };
 static const uint32_t fix_words[IMAGE_WORDS] = { 4, 8, 0x11, 12, 0xFFFFFFFC, 0x100, 0x2223, 4, 0x4444, 8 };
 
-/* The file with two words replaced: index and value. */
+/* The file with two words replaced: index and value.
+ * 파일의 워드 두 개를 인덱스와 값으로 지정해 교체한다. */
 static uint32_t make_fix(uint32_t i1, uint32_t w1, uint32_t i2, uint32_t w2)
 {
     kw_mod_header_t h = header(KW_MOD_DRIVER, D_OK, D_EXIT, 3);
@@ -519,17 +550,19 @@ static void test_fixups(void)
         {
             const uint32_t *im = (const uint32_t *)s.base, b = (uint32_t)(uintptr_t)s.base;
 
-            CHECK(im[0] == b + 4 && im[1] == b + 8);                        /* internal addresses */
-            CHECK(im[2] == 0x1000 && im[3] == 0x100C && im[4] == 0xFFC);    /* an import and its addends */
-            CHECK(im[5] == 0x100);                                          /* no unit: as in the file */
+            CHECK(im[0] == b + 4 && im[1] == b + 8);                        /* internal addresses / 내부 주소 */
+            CHECK(im[2] == 0x1000 && im[3] == 0x100C && im[4] == 0xFFC);    /* an import and its addends / 임포트와 그 가산값 */
+            CHECK(im[5] == 0x100);                                          /* no unit: as in the file
+                 * 단위가 없으므로 파일 내용 그대로다 */
             CHECK(im[6] == 0x2001 && im[7] == 0x2005);
-            CHECK(im[8] == 0 && im[9] == 8);                                /* a weak import that is missing */
-            CHECK(im[16] == 0 && im[17] == 0 && im[18] == 0);               /* .bss */
+            CHECK(im[8] == 0 && im[9] == 8);                                /* a weak import that is missing
+                 * 누락된 약한 임포트 */
+            CHECK(im[16] == 0 && im[17] == 0 && im[18] == 0);               /* .bss / .bss 영역 */
         }
         CHECK(kw_mod_unload("fix") == KW_OK);
         ALL_FREE();
     }
-    n = make_fix(8, 0x2222, 0, 4);                      /* a weak import that is there */
+    n = make_fix(8, 0x2222, 0, 4);                      /* a weak import that is there / 존재하는 약한 임포트 */
     CHECK(load(f1, n, KW_MOD_COMMIT, 64, NULL) == KW_OK && state("fix", &s));
     CHECK(((const uint32_t *)s.base)[8] == 0x2001 && ((const uint32_t *)s.base)[9] == 0x2009);
     CHECK(kw_mod_unload("fix") == KW_OK);
@@ -542,13 +575,15 @@ static void test_damaged_files(void)
     int before = inits;
     kw_mod_loader_t ld;
 
-    CHECK(load(f1, n, KW_MOD_COMMIT, 5, &miss) == KW_ENOSYM && miss == 0x7777);     /* the first one that is missing */
+    CHECK(load(f1, n, KW_MOD_COMMIT, 5, &miss) == KW_ENOSYM && miss == 0x7777);     /* the first one that is missing
+         * 첫 번째 누락 항목 */
     ALL_FREE();
-    f1[40 + 24] ^= 2;                                   /* damaged and with a missing import: the damage is reported */
+    f1[40 + 24] ^= 2;                                   /* damaged and with a missing import: the damage is reported
+                                                         * 손상과 임포트 누락이 겹치면 손상을 보고한다 */
     CHECK(load(f1, n, KW_MOD_COMMIT, 64, NULL) == KW_ENOEXEC);
 
     n = make_fix(0, 4, 1, 8);
-    for (i = 0; i < 8u * n; i++) {                      /* every bit */
+    for (i = 0; i < 8u * n; i++) {                      /* every bit / 모든 비트 */
         int r;
 
         f1[i / 8u] ^= (uint8_t)(1u << i % 8u);
@@ -560,16 +595,16 @@ static void test_damaged_files(void)
         }
     }
     CHECK(wrong == 0);
-    for (i = 0; i < n; i++)                             /* every length but the right one */
+    for (i = 0; i < n; i++)                             /* every length but the right one / 올바른 길이를 제외한 모든 길이 */
         if (load(f1, i, KW_MOD_COMMIT, 16, NULL) != KW_ENOEXEC)
             wrong++;
     CHECK(wrong == 0);
     f1[n] = 0;
     CHECK(load(f1, n + 1u, KW_MOD_COMMIT, 64, NULL) == KW_ENOEXEC);
-    CHECK(load(f1, n, 0, 64, NULL) == KW_EINVAL);       /* abandoned */
+    CHECK(load(f1, n, 0, 64, NULL) == KW_EINVAL);       /* abandoned / 중도 포기 */
     ALL_FREE();
 
-    {   /* a unit behind the image */
+    {   /* a unit behind the image / 이미지 뒤에 있는 단위 */
         kw_mod_header_t h = header(KW_MOD_DRIVER, D_OK, D_EXIT, 3);
         uint16_t u[2] = { 0, IMAGE_WORDS };
 
@@ -579,8 +614,8 @@ static void test_damaged_files(void)
         CHECK(load(f1, put(f1, &h, "fix", NULL, u), KW_MOD_COMMIT, 64, NULL) == KW_ENOEXEC);
     }
     kw_mod_load_begin(&ld);
-    CHECK(kw_mod_load_end(&ld, KW_MOD_COMMIT, 0, NULL) == KW_ENOEXEC);              /* nothing at all */
-    CHECK(inits == before);                             /* nothing of all this has run */
+    CHECK(kw_mod_load_end(&ld, KW_MOD_COMMIT, 0, NULL) == KW_ENOEXEC);              /* nothing at all / 아무것도 없다 */
+    CHECK(inits == before);                             /* nothing of all this has run / 이 중 실행된 것은 하나도 없다 */
     ALL_FREE();
 }
 
@@ -590,20 +625,27 @@ static void test_header_fields(void)
         { 0, 1, 'X', KW_MOD_DRIVER, KW_ENOEXEC }, { 1, 1, 'X', KW_MOD_DRIVER, KW_ENOEXEC },
         { 2, 1, KW_MOD_ABI + 1u, KW_MOD_DRIVER, KW_EVERSION }, { 3, 1, KW_CPU_KIND_CM0, KW_MOD_DRIVER, KW_EVERSION },
         { 23, 1, 1, KW_MOD_DRIVER, KW_EVERSION }, { 23, 1, 0x80, KW_MOD_DRIVER, KW_EVERSION },
-        { 4, 2, 0, KW_MOD_DRIVER, KW_ENOEXEC }, { 4, 2, 0x8001, KW_MOD_DRIVER, KW_ENOEXEC },         /* image_words */
+        { 4, 2, 0, KW_MOD_DRIVER, KW_ENOEXEC }, { 4, 2, 0x8001, KW_MOD_DRIVER, KW_ENOEXEC },         /* image_words
+             * image_words 필드 */
         { 4, 2, 0xFFFF, KW_MOD_DRIVER, KW_ENOEXEC },
-        { 6, 2, IMAGE_WORDS + 1u, KW_MOD_DRIVER, KW_ENOEXEC }, { 6, 2, 0, KW_MOD_DRIVER, KW_ENOEXEC },   /* text_words */
-        { 8, 2, 0xFFFF, KW_MOD_DRIVER, KW_ENOMEM },                                                  /* bss_words */
-        { 10, 2, 1, KW_MOD_DRIVER, KW_ENOEXEC }, { 10, 2, 0xFFFF, KW_MOD_DRIVER, KW_ENOEXEC },       /* unit_count */
-        { 12, 2, 2u * IMAGE_WORDS, KW_MOD_DRIVER, KW_ENOEXEC }, { 12, 2, 0xFFFF, KW_MOD_APP, KW_ENOEXEC },   /* entry */
-        { 14, 2, 2u * IMAGE_WORDS, KW_MOD_DRIVER, KW_ENOEXEC }, { 14, 2, 0xFFFE, KW_MOD_DRIVER, KW_ENOEXEC },    /* exit */
-        { 16, 2, 60, KW_MOD_APP, KW_ENOEXEC }, { 16, 2, 66, KW_MOD_APP, KW_ENOEXEC },                /* stack_words */
+        { 6, 2, IMAGE_WORDS + 1u, KW_MOD_DRIVER, KW_ENOEXEC }, { 6, 2, 0, KW_MOD_DRIVER, KW_ENOEXEC },   /* text_words
+             * text_words 필드 */
+        { 8, 2, 0xFFFF, KW_MOD_DRIVER, KW_ENOMEM },                                                  /* bss_words
+             * bss_words 필드 */
+        { 10, 2, 1, KW_MOD_DRIVER, KW_ENOEXEC }, { 10, 2, 0xFFFF, KW_MOD_DRIVER, KW_ENOEXEC },       /* unit_count
+             * unit_count 필드 */
+        { 12, 2, 2u * IMAGE_WORDS, KW_MOD_DRIVER, KW_ENOEXEC }, { 12, 2, 0xFFFF, KW_MOD_APP, KW_ENOEXEC },   /* entry
+             * entry 필드 */
+        { 14, 2, 2u * IMAGE_WORDS, KW_MOD_DRIVER, KW_ENOEXEC }, { 14, 2, 0xFFFE, KW_MOD_DRIVER, KW_ENOEXEC },    /* exit
+             * exit 필드 */
+        { 16, 2, 60, KW_MOD_APP, KW_ENOEXEC }, { 16, 2, 66, KW_MOD_APP, KW_ENOEXEC },                /* stack_words
+             * stack_words 필드 */
         { 16, 2, 0, KW_MOD_APP, KW_ENOEXEC }, { 16, 2, 0xFFFC, KW_MOD_APP, KW_ENOMEM },
-        { 18, 1, 0, KW_MOD_DRIVER, KW_ENOEXEC }, { 18, 1, 3, KW_MOD_DRIVER, KW_ENOEXEC },            /* type */
-        { 19, 1, KW_CFG_PRIO_LEVELS, KW_MOD_APP, KW_EINVAL }, { 19, 1, 254, KW_MOD_APP, KW_EINVAL },     /* prio */
-        { 22, 1, 2, KW_MOD_DRIVER, KW_ENOEXEC }, { 22, 1, 6, KW_MOD_DRIVER, KW_ENOEXEC },            /* align */
+        { 18, 1, 0, KW_MOD_DRIVER, KW_ENOEXEC }, { 18, 1, 3, KW_MOD_DRIVER, KW_ENOEXEC },            /* type / type 필드 */
+        { 19, 1, KW_CFG_PRIO_LEVELS, KW_MOD_APP, KW_EINVAL }, { 19, 1, 254, KW_MOD_APP, KW_EINVAL },     /* prio / prio 필드 */
+        { 22, 1, 2, KW_MOD_DRIVER, KW_ENOEXEC }, { 22, 1, 6, KW_MOD_DRIVER, KW_ENOEXEC },            /* align / align 필드 */
         { 22, 1, 255, KW_MOD_DRIVER, KW_ENOEXEC },
-        { 24, 1, 0, KW_MOD_DRIVER, KW_ENOEXEC }, { 39, 1, 'x', KW_MOD_DRIVER, KW_ENOEXEC },          /* name */
+        { 24, 1, 0, KW_MOD_DRIVER, KW_ENOEXEC }, { 39, 1, 'x', KW_MOD_DRIVER, KW_ENOEXEC },          /* name / name 필드 */
     };
     kw_mod_status_t s;
     uint32_t i;
@@ -640,7 +682,8 @@ static void test_header_fields(void)
     ALL_FREE();
 }
 
-/* ---- drivers, programs ----------------------------------------------------------- */
+/* ---- drivers, programs -----------------------------------------------------------
+ * 드라이버와 프로그램 */
 static void test_drivers(void)
 {
     uint32_t n = make(f1, "drv", KW_MOD_DRIVER, D_OK, D_EXIT, 9);
@@ -660,14 +703,15 @@ static void test_drivers(void)
     n = make(f1, "bad", KW_MOD_DRIVER, D_ERROR, D_EXIT, 0);
     CHECK(load_file1(n) == -5 && !state("bad", NULL));
     n = make(f1, "bad", KW_MOD_DRIVER, D_POSITIVE, D_EXIT, 0);
-    CHECK(load_file1(n) == KW_EINVAL && !state("bad", NULL) && exits == x0 + 1);     /* exit() is not for a failed init() */
+    CHECK(load_file1(n) == KW_EINVAL && !state("bad", NULL) && exits == x0 + 1);     /* exit() is not for a failed init()
+         * init() 실패 시 exit()를 호출하지 않는다 */
     ALL_FREE();
 
     n = make(f1, "self", KW_MOD_DRIVER, D_SELF, D_SELF_EXIT, 4);
     CHECK(load_file1(n) == KW_OK && state("self", &s) == KW_MOD_STATE_LIVE);
     self_block = kw_mod_base(s.base);
     CHECK(kw_mod_unload("self") == KW_OK && exits == x0 + 2);
-    CHECK(kw_mod_base(self_block) == NULL);             /* the block is gone */
+    CHECK(kw_mod_base(self_block) == NULL);             /* the block is gone / 블록이 사라졌다 */
     ALL_FREE();
 }
 
@@ -683,14 +727,15 @@ static void test_programs(void)
     CHECK(seen_argc == 4 && strcmp(seen, "app|x|yy|zzz|") == 0);
     ALL_FREE();
     memset(big, 'q', sizeof(big) - 1u);
-    CHECK(kw_mod_load(f1, n, 1, bv) == KW_EINVAL);      /* more than the stack */
+    CHECK(kw_mod_load(f1, n, 1, bv) == KW_EINVAL);      /* more than the stack / 스택보다 크다 */
     big[16384 - 128] = 0;
-    CHECK(kw_mod_load(f1, n, 1, bv) == KW_EINVAL);      /* it would leave too little of it */
+    CHECK(kw_mod_load(f1, n, 1, bv) == KW_EINVAL);      /* it would leave too little of it / 남을 스택이 너무 적다 */
     CHECK(kw_mod_load(f1, n, -1, NULL) == KW_EINVAL && kw_mod_load(f1, n, 2048, NULL) == KW_EINVAL);
     CHECK(kw_mod_load(f1, n, 0x7FFFFFFF, NULL) == KW_EINVAL);
     ALL_FREE();
 
-    /* exit(9): the entry stays until somebody has read the code */
+    /* exit(9): the entry stays until somebody has read the code
+     * exit(9) 후 누군가 코드를 읽을 때까지 항목이 남는다 */
     n = make(f1, "app", KW_MOD_APP, A_EXIT9, -1, 0);
     CHECK(load_file1(n) == KW_OK);
     AWAIT(state("app", &s) == KW_MOD_STATE_EXITED);
@@ -698,13 +743,15 @@ static void test_programs(void)
     CHECK(state("app", &s) == KW_MOD_STATE_EXITED && s.exit_code == 9);
     CHECK(kw_mod_wait("app", &code, KW_NO_WAIT) == KW_OK && code == 9 && !state("app", NULL));
     ALL_FREE();
-    /* detached: until the next reaper */
+    /* detached: until the next reaper
+     * 분리된 경우 다음 회수까지 남는다 */
     CHECK(load(f1, n, KW_MOD_COMMIT | KW_MOD_DETACH, 64, NULL) == KW_OK);
     AWAIT(state("app", NULL) == KW_MOD_STATE_EXITED);
     kw_mod_reap();
     CHECK(!state("app", NULL));
     ALL_FREE();
-    /* a detached program that runs is not released */
+    /* a detached program that runs is not released
+     * 실행 중인 분리 프로그램은 해제하지 않는다 */
     n = make(f1, "app", KW_MOD_APP, A_SLEEP, -1, 0);
     CHECK(load(f1, n, KW_MOD_COMMIT | KW_MOD_DETACH, 64, NULL) == KW_OK);
     kw_mod_reap();
@@ -717,7 +764,8 @@ static void test_programs(void)
     CHECK(load_file1(n) == KW_OK && kw_mod_wait("app", &code, 2000) == KW_OK && code == 3);
     ALL_FREE();
 
-    /* a second thread ends with its program */
+    /* a second thread ends with its program
+     * 두 번째 스레드는 프로그램과 함께 끝난다 */
     PUT(runs, 0);
     PUT(quit, 0);
     n = make(f1, "two", KW_MOD_APP, A_SECOND, -1, SECOND_WORDS);
@@ -727,7 +775,8 @@ static void test_programs(void)
     (void)kw_thread_sleep(10);
     CHECK(count > 0 && GET(runs) == count);
 
-    /* the exit code is that of the main thread, whenever and however another one ends */
+    /* the exit code is that of the main thread, whenever and however another one ends
+     * 다른 스레드가 언제 어떻게 끝나든 종료 코드는 주 스레드의 값이다 */
     PUT(late, 0);
     n = make(f1, "app", KW_MOD_APP, A_CODE, -1, SECOND_WORDS);
     CHECK(load_file1(n) == KW_OK);
@@ -738,7 +787,9 @@ static void test_programs(void)
 }
 
 /* A program that is more urgent than its loader, or that runs on another core at once: it finds itself loaded, and it stays
- * until the loader is done with it. */
+ * until the loader is done with it.
+ * 로더보다 우선순위가 높거나 다른 코어에서 즉시 실행되는 프로그램이다. 시작할 때 이미 로드된 상태이고 로더가 처리를 끝낼
+ * 때까지 남는다. */
 static void live_loader(void *result) { *(int *)result = load_file1(make(f1, "app", KW_MOD_APP, A_LIVE, -1, 0)); }
 
 static void test_live_at_main(void)
@@ -748,11 +799,14 @@ static void test_live_at_main(void)
     for (i = 0; i < 200 && !kw_test_failures; i++) {
         code = r = 99;
         help(live_loader, &r, 14);
-        if (i & 1) {                    /* somebody else wants it gone in every moment of its start */
+        if (i & 1) {                    /* somebody else wants it gone in every moment of its start
+                                         * 시작하는 매 순간 다른 쪽에서 제거를 요청한다 */
             do {
                 if (NCORES == 1)
-                    (void)kw_thread_sleep(1);           /* the loader is less urgent than this thread */
-                back = GET(r) != 99;                    /* before the attempt: that one must succeed then */
+                    (void)kw_thread_sleep(1);           /* the loader is less urgent than this thread
+                                                         * 로더의 우선순위가 이 스레드보다 낮다 */
+                back = GET(r) != 99;                    /* before the attempt: that one must succeed then
+                                                         * 시도 전이라면 그 시도는 성공해야 한다 */
                 code = kw_mod_unload("app");
             } while (code != KW_OK && !back);
             CHECK(code == KW_OK);
@@ -766,7 +820,8 @@ static void test_live_at_main(void)
     }
 }
 
-/* A load takes memory and releases nothing; kw_mod_reap() before it makes room. */
+/* A load takes memory and releases nothing; kw_mod_reap() before it makes room.
+ * 로드는 메모리를 할당만 하고 해제하지 않는다. 그 전에 kw_mod_reap()으로 공간을 확보한다. */
 static void test_reaping(void)
 {
     uint32_t n, n2 = make(f2, "drv", KW_MOD_DRIVER, D_OK, D_EXIT, 3000);
@@ -799,7 +854,8 @@ static void test_waiting(void)
     CHECK(kw_mod_wait("app", &code, KW_NO_WAIT) == KW_EAGAIN && kw_mod_unload("app") == KW_OK);
     ALL_FREE();
 
-    /* two waiters: the program is pinned, and both get the code */
+    /* two waiters: the program is pinned, and both get the code
+     * 기다리는 쪽이 둘이면 프로그램이 고정되고 둘 다 코드를 받는다 */
     CHECK(load_file1(n) == KW_OK);
     PUT(waited, 0);
     help(waiter, NULL, 5);
@@ -816,7 +872,8 @@ static void test_waiting(void)
     ALL_FREE();
 }
 
-/* ---- pins ------------------------------------------------------------------------- */
+/* ---- pins -------------------------------------------------------------------------
+ * 모듈 고정 */
 struct asked { const void *addr, *base; int r; };
 static void isr_ref(void *arg)
 {
@@ -840,16 +897,19 @@ static void test_pins(void)
     CHECK(kw_mod_ref(s.base, 1) == KW_OK && kw_mod_ref(s.base, 0) == KW_EINVAL && kw_mod_ref(s.base, 2) == KW_EINVAL &&
           kw_mod_ref(s.base, -2) == KW_EINVAL && kw_mod_unload("drv") == KW_EBUSY && kw_mod_ref(s.base, -1) == KW_OK);
     CHECK(kw_mod_ref(&waited, 1) == KW_EINVAL && kw_mod_ref(&waited, -1) == KW_EINVAL && kw_mod_base(&waited) == NULL);
-    /* the borders of the block */
+    /* the borders of the block
+     * 블록 경계 */
     a.addr = kw_mod_base(s.base);
     CHECK(a.addr == (const uint8_t *)s.base - 48 && kw_mod_base(a.addr) == a.addr);
     CHECK(kw_mod_base((const uint8_t *)a.addr + s.size - 1u) == a.addr);
     CHECK(kw_mod_base((const uint8_t *)a.addr - 1) == NULL && kw_mod_base((const uint8_t *)a.addr + s.size) == NULL);
-    /* from an interrupt handler */
+    /* from an interrupt handler
+     * 인터럽트 핸들러에서 호출한다 */
     a.addr = s.base;
     kw_sim_isr(NCORES - 1u, isr_ref, &a);
     CHECK(a.r == KW_OK && a.base == kw_mod_base(s.base) && kw_mod_unload("drv") == KW_EBUSY && kw_mod_ref(s.base, -1) == KW_OK);
-    /* the count does not run over */
+    /* the count does not run over
+     * 횟수에 오버플로가 나지 않는다 */
     for (i = 0; i < UINT16_MAX; i++)
         if (kw_mod_ref(s.base, 1) != KW_OK)
             break;
@@ -858,7 +918,8 @@ static void test_pins(void)
         (void)kw_mod_ref(s.base, -1);
     CHECK(kw_mod_ref(s.base, -1) == KW_EINVAL);
 
-    /* no lock is held during a slow init(): another module can be pinned */
+    /* no lock is held during a slow init(): another module can be pinned
+     * 느린 init() 동안 잠금을 잡지 않아 다른 모듈을 고정할 수 있다 */
     help(slow_loader, &r, 5);
     AWAIT(GET(slow));
     t0 = kw_tick_get();
@@ -871,7 +932,9 @@ static void test_pins(void)
 }
 
 /* Unloading by the base of the block, for which the caller has a pin: what the recovery after a crash does. Somebody who waits
- * for the program does not save it, another pin does. */
+ * for the program does not save it, another pin does.
+ * 호출자가 고정한 블록의 시작 주소로 언로드한다. 크래시 후 복구할 때 쓰는 방식이다. 프로그램을 기다리는 쪽이 있어도 제거하지만
+ * 다른 고정이 있으면 유지한다. */
 static void test_unload_base(void)
 {
     uint32_t n = make(f1, "app", KW_MOD_APP, A_SLEEP, -1, 0);
@@ -895,12 +958,14 @@ static void test_unload_base(void)
     CHECK(load_file1(n) == KW_OK && state("drv", &s));
     base = kw_mod_base(s.base);
     CHECK(kw_mod_ref(base, 1) == KW_OK && kw_mod_ref(base, 1) == KW_OK && kw_mod_unload_base(base) == KW_EBUSY && exits == x0);
-    CHECK(state("drv", &s) == KW_MOD_STATE_LIVE && s.refs == 1);        /* the pin of the caller is gone in every case */
+    CHECK(state("drv", &s) == KW_MOD_STATE_LIVE && s.refs == 1);        /* the pin of the caller is gone in every case
+         * 어떤 경우든 호출자가 건 고정은 해제된다 */
     CHECK(kw_mod_unload_base(base) == KW_OK && exits == x0 + 1);
     ALL_FREE();
 }
 
-/* ---- what a module leaves behind --------------------------------------------------- */
+/* ---- what a module leaves behind ---------------------------------------------------
+ * 모듈이 남기는 것 */
 static void test_leftovers(void)
 {
     uint32_t n = make(f1, "tm", KW_MOD_DRIVER, D_TIMER, D_EXIT, 64);
@@ -923,16 +988,18 @@ static void test_driver_core(void)
 
     memset(order, 0, sizeof(order));
     CHECK(kw_dev_state(&kw_dev_mdev) == KW_DEV_UNBOUND && load_file1(n) == KW_OK && kw_dev_is_ready(&kw_dev_mdev));
-    CHECK(kw_dev_get(&kw_dev_mdev) == KW_OK);           /* a user in the firmware */
+    CHECK(kw_dev_get(&kw_dev_mdev) == KW_OK);           /* a user in the firmware / 펌웨어에서 사용하는 쪽 */
     CHECK(kw_mod_unload("drv") == KW_EBUSY && strcmp(order, "p") == 0);
     CHECK(state("drv", &s) == KW_MOD_STATE_LIVE && kw_mod_ref(s.base, 1) == KW_OK && kw_mod_ref(s.base, -1) == KW_OK);
-    CHECK(kw_dev_is_ready(&kw_dev_mdev));               /* nothing has changed */
+    CHECK(kw_dev_is_ready(&kw_dev_mdev));               /* nothing has changed / 달라진 것이 없다 */
     kw_dev_put(&kw_dev_mdev);
-    CHECK(kw_mod_unload("drv") == KW_OK && strcmp(order, "prx") == 0);              /* remove(), then exit() */
+    CHECK(kw_mod_unload("drv") == KW_OK && strcmp(order, "prx") == 0);              /* remove(), then exit()
+         * remove() 다음에 exit()를 호출한다 */
     CHECK(kw_dev_state(&kw_dev_mdev) == KW_DEV_UNBOUND && kw_dev_mdev.drv == NULL);
     ALL_FREE();
 
-    /* a failed init() whose driver cannot be unregistered: the block is kept until it can */
+    /* a failed init() whose driver cannot be unregistered: the block is kept until it can
+     * init() 실패 후 드라이버 등록을 해제할 수 없으면 가능해질 때까지 블록을 유지한다 */
     memset(order, 0, sizeof(order));
     n = make(f1, "bad", KW_MOD_DRIVER, D_DRIVER_FAILS, D_DRIVER_EXIT, 64);
     CHECK(load_file1(n) == -5 && state("bad", &s) == KW_MOD_STATE_STUCK && kw_dev_is_ready(&kw_dev_mdev));
@@ -946,7 +1013,9 @@ static void test_driver_core(void)
 }
 
 /* The program ends while a thread of it is inside a sequence of the driver core. The thread goes when the sequence is
- * over: the core stays usable, and the module can go. */
+ * over: the core stays usable, and the module can go.
+ * 프로그램의 스레드가 드라이버 코어의 일련의 작업을 실행하는 동안 프로그램이 끝난다. 작업이 끝나면 스레드가 종료돼 코어를 계속
+ * 쓸 수 있고 모듈도 제거할 수 있다. */
 static void test_sequence_of_a_module(void)
 {
     uint32_t n = make(f1, "seq", KW_MOD_APP, A_REGISTER, -1, SECOND_WORDS);
@@ -965,7 +1034,8 @@ static void test_sequence_of_a_module(void)
     ALL_FREE();
 }
 
-/* ---- work ---------------------------------------------------------------------------- */
+/* ---- work ----------------------------------------------------------------------------
+ * 작업 */
 static void test_work_running(void)
 {
     uint32_t n = make(f1, "wk", KW_MOD_DRIVER, D_WORK, D_EXIT, 64);
@@ -978,12 +1048,13 @@ static void test_work_running(void)
     CHECK(kw_mod_unload("wk") == KW_ETIMEOUT && state("wk", NULL) == KW_MOD_STATE_STUCK && exits == x0 + 1);
     PUT(work_hold, 0);
     AWAIT(kw_mod_unload("wk") == KW_OK || !state("wk", NULL));
-    CHECK(exits == x0 + 1 && !state("wk", NULL));       /* exit() is called once */
+    CHECK(exits == x0 + 1 && !state("wk", NULL));       /* exit() is called once / exit()는 한 번 호출한다 */
     ALL_FREE();
 }
 
 /* The worker of the system queue is less urgent than this thread: the item is handed to it, and the unload starts before it
- * has run. */
+ * has run.
+ * 시스템 큐의 작업 스레드보다 이 스레드의 우선순위가 높다. 항목을 넘긴 뒤 작업 스레드가 실행되기 전에 언로드가 시작된다. */
 static void test_work_handed_over(void)
 {
     uint32_t n = make(f1, "wk", KW_MOD_DRIVER, D_WORK, D_EXIT, 64), i, wrong = 0;
@@ -991,14 +1062,15 @@ static void test_work_handed_over(void)
     for (i = 0; i < 50; i++) {
         int at_return;
 
-        (void)kw_thread_sleep(2);                       /* the worker waits on its queue */
+        (void)kw_thread_sleep(2);                       /* the worker waits on its queue / 작업 스레드는 자기 큐에서 기다린다 */
         PUT(work_runs, 0);
         if (load_file1(n) != KW_OK || kw_mod_unload("wk") != KW_OK)
             wrong++;
         at_return = GET(work_runs);
         (void)kw_thread_sleep(3);
         if (GET(work_runs) != at_return)
-            wrong++;                                    /* the handler ran in memory that was free */
+            wrong++;                                    /* the handler ran in memory that was free
+                                                         * 해제된 메모리에서 핸들러가 실행됐다 */
     }
     CHECK(wrong == 0);
     ALL_FREE();
@@ -1019,10 +1091,10 @@ static void test_work_rearms(void)
         seed = seed * 1103515245u + 12345u;
         (void)kw_thread_sleep(1u + (seed >> 16) % 7u);
         seed = seed * 1103515245u + 12345u;
-        kw_busy_wait((seed >> 16) % 900u);              /* without giving the core away */
+        kw_busy_wait((seed >> 16) % 900u);              /* without giving the core away / 코어를 양보하지 않은 채 */
         if (kw_mod_unload("poll") != KW_OK)
             failed++;
-        PUT(gone, 1);                                   /* the block is free */
+        PUT(gone, 1);                                   /* the block is free / 블록이 해제됐다 */
         (void)kw_thread_sleep(3);
     }
     CHECK(i == 400 && failed == 0 && GET(work_runs) > 100);
@@ -1043,15 +1115,17 @@ static void test_work_queue_of_a_module(void)
             (void)kw_thread_sleep(2);
         CHECK(kw_mod_unload("q") == KW_OK && threads_named("modq", NULL) == 0);
         at_return = GET(work_runs);
-        CHECK(kw_mod_load(f2, n2, 0, NULL) == KW_OK);   /* the next module writes to the same memory */
-        CHECK(kw_work_purge_range(1, 2) >= 0);          /* walks the queues that the kernel knows */
+        CHECK(kw_mod_load(f2, n2, 0, NULL) == KW_OK);   /* the next module writes to the same memory
+                                                         * 다음 모듈이 같은 메모리에 쓴다 */
+        CHECK(kw_work_purge_range(1, 2) >= 0);          /* walks the queues that the kernel knows / 커널이 아는 큐를 순회한다 */
         (void)kw_thread_sleep(2);
         CHECK(GET(work_runs) == at_return && kw_mod_unload("fill") == KW_OK);
     }
     ALL_FREE();
 }
 
-/* ---- blocks that have to be kept ------------------------------------------------------- */
+/* ---- blocks that have to be kept -------------------------------------------------------
+ * 유지해야 하는 블록 */
 static void test_stuck(void)
 {
     uint32_t n = make(f1, "hold", KW_MOD_APP, A_HOLDER, -1, SECOND_WORDS);
@@ -1062,13 +1136,15 @@ static void test_stuck(void)
         PUT(quit, 0);
         CHECK(load(f1, n, KW_MOD_COMMIT | KW_MOD_DETACH, 64, NULL) == KW_OK);
         AWAIT(state("hold", NULL) == KW_MOD_STATE_EXITED);
-        CHECK(GET(held));                               /* a thread of the program holds a mutex of the firmware */
+        CHECK(GET(held));                               /* a thread of the program holds a mutex of the firmware
+                                                         * 프로그램의 스레드가 펌웨어의 mutex를 잡고 있다 */
         if (contended) {
             help(take_and_give, NULL, 7);
             AWAIT(fw_mutex.nwait);
         }
         CHECK(kw_mod_unload("hold") == KW_ETIMEOUT && state("hold", &s) == KW_MOD_STATE_STUCK);
-        CHECK(fw_mutex.owner != NULL && GET(held));     /* it was not ended with the mutex in its hands */
+        CHECK(fw_mutex.owner != NULL && GET(held));     /* it was not ended with the mutex in its hands
+                                                         * mutex를 잡은 채로 종료되지 않았다 */
         CHECK(kw_mod_ref(s.base, 1) == KW_EBUSY && kw_mod_base(s.base) != NULL && kw_mod_wait("hold", NULL, 1) == KW_EINVAL);
         kw_mod_reap();
         CHECK(state("hold", NULL) == KW_MOD_STATE_STUCK);
@@ -1081,7 +1157,8 @@ static void test_stuck(void)
     }
 }
 
-/* A thread of an ended program calls the reaper, as every load does: it does not release the block it lives in. */
+/* A thread of an ended program calls the reaper, as every load does: it does not release the block it lives in.
+ * 종료된 프로그램의 스레드가 모든 로드 때처럼 회수 함수를 호출한다. 자신이 속한 블록은 해제하지 않는다. */
 static void test_reaper_inside(void)
 {
     uint32_t n = make(f1, "two", KW_MOD_APP, A_REAPER, -1, SECOND_WORDS);
@@ -1098,7 +1175,8 @@ static void test_reaper_inside(void)
     ALL_FREE();
 }
 
-/* ---- shell ------------------------------------------------------------------------------- */
+/* ---- shell -------------------------------------------------------------------------------
+ * 셸 */
 static kw_shell_t shell;
 static char out[8192];
 static uint32_t out_len;
@@ -1113,7 +1191,8 @@ static void sh_putc(void *ctx, char c)
 }
 static const kw_shell_io_t sh_io = { NULL, sh_putc, NULL };
 
-/* Runs one command. Its output is in out[]. */
+/* Runs one command. Its output is in out[].
+ * 명령 하나를 실행한다. 출력은 out[]에 있다. */
 static int sh(const char *text)
 {
     static char line[KW_CFG_SHELL_LINE];
@@ -1124,7 +1203,8 @@ static int sh(const char *text)
     return kw_shell_exec(&shell, line);
 }
 
-/* Types: with the prompt behind it, and with it the reaper. */
+/* Types: with the prompt behind it, and with it the reaper.
+ * 명령을 입력하면 뒤에 프롬프트가 나오고 회수 함수도 실행된다. */
 static void type(kw_shell_t *s, const void *data, uint32_t len)
 {
     const char *p = (const char *)data;
@@ -1151,18 +1231,20 @@ static void test_shell_commands_of_modules(void)
     uint32_t n = make(f1, "shm", KW_MOD_DRIVER, D_COMMAND, D_EXIT, 64);
 
     kw_shell_init(&shell, &sh_io);
-    CHECK(kw_shell_register(&c1) == KW_OK && kw_shell_register(&c1) == KW_EEXIST);  /* the same object */
-    CHECK(kw_shell_register(&c2) == KW_EEXIST && kw_shell_register(&c3) == KW_EEXIST);      /* a taken name */
+    CHECK(kw_shell_register(&c1) == KW_OK && kw_shell_register(&c1) == KW_EEXIST);  /* the same object / 같은 객체 */
+    CHECK(kw_shell_register(&c2) == KW_EEXIST && kw_shell_register(&c3) == KW_EEXIST);      /* a taken name
+         * 이미 사용 중인 이름 */
     CHECK(sh("nosuch") == KW_EINVAL && kw_shell_unregister(&c1) == KW_OK);
 
-    /* exit() has forgotten its command */
+    /* exit() has forgotten its command
+     * exit()가 자기 명령을 정리하지 않았다 */
     CHECK(load_file1(n) == KW_OK && sh("modcmd") == 5);
     CHECK(sh("help") == KW_OK && strstr(out, "modcmd   h"));
     PUT(cmd_hold, 1);
     PUT(cmd_runs, 0);
     help(exec_modcmd, NULL, 5);
     AWAIT(GET(cmd_runs) == 1);
-    CHECK(kw_mod_unload("shm") == KW_EBUSY);            /* while the command runs */
+    CHECK(kw_mod_unload("shm") == KW_EBUSY);            /* while the command runs / 명령 실행 중 */
     PUT(cmd_hold, 0);
     helped();
     CHECK(exec_result == 5 && kw_mod_unload("shm") == KW_OK && sh("modcmd") == KW_EINVAL);
@@ -1173,7 +1255,8 @@ static void test_shell_commands_of_modules(void)
     ALL_FREE();
 }
 
-/* kill, prio, suspend, resume: the program is pinned only during the operation. */
+/* kill, prio, suspend, resume: the program is pinned only during the operation.
+ * kill, prio, suspend, resume는 작업 중에만 프로그램을 고정한다. */
 static void test_shell_threads(void)
 {
     uint32_t n = make(f1, "app", KW_MOD_APP, A_SLEEP, -1, 0);
@@ -1188,12 +1271,14 @@ static void test_shell_threads(void)
     ALL_FREE();
 }
 
-/* The first call without a file system, a later one with it: only what is missing is added. */
+/* The first call without a file system, a later one with it: only what is missing is added.
+ * 처음에는 파일 시스템 없이 호출한 뒤 나중에 파일 시스템과 함께 호출한다. 빠진 것만 추가된다. */
 static uint8_t disk_mem[64 * 512];
 static kw_ramdisk_t disk;
 static kw_fs_t fs;
 
-/* Lines of the output of `help` that begin with this command. */
+/* Lines of the output of `help` that begin with this command.
+ * `help` 출력에서 이 명령으로 시작하는 줄. */
 static uint32_t commands(const char *name)
 {
     char text[16];
@@ -1208,7 +1293,8 @@ static uint32_t commands(const char *name)
     return n;
 }
 
-/* A command whose node lies in memory of the firmware and whose handler lies in the module goes with it, too. */
+/* A command whose node lies in memory of the firmware and whose handler lies in the module goes with it, too.
+ * 노드는 펌웨어 메모리에 있고 핸들러는 모듈에 있는 명령도 모듈과 함께 제거된다. */
 static void test_command_outside_the_block(void)
 {
     static kw_shell_cmd_t cmd = { "outside", "h", NULL, NULL }, stays = { "stays", "h", cmd_fn, NULL };
@@ -1245,21 +1331,22 @@ static void test_insmod(void)
 
     kw_shell_init(&other, &sh_io);
     CHECK(sh("insmod") == KW_EINVAL && sh("insmod 39") == KW_EINVAL && sh("insmod 4x") == KW_EINVAL);
-    CHECK(sh("insmod 4294967400") == KW_EINVAL && strstr(out, "usage: insmod"));    /* 104 with 32 bits */
+    CHECK(sh("insmod 4294967400") == KW_EINVAL && strstr(out, "usage: insmod"));    /* 104 with 32 bits / 32비트에서는 104다 */
     snprintf(line, sizeof(line), "insmod %u p1 p22\r", (unsigned)n);
     TYPE(&shell, line);
     CHECK(strstr(out, "send 108 bytes"));
-    TYPE(&other, "insmod 100\r");                       /* one transfer at a time */
+    TYPE(&other, "insmod 100\r");                       /* one transfer at a time / 한 번에 하나씩 전송한다 */
     CHECK(strstr(out, "error: busy"));
     type(&shell, f1, n);
     CHECK(strstr(out, "ok\r\n"));
-    AWAIT(state("app", NULL) != KW_MOD_STATE_LIVE);     /* detached: gone at the next prompt */
+    AWAIT(state("app", NULL) != KW_MOD_STATE_LIVE);     /* detached: gone at the next prompt
+                                                         * 분리된 경우 다음 프롬프트에서 사라진다 */
     CHECK(seen_argc == 3 && strcmp(seen, "app|p1|p22|") == 0);
     TYPE(&shell, "\r");
     CHECK(!state("app", NULL));
     ALL_FREE();
 
-    {   /* an import that is missing */
+    {   /* an import that is missing / 누락된 임포트 */
         kw_mod_header_t h = header(KW_MOD_DRIVER, D_OK, D_EXIT, 0);
         uint32_t words[IMAGE_WORDS] = { 0x55555557u };
         uint16_t u[1] = { 0x8000 };
@@ -1272,7 +1359,8 @@ static void test_insmod(void)
         CHECK(strstr(out, "unresolved import 0x55555557") && strstr(out, "(-16)"));
     }
 
-    /* lsmod and rmmod: every state by its name */
+    /* lsmod and rmmod: every state by its name
+     * lsmod와 rmmod에서 모든 상태를 이름으로 표시한다 */
     n = make(f1, "app", KW_MOD_APP, A_EXIT9, -1, 0);
     CHECK(load_file1(n) == KW_OK);
     n = make(f1, "drv", KW_MOD_DRIVER, D_OK, D_EXIT, 0);
@@ -1288,7 +1376,8 @@ static void test_insmod(void)
     ALL_FREE();
 }
 
-/* ---- files -------------------------------------------------------------------------------- */
+/* ---- files --------------------------------------------------------------------------------
+ * 파일 */
 static char reports[512];
 static void reporter(void *ctx, const char *path, int error, uint32_t key)
 {
@@ -1317,7 +1406,8 @@ static void test_module_files(void)
     n = make(f1, "bg", KW_MOD_APP, A_ARGS, -1, 0);
     CHECK(kw_fs_write_file(&fs, "/mod/zz.kwm", f1, n) >= 0 && kw_fs_write_file(&fs, "/bin/prog.kwm", f1, n) >= 0);
 
-    /* two of four are refused, and the others run */
+    /* two of four are refused, and the others run
+     * 4개 중 2개는 거부되고 나머지는 실행된다 */
     reports[0] = 0;
     CHECK(kw_fs_load_modules(&fs, "/mod", reporter, reports) == 2);
     CHECK(strstr(reports, "/mod/imp.kwm: -16 55555557;") && strstr(reports, "/mod/bad.kwm: -9 00000000;"));
@@ -1327,9 +1417,10 @@ static void test_module_files(void)
     ALL_FREE();
     CHECK(kw_fs_load_module(&fs, "/mod/imp.kwm", KW_MOD_COMMIT, 0, NULL, &key) == KW_ENOSYM && key == 0x55555557u);
     CHECK(kw_fs_load_module(&fs, "/mod/imp.kwm", KW_MOD_COMMIT, 0, NULL, NULL) == KW_ENOSYM);
-    CHECK(kw_fs_load_module(&fs, "/mod/fdrv.kwm", 0, 0, NULL, &key) == KW_EINVAL && key == 0);      /* abandoned */
+    CHECK(kw_fs_load_module(&fs, "/mod/fdrv.kwm", 0, 0, NULL, &key) == KW_EINVAL && key == 0);      /* abandoned / 중도 포기 */
 
-    /* a path that is too long for the buffer is reported, not left out */
+    /* a path that is too long for the buffer is reported, not left out
+     * 버퍼보다 긴 경로는 누락하지 않고 보고한다 */
     memset(deep, '/', sizeof(deep) - 1u);
     memcpy(deep + sizeof(deep) - 5u, "/bin", 4);
     CHECK(kw_fs_rename(&fs, "/bin/prog.kwm", "/bin/a-name-of-a-file-that-is-longer-than-others.kwm") == KW_OK);
@@ -1352,7 +1443,8 @@ static void test_module_files(void)
     ALL_FREE();
 }
 
-/* Read number `reads_left` of the device below the file system fails, or it works and the file system is gone behind it. */
+/* Read number `reads_left` of the device below the file system fails, or it works and the file system is gone behind it.
+ * 파일 시스템 아래 장치에서 `reads_left`번째 읽기가 실패하거나 읽기는 성공해도 직후 파일 시스템이 사라진다. */
 static uint32_t reads_left;
 static int fs_goes;
 static kw_fs_t bad_fs;
@@ -1367,7 +1459,8 @@ static int flaky_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32
     return disk.dev.read(ctx, block, off, buf, size);
 }
 
-/* A file that cannot be read to its end is not started, not even when every byte of it has arrived. */
+/* A file that cannot be read to its end is not started, not even when every byte of it has arrived.
+ * 파일의 모든 바이트가 도착했어도 끝까지 읽기를 마칠 수 없으면 시동하지 않는다. */
 static void test_read_error(void)
 {
     kw_blockdev_t flaky = disk.dev;
@@ -1387,7 +1480,7 @@ static void test_read_error(void)
                 errors++;
                 CHECK(inits == in0 && !state("fdrv", NULL) && kw_mod_free_bytes() == free0);
                 if (fs_goes)
-                    bad_fs.files = NULL;                /* the file was on the stack of the loader */
+                    bad_fs.files = NULL;                /* the file was on the stack of the loader / 파일은 로더 스택에 있었다 */
             }
             bad_fs.mounted = 1;
             CHECK(kw_fs_unmount(&bad_fs) == KW_OK);
@@ -1397,7 +1490,8 @@ static void test_read_error(void)
     }
 }
 
-/* A file and a directory that a program has left open are closed before its memory is used again. */
+/* A file and a directory that a program has left open are closed before its memory is used again.
+ * 프로그램이 열어 둔 파일과 디렉터리는 그 메모리를 재사용하기 전에 닫힌다. */
 static void test_open_files(void)
 {
     uint32_t n = make(f1, "files", KW_MOD_APP, A_FILES, -1, (uint32_t)(sizeof(struct left) + 3u) / 4u), n2;
@@ -1408,14 +1502,15 @@ static void test_open_files(void)
     CHECK(load_file1(n) == KW_OK && kw_mod_wait("files", &code, 2000) == KW_OK && code == 0);
     CHECK(fs.files == NULL && fs.dirs == NULL);
     ALL_FREE();
-    CHECK(kw_mod_load(f2, n2, 0, NULL) == KW_OK);       /* writes to that memory */
+    CHECK(kw_mod_load(f2, n2, 0, NULL) == KW_OK);       /* writes to that memory / 그 메모리에 쓴다 */
     CHECK(kw_fs_read_file(&fs, "/left.txt", back, sizeof(back)) == 4 && memcmp(back, "kept", 4) == 0);
     CHECK(kw_fs_write_file(&fs, "/other.txt", "y", 1) >= 0 && kw_fs_mkdir(&fs, "/new") == KW_OK);
     CHECK(kw_mod_unload("fill") == KW_OK);
     ALL_FREE();
 }
 
-/* ---- several at once ------------------------------------------------------------------------ */
+/* ---- several at once ------------------------------------------------------------------------
+ * 여러 개 동시 실행 */
 static void test_two_loads(void)
 {
     uint32_t n = make(f1, "dup", KW_MOD_DRIVER, D_OK, D_EXIT, 0);
@@ -1500,7 +1595,9 @@ static void test_stress(void)
 }
 
 /* A thread that is killed while it loads a module: the entry stays BUSY until the next reset, and the loader goes on. The
- * last test: the memory is lost. */
+ * last test: the memory is lost.
+ * 모듈을 로드하는 동안 스레드가 강제 종료되면 항목은 다음 리셋까지 BUSY로 남고 로더는 계속 동작한다. 메모리가 유실되므로
+ * 마지막에 시험한다. */
 static void test_loader_killed(void)
 {
     uint32_t n = make(f1, "drv", KW_MOD_DRIVER, D_OK, D_EXIT, 0);

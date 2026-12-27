@@ -4,7 +4,9 @@
  *
  * There is no node with the label "ipi": the inter-processor interrupt of RISC-V is the software interrupt of the
  * CLINT, not a line of the PLIC.
- */
+ * 임시로 만든 가상 RISC-V SoC다. 모든 주소, 인터럽트 번호, 우선순위, 클록 번호가 임시 값이고 "kw,placeholder-*"는 아직 모르는
+ * 컨트롤러를 뜻한다. "ipi" 레이블을 가진 노드가 없다. RISC-V는 프로세서 간 인터럽트에 PLIC 라인 대신 CLINT의 소프트웨어
+ * 인터럽트를 쓴다. */
 / {
 	#address-cells = <1>;
 	#size-cells = <1>;
@@ -19,17 +21,18 @@
 	};
 
 	rom: rom@0 {
-		reg = <0x00000000 0x4000>;		/* 16 KB, holds the boot code of the chip */
+		reg = <0x00000000 0x4000>;		/* 16 KB, holds the boot code of the chip
+                                                         * 16 KB로 칩의 부트 코드를 담는다. */
 	};
 
 	code_ram: memory@10000000 {
 		device_type = "memory";
-		reg = <0x10000000 0x20000>;		/* 128 KB: code */
+		reg = <0x10000000 0x20000>;		/* 128 KB: code / 코드용 128 KB */
 	};
 
 	data_ram: memory@20000000 {
 		device_type = "memory";
-		reg = <0x20000000 0x10000>;		/* 64 KB: read-write data */
+		reg = <0x20000000 0x10000>;		/* 64 KB: read-write data / 읽기·쓰기 데이터용 64 KB */
 	};
 
 	cpus {
@@ -53,24 +56,29 @@
 		ranges;
 		interrupt-parent = <&plic>;
 
-		/* Timer and software interrupts of the cores: used by the architecture layer, no driver. */
+		/* Timer and software interrupts of the cores: used by the architecture layer, no driver.
+		 * 코어의 타이머 및 소프트웨어 인터럽트다. 드라이버 없이 아키텍처 계층이 쓴다. */
 		clint: clint@2000000 {
 			compatible = "riscv,clint0";
 			reg = <0x2000000 0x10000>;
 		};
 
 		/* A PLIC counts its priorities the other way round, 0 meaning "never". Here, as everywhere in a
-		 * devicetree of kw-rtos, 0 is the most urgent level; the architecture layer converts. */
+		 * devicetree of kw-rtos, 0 is the most urgent level; the architecture layer converts.
+		 * PLIC는 우선순위 순서가 반대이며 0은 "절대 처리하지 않음"이다. kw-rtos의 다른 devicetree와 마찬가지로
+		 * 여기서는 0이 가장 높은 우선순위다. 아키텍처 계층에서 변환한다. */
 		plic: interrupt-controller@c000000 {
 			compatible = "riscv,plic0";
 			reg = <0xc000000 0x4000000>;
 			interrupt-controller;
-			#interrupt-cells = <2>;			/* line, priority (0 = most urgent) */
+			#interrupt-cells = <2>;			/* line, priority (0 = most urgent)
+                                                                 * 라인, 우선순위(0이 가장 긴급) */
 			riscv,ndev = <31>;
 			riscv,max-priority = <7>;
 		};
 
-		/* PLACEHOLDER: which clocks there are, their registers and bits are invented. */
+		/* PLACEHOLDER: which clocks there are, their registers and bits are invented.
+		 * 클록 종류와 레지스터, 비트는 모두 임시로 정했다. */
 		clkc: clock-controller@40000000 {
 			compatible = "kw,reg-clocks";
 			reg = <0x40000000 0x100>;
@@ -79,21 +87,23 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 
-			clock@0 {				/* the bus and the cores: a divider on the oscillator, no gate */
+			clock@0 {				/* the bus and the cores: a divider on the oscillator, no gate
+                                                                 * 버스와 코어는 발진기에 분주기만 있고 게이트는 없다. */
 				reg = <0>;
 				kw,div-reg = <0x04>;
 				kw,div-width = <4>;
 				kw,critical;
 			};
 
-			clock@1 {				/* a gate on the bus clock */
+			clock@1 {				/* a gate on the bus clock / 버스 클록의 게이트 */
 				reg = <1>;
 				kw,parent = <0>;
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <1>;
 			};
 
-			clock@4 {				/* mux (bus clock or oscillator), divider, gate */
+			clock@4 {				/* mux (bus clock or oscillator), divider, gate
+                                                                 * 멀티플렉서(버스 클록 또는 발진기), 분주기, 게이트 */
 				reg = <4>;
 				kw,parent = <0>;
 				kw,parent1 = <255>;

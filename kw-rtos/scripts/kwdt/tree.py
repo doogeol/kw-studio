@@ -74,6 +74,7 @@ class Node:
         self.name, self.parent, self.loc = name, parent, loc
         self.props, self.children, self.labels = {}, {}, []
         self.dropped = False    # this image leaves it out (--devices early)
+                                # 이 이미지에서는 제외한다(--devices early).
 
     @property
     def base_name(self):

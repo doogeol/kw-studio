@@ -22,11 +22,14 @@ import tempfile
 SKIP = {'build', '.git', '__pycache__'}
 # A path component "..": after a quote, a separator, a blank or a bracket, and before "/" or the end of a string.  Runs of
 # them, also as separate arguments of os.path.join(), count together.  A range such as 0..35 is none.
+# 경로 요소 ".."는 따옴표, 구분자, 공백 또는 괄호 뒤에 오고 "/" 또는 문자열 끝 바로 앞에 온다. 연속해서 나오면 os.path.join()의
+# 별도 인수여도 함께 센다. 0..35 같은 범위는 해당하지 않는다.
 UPWARDS = re.compile(r'''(?:^|(?<=[\s"'(/=}<]))\.\.(?:(?:/|["'],\s*["'])\.\.)*(?=[/"'])''', re.M)
 ABSOLUTE = re.compile(r'''(?:^|(?<=[\s"'(=<`]))/(?:Users|home|root|opt|usr|etc|var|tmp|private|Volumes|Applications|mnt)/[^\s"'`)]*''',
                       re.M)
 OTHERS = re.compile(r'\bkw-(?:rom|rtos)/')
 STEP_SECONDS = 7200                     # wall clock of one step; generous, because the machine may be busy with other work
+                                        # 단계 하나의 실제 경과 시간이다. 머신이 다른 작업으로 바쁠 수 있어 여유 있게 잡는다.
 
 
 def files_of(root):
@@ -51,6 +54,7 @@ def check_paths(root):
         with open(full, encoding='utf-8', errors='replace') as f:
             text = f.read()
         if text.startswith('#!'):       # the interpreter of a script is a tool, not a file of a project
+                                        # 스크립트의 인터프리터는 도구이므로 프로젝트 파일로 취급하지 않는다.
             text = text[len(text.split('\n', 1)[0]):]
         depth = path.count(os.sep)
         for pattern, why in ((UPWARDS, 'leaves the folder'), (ABSOLUTE, 'is an absolute path'),

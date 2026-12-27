@@ -1,11 +1,14 @@
-/* kw-rtos: the applications that are built into the firmware (kw/app.h). */
+/* kw-rtos: the applications that are built into the firmware (kw/app.h).
+ * kw-rtos 펌웨어에 내장한 애플리케이션이다(kw/app.h). */
 #include <kw/app.h>
 
-/* The records of all KW_APP() of the image, from the linker. */
+/* The records of all KW_APP() of the image, from the linker.
+ * 링커가 제공하는 이미지 내 모든 KW_APP() 레코드다. */
 #if defined(__APPLE__)
 extern const struct kw_app apps_start[] __asm("section$start$__DATA$kw_apps");
 extern const struct kw_app apps_end[] __asm("section$end$__DATA$kw_apps");
-#elif KW_CFG_SIM_BUS                    /* no record, no section, no symbols: both addresses are 0 then */
+#elif KW_CFG_SIM_BUS                    /* no record, no section, no symbols: both addresses are 0 then
+                                         * 레코드가 없으면 섹션도 심볼도 없어 두 주소 모두 0이다 */
 extern const struct kw_app apps_start[] __asm("__start_kw_apps") __attribute__((weak));
 extern const struct kw_app apps_end[] __asm("__stop_kw_apps") __attribute__((weak));
 #else

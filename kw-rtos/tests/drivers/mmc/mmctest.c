@@ -1,4 +1,5 @@
-/* Driver of the test host "kw,sim-mmctest": see mmctest.h. */
+/* Driver of the test host "kw,sim-mmctest": see mmctest.h.
+ * 테스트 호스트 "kw,sim-mmctest"의 드라이버다. mmctest.h를 참조한다. */
 #include <kw/dtcfg/mmctest.h>
 #include "mmctest.h"
 

@@ -1,5 +1,7 @@
 /* Partitions, their block devices, driver ramdev and the areas that are closed for writing as 32-bit code, against the same
- * questions in 64 bits: the host runs them with more judges (tests/subsys/storage/). Without a kernel, from main(). */
+ * questions in 64 bits: the host runs them with more judges (tests/subsys/storage/). Without a kernel, from main().
+ * 파티션, 해당 블록 장치, ramdev 드라이버와 쓰기 금지 영역을 32비트 코드로 시험해 같은 조건을 64비트로 판정한 결과와 비교한다.
+ * 호스트에서는 판정 기준을 더 많이 쓴다(tests/subsys/storage/). 커널 없이 main()에서 실행한다. */
 #include <string.h>
 #include "../../harness/kw_sweep.h"
 #include "../kernel/test_image.h"
@@ -9,7 +11,8 @@
 #include <kw/guard.h>
 #include <kw/storage.h>
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, asked, refused, done;
 
 FATAL_ENDS_THE_RUN
@@ -25,9 +28,11 @@ static void bad(uint32_t line)
 #define B    RAMDEV_BLOCK
 #define BLOCKS (KW_CFG_RAMDISK_BYTES / B)
 static uint8_t data[8u * B], back[8u * B];
-static uint32_t closed_open;                            /* 1: the partition "closed" is open */
+static uint32_t closed_open;                            /* 1: the partition "closed" is open
+                                                         * 1이면 "closed" 파티션이 열려 있다 */
 
-/* A write to [at, at + n) of the disk may happen. */
+/* A write to [at, at + n) of the disk may happen.
+ * 디스크의 [at, at + n) 범위에 쓸 수 있다. */
 static int allowed(uint64_t at, uint64_t n)
 {
     return n == 0u || !((closed_open == 0u && at < 16u && at + n > 8u) || (at < 32u && at + n > 24u));
@@ -42,7 +47,7 @@ static void write_one(const struct kw_partition *p, uint32_t u, uint32_t n)
     const int want = ro ? KW_EPERM : !in ? KW_EINVAL : allowed((uint64_t)start + u, n) ? KW_OK : KW_EPERM;
 
     if (in && n > 8u && want == KW_OK)
-        return;                                         /* the buffer ends there */
+        return;                                         /* the buffer ends there / 버퍼는 거기서 끝난다 */
     memset(data, (int)(++mark & 0x7Fu), sizeof data);
     MUST((p != NULL ? kw_part_write(p, u, data, n) : kw_block_write(DISK, u, data, n)) == want);
     asked++;
@@ -121,8 +126,8 @@ int main(void)
     kw_guard_get(&t);
     MUST(t.trips == 0u);
     done = 1;
-    if (done)                                   /* always; the compiler does not know it */
+    if (done)                                   /* always; the compiler does not know it / 항상 그렇지만 컴파일러는 모른다 */
         finish(0);
-    kw_kernel_start();                          /* not reached: refers to the kernel */
+    kw_kernel_start();                          /* not reached: refers to the kernel / 도달하지 않는 코드로 커널을 참조한다 */
     return 0;
 }

@@ -1,5 +1,7 @@
 /* Host test of class i2c on the REAL kernel, with one and with several simulated cores: the common cases, where threads
- * sleep and interrupts wake them, and what needs several threads. Time of the hardware moves with the ticks. */
+ * sleep and interrupts wake them, and what needs several threads. Time of the hardware moves with the ticks.
+ * 시뮬레이션 코어 하나와 여러 개로 실제 커널에서 i2c 클래스를 호스트 테스트한다. 스레드가 잠들고 인터럽트가 깨우는 공통
+ * 케이스와 여러 스레드가 필요한 경우를 다룬다. 하드웨어 시간은 틱에 따라 흐른다. */
 #include <unistd.h>
 #include "i2c_world.h"
 #include "kw_sim.h"
@@ -9,12 +11,14 @@
 
 void world_step(void) { (void)kw_thread_sleep(1); }
 
-/* Shared between threads. */
+/* Shared between threads.
+ * 스레드 간에 공유한다. */
 static int  get(const int *p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
 static void set(int *p, int v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
 static int  add(int *p) { return __atomic_add_fetch(p, 1, __ATOMIC_SEQ_CST); }
 
-/* Waits, tick by tick, until the condition holds. */
+/* Waits, tick by tick, until the condition holds.
+ * 조건이 충족될 때까지 한 틱씩 기다린다. */
 #define UNTIL(cond) do { \
         uint32_t left_ = 20000; \
         while (!(cond) && left_-- != 0u) \
@@ -22,7 +26,8 @@ static int  add(int *p) { return __atomic_add_fetch(p, 1, __ATOMIC_SEQ_CST); }
         CHECK(cond); \
     } while (0)
 
-/* The module loader: every caller of this test is firmware. */
+/* The module loader: every caller of this test is firmware.
+ * 모듈 로더에서 이 테스트의 모든 호출자는 펌웨어다. */
 const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }
 
@@ -38,10 +43,12 @@ static void test_probe(void)
     CHECK((BUS->state->flags & KW_DEV_F_IRQ) != 0u);
 }
 
-/* ---- a bus that is not there yet --------------------------------------------------------------------------- */
+/* ---- a bus that is not there yet ---------------------------------------------------------------------------
+ * 아직 없는 버스 */
 static int wrong;
 
-/* Its data is zeroed memory without a mutex: two threads that met there would make the kernel follow a NULL list. */
+/* Its data is zeroed memory without a mutex: two threads that met there would make the kernel follow a NULL list.
+ * 장치 데이터는 mutex 없이 0으로 채운 메모리다. 두 스레드가 여기서 만나면 커널이 NULL 목록을 따라가게 된다. */
 static void knock(void *arg)
 {
     uint8_t b = 0;
@@ -68,7 +75,8 @@ static void test_cases(void)
     i2c_cases();
 }
 
-/* ---- several threads ---------------------------------------------------------------------------------------------- */
+/* ---- several threads ----------------------------------------------------------------------------------------------
+ * 여러 스레드 */
 static void reader(void *arg)
 {
     uint8_t reg = (uint8_t)(0x10u + (uintptr_t)arg), v;
@@ -100,7 +108,8 @@ static void second(void *arg)
     (void)kw_sem_give(&done);
 }
 
-/* A sequence under kw_i2c_lock() is not entered by anybody else. */
+/* A sequence under kw_i2c_lock() is not entered by anybody else.
+ * kw_i2c_lock()으로 보호하는 작업 순서에는 다른 쪽이 끼어들지 않는다. */
 static void test_lock(void)
 {
     kw_thread_t *t;
@@ -118,7 +127,8 @@ static void test_lock(void)
     CHECK(chip.reg[0x55] == 0x66);
 }
 
-/* ---- power management under load -------------------------------------------------------------------------------------- */
+/* ---- power management under load --------------------------------------------------------------------------------------
+ * 부하가 걸린 상태의 전원 관리 */
 static int stop_load, moved;
 static void load(void *arg)
 {
@@ -132,7 +142,8 @@ static void load(void *arg)
         if (r == KW_OK && v == 0xA3)
             (void)add(&moved);
         else if (r == KW_ENODEV)
-            (void)kw_thread_sleep(1);       /* a refused call reaches no point at which this port switches threads */
+            (void)kw_thread_sleep(1);       /* a refused call reaches no point at which this port switches threads
+                                             * 거부된 호출은 이 포트에서 스레드를 전환하는 지점까지 가지 않는다. */
         else
             (void)add(&wrong);
     }
@@ -157,7 +168,8 @@ static void test_suspend_under_load(void)
     CHECK(get(&wrong) == 0 && get(&moved) > 0 && clockless == 0u);
 }
 
-/* ---- a target that comes and goes while the other controller talks ------------------------------------------------------ */
+/* ---- a target that comes and goes while the other controller talks ------------------------------------------------------
+ * 상대 컨트롤러가 통신하는 동안 타깃을 등록하고 해제하는 경우 */
 static int registered, late, events;
 static int coming(void *arg, uint32_t event, struct kw_i2c_txn *x)
 {
@@ -166,7 +178,8 @@ static int coming(void *arg, uint32_t event, struct kw_i2c_txn *x)
     (void)arg; (void)event; (void)x;
     if (!get(&registered))
         (void)add(&late);
-    for (i = 0; i < 2000u; i++)         /* long enough for the other core to be somewhere else */
+    for (i = 0; i < 2000u; i++)         /* long enough for the other core to be somewhere else
+                                         * 다른 코어가 다른 위치로 갈 만큼 긴 시간 */
         (void)get(&registered);
     if (!get(&registered))
         (void)add(&late);
@@ -205,8 +218,10 @@ static void test_target_comes_and_goes(void)
     CHECK(get(&late) == 0 && get(&events) > 0 && BUS->state->refs == 0u);
 }
 
-/* ---- a handler that comes late ------------------------------------------------------------------------------------------ */
-static int late_armed, late_state;          /* 1: a handler stands in front of its lock; 2: it goes on, and the clock is off */
+/* ---- a handler that comes late ------------------------------------------------------------------------------------------
+ * 늦게 오는 핸들러 */
+static int late_armed, late_state;          /* 1: a handler stands in front of its lock; 2: it goes on, and the clock is off
+                                             * 1이면 핸들러가 잠금 직전에 멈춰 있다. 2이면 계속 진행하며 클록은 꺼져 있다. */
 void late_entry(void)
 {
     uint32_t i;
@@ -221,7 +236,9 @@ void late_entry(void)
 }
 
 /* The handler of the bus has been entered and stands in front of its lock when another core suspends the system: it gets the
- * lock when the block has no clock any more. No tick comes meanwhile, so this thread looks by itself. */
+ * lock when the block has no clock any more. No tick comes meanwhile, so this thread looks by itself.
+ * 버스 핸들러가 진입해 잠금 직전에 서 있을 때 다른 코어가 시스템을 중단한다. 블록의 클록이 꺼진 뒤에야 핸들러가 잠금을 잡는다.
+ * 그사이에 틱이 오지 않아 이 스레드가 직접 확인한다. */
 static void suspend_past_the_handler(void)
 {
     uint32_t i;
@@ -242,7 +259,8 @@ static void test_late_handler(void)
         return;
     world_fresh();
     CHECK(kw_thread_set_affinity(kw_thread_self(), KW_CORE(1)) == KW_OK);
-    /* A target that is unregistered in the middle of an exchange: the STOP still comes. */
+    /* A target that is unregistered in the middle of an exchange: the STOP still comes.
+     * 교환 중 타깃 등록을 해제해도 STOP은 온다. */
     recorder_init(&r, OWN);
     CHECK(kw_i2c_target_register(BUS, &r.tgt) == KW_OK && other_start(OWN, 0) == 1);
     CHECK(kw_i2c_target_unregister(BUS, &r.tgt) == KW_OK);
@@ -251,7 +269,8 @@ static void test_late_handler(void)
     other_begin(XI2C_EXT_STOP, 0);
     suspend_past_the_handler();
     CHECK(other_wait() == 0);
-    /* One that stays and may wake the system: the address waits for the resume. */
+    /* One that stays and may wake the system: the address waits for the resume.
+     * 유지되며 시스템을 깨울 수 있는 타깃은 재개할 때까지 주소를 기다리게 한다. */
     r.tgt.flags |= KW_I2C_TGT_WAKE;
     CHECK(kw_i2c_target_register(BUS, &r.tgt) == KW_OK);
     set(&late_state, 0);

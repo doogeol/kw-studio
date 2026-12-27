@@ -12,5 +12,5 @@
 #include <stdint.h>
 #include <kw/port.h>
 
-@CALLS@#endif /* !__ASSEMBLER__ */
+@CALLS@#endif /* !__ASSEMBLER__ / __ASSEMBLER__가 아닌 경우 */
 #endif /* KW_SOC_@UP@_H */

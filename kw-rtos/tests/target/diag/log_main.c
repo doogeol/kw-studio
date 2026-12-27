@@ -1,5 +1,7 @@
 /* A firmware whose texts are not in the image: every core logs in a thread and in an interrupt handler. Read by the tools of
- * the PC (tests/emu/test_log.py). */
+ * the PC (tests/emu/test_log.py).
+ * 텍스트를 이미지에 넣지 않은 펌웨어다. 모든 코어가 스레드와 인터럽트 핸들러에서 로그를 남긴다. PC 도구로
+ * 읽는다(tests/emu/test_log.py). */
 #include "../test_host.h"
 #include <kw/console.h>
 #include <kw/counters.h>
@@ -22,7 +24,7 @@ static void in_handler(void *arg)
 {
     KW_LOG_WRN("marmot in a handler of core %u, round %u", kw_core_id(), *(const uint32_t *)arg);
     if (kw_core_id() == 0u)
-        KW_COUNT(handler_records);              /* not atomic: one core counts */
+        KW_COUNT(handler_records);              /* not atomic: one core counts / 코어 하나만 세므로 원자 연산을 쓰지 않는다 */
 }
 
 static void talk(void *arg)
@@ -33,7 +35,8 @@ static void talk(void *arg)
         KW_LOG_INF("walrus in a thread of core %u, %s %d", core, "round", (int)i - 1);
         if (core == 0u)
             KW_COUNT(thread_records);
-        (void)kw_smp_call(1u << (core + 1u) % KW_CFG_NUM_CORES, in_handler, &i);     /* in an interrupt, if there is another core */
+        (void)kw_smp_call(1u << (core + 1u) % KW_CFG_NUM_CORES, in_handler, &i);     /* in an interrupt, if there is another core
+             * 다른 코어가 있으면 인터럽트 안에서 실행한다 */
         (void)kw_thread_sleep(5);
     }
     KW_LOG_DBG("quokka");

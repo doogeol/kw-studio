@@ -21,6 +21,7 @@ import dt_run                                                                   
 
 CC = 'arm-none-eabi-gcc'
 # Constants of these headers that stand in no const line, and why.
+# 이 헤더의 상수 중 const 행에 없는 항목과 그 이유다.
 SEEN = 'a type or a size that the declarations show'
 LOADER = 'for the packer and the loader: the format number of the file covers it'
 NOT_NAMED = {
@@ -42,9 +43,11 @@ NOT_NAMED = {
     'kw/drivers/dma.h': {**{f'KW_DMA_LIFE_{n}': 'a loadable controller driver has no check: KW_DMA_LIFE() drops it' for n in ('START', 'STOP')},
                          **{f'KW_DMA_{n}': 'firmware only' for n in ('AGAIN', 'F_OWNER', 'PASS_OWNER')}},
     'kw/kw_shell.h': {'KW_SHELL_WRITE': SEEN},          # whether kw_shell_io_t has the member write
+                                                        # kw_shell_io_t에 write 멤버가 있는지 확인한다.
 }
 TICKS = re.compile(r'\buint32_t (?:timeout|ticks|delay)\b')
 # Header, the constant that is given another value, exports whose key must change, one of another class whose key must stay.
+# 헤더, 값을 바꿀 상수, 키가 바뀌어야 하는 내보내기 항목들, 키가 유지돼야 하는 다른 클래스의 항목 하나 순이다.
 RENUMBERED = (
     ('drivers/spi.h', 'KW_SPI_MEM_OUT', '0x40u', ('kw_spi_mem', 'kw_spi_driver_register'), 'kw_dma_start'),
     ('drivers/dma.h', 'KW_DMA_F_CYCLIC', '0x10u', ('kw_dma_start', 'kw_dma_driver_register'), 'kw_spi_mem'),
@@ -81,6 +84,7 @@ def constants(header):
 
 
 # The numbers of the sites stay, because records of older images are read; the layers exist in host tests only.
+# 이전 이미지의 기록도 읽어야 하므로 위치 번호는 유지한다. 계층은 호스트 테스트에만 있다.
 NOT_NAMED['kw/guard.h'] = dict.fromkeys(constants('kw/guard.h'), 'KW_GUARD_SITE_*: never renumbered; the rest: host only')
 
 
@@ -177,6 +181,7 @@ class Keys(unittest.TestCase):
     def test_renumbered(self):
         have, said = self.keys()
         self.assertNotIn('abi-', said)                              # every note has its answer in a line
+            # 모든 알림에 대응하는 행이 있다.
         for header, name, value, change, stay in RENUMBERED:
             with self.subTest(name):
                 text = read(os.path.join(ROOT, 'include/kw', header))
@@ -191,6 +196,7 @@ class Keys(unittest.TestCase):
         self.assertNotEqual(slow['kw_serial_read'], have['kw_serial_read'])
         self.assertEqual(slow['kw_spi_mem'], have['kw_spi_mem'])
         master = self.keys(without=('I2C_TARGET', 'I2C_MAP'))[0]    # an option takes functions away and changes no other one
+            # 어떤 옵션이 함수를 없애도 다른 함수는 바뀌지 않는다.
         self.assertNotIn('kw_i2c_target_register', master)
         self.assertEqual(master['kw_i2c_transfer'], have['kw_i2c_transfer'])
 
@@ -202,6 +208,7 @@ class Keys(unittest.TestCase):
         jobs = {'kw_trig_job_init', 'kw_trig_post', 'kw_trig_post_in', 'kw_trig_cancel', 'kw_trig_job_wait'}
         cases = (('uint32_t next_from;', 'uint16_t next_from;', {'kw_trig_init'}),
                  ('uint32_t isr_max; ', 'uint16_t isr_max; ', {'kw_trig_init'}),            # inside of kw_trig_t
+                     # kw_trig_t 내부
                  ('uint32_t soft_deadline; ', 'uint16_t soft_deadline; ', {'kw_trig_init'}),
                  ('uint8_t state, rsv;', 'uint16_t state; uint8_t rsv;', jobs),
                  ('uint8_t mode, flags; ', 'uint16_t mode, flags; ', jobs | {'kw_trig_set_swap'}),

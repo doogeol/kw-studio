@@ -1,8 +1,8 @@
 /*
  * Devices of the tests of class spmi: an overlay of boards/sim/board.dts.
- */
+ * spmi 클래스 테스트의 장치다. boards/sim/board.dts에 적용하는 오버레이다. */
 / {
-	kw,placeholder;				/* the controller is a model IP */
+	kw,placeholder;				/* the controller is a model IP / 컨트롤러는 모델 IP다. */
 	aliases { spmi0 = &spmi0; };
 
 	clks: clock-controller {

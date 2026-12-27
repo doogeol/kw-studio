@@ -1,4 +1,5 @@
-/* Devicetree tests: a small tree that uses every part of the notation. test_kwdtgen.py changes one place at a time. */
+/* Devicetree tests: a small tree that uses every part of the notation. test_kwdtgen.py changes one place at a time.
+ * devicetree 테스트용 작은 트리에 모든 표기법을 썼다. test_kwdtgen.py가 한 번에 한 곳씩 바꾼다. */
 /dts-v1/;
 / {
     model = "small tree";

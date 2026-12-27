@@ -1,5 +1,7 @@
 /* The number conversions and the string functions of lib/libc against those of the host, and the heap of a program
- * (kw/heap_impl.h). The same code runs as Cortex-M0 code, where a long has 32 bits, in tests/emu/test_libc_m0.py. */
+ * (kw/heap_impl.h). The same code runs as Cortex-M0 code, where a long has 32 bits, in tests/emu/test_libc_m0.py.
+ * lib/libc의 숫자 변환과 문자열 함수를 호스트의 함수와 비교하고 프로그램의 힙(kw/heap_impl.h)을 검사한다.
+ * tests/emu/test_libc_m0.py에서는 같은 코드를 long이 32비트인 Cortex-M0용으로 실행한다. */
 #include <errno.h>
 #include <limits.h>
 #include <stdint.h>
@@ -18,7 +20,8 @@ static uint32_t rnd(uint32_t *r)
 
 static const int bases[] = { 0, 2, 8, 10, 16, 36 };
 
-/* 1 if both conversions of s are those of the host, errno apart. */
+/* 1 if both conversions of s are those of the host, errno apart.
+ * errno를 제외하고 s의 두 변환 모두 호스트와 같으면 1이다. */
 static int same(const char *s, int base)
 {
     char *end = NULL, *want_end = NULL;
@@ -56,7 +59,8 @@ static void test_libc_strtol(void)
     for (i = 0; i < sizeof(texts) / sizeof(texts[0]); i++)
         for (k = 0; k < sizeof(bases) / sizeof(bases[0]); k++)
             CHECK(same(texts[i], bases[k]));
-    /* random texts of characters that matter */
+    /* random texts of characters that matter
+     * 관련 문자로 만든 무작위 텍스트 */
     for (i = 0; i < 20000; i++) {
         n = rnd(&r) % (sizeof(s) - 1);
         for (k = 0; k < n; k++)
@@ -66,7 +70,8 @@ static void test_libc_strtol(void)
             break;
     }
     CHECK(bad == 0);
-    /* a base that does not exist: no number */
+    /* a base that does not exist: no number
+     * 유효하지 않은 진법이라 숫자가 없다. */
     for (i = 0; i < 5; i++) {
         static const int wrong[] = { 1, 37, -1, -10, INT_MIN };
         end = NULL;
@@ -110,7 +115,8 @@ static void test_libc_strings(void)
     CHECK(kwl_strcpy(d, text) == d && memcmp(d, text, sizeof(text)) == 0 && d[9] == 'y');
 }
 
-/* Bytes of the block at p, as many as were asked for, rounded up. */
+/* Bytes of the block at p, as many as were asked for, rounded up.
+ * p에 있는 블록의 바이트 수는 요청량을 올림한 값이다. */
 #define HEAD 4u
 #define LARGEST (KWL_HEAP_BYTES - 8u - HEAD)
 
@@ -120,24 +126,26 @@ static void test_heap_blocks(void)
     uint32_t i;
 
     CHECK(kwl_malloc(LARGEST + 1) == NULL);
-    p = kwl_malloc(LARGEST);                    /* the whole heap */
+    p = kwl_malloc(LARGEST);                    /* the whole heap / 힙 전체 */
     CHECK(p == kwl_heap + 8);
     CHECK(kwl_malloc(0) == NULL);
     kwl_free(p);
     a = kwl_malloc(1);
     b = kwl_malloc(4);
     c = kwl_malloc(5);
-    CHECK(a == p && b == a + 8 && c == b + 8);  /* 1..4 bytes take 8, 5..12 take 16 */
+    CHECK(a == p && b == a + 8 && c == b + 8);  /* 1..4 bytes take 8, 5..12 take 16
+                                                 * 1~4바이트는 8바이트를, 5~12바이트는 16바이트를 차지한다. */
     p = kwl_malloc(0);
     CHECK(p == c + 16);
     CHECK(((uintptr_t)a & 7u) == 0);
     kwl_free(NULL);
     kwl_free(b);
-    CHECK(kwl_malloc(3) == b);                  /* first fit */
+    CHECK(kwl_malloc(3) == b);                  /* first fit / 처음 맞는 블록을 선택한다. */
     kwl_free(a);
     kwl_free(c);
     kwl_free(b);
-    CHECK(kwl_malloc(28) == a);                 /* three neighbours, given back in any order, are one block again */
+    CHECK(kwl_malloc(28) == a);                 /* three neighbours, given back in any order, are one block again
+                                                 * 인접한 세 블록은 어떤 순서로 반납하든 다시 한 블록이 된다. */
     kwl_free(a);
     kwl_free(p);
     p = kwl_malloc(LARGEST);
@@ -158,7 +166,8 @@ static void test_heap_calloc_realloc(void)
     CHECK(kwl_calloc((size_t)-1, 2) == NULL);
     CHECK(kwl_calloc((size_t)1 << (sizeof(size_t) * 4), (size_t)1 << (sizeof(size_t) * 4)) == NULL);
     CHECK(kwl_calloc(KWL_HEAP_BYTES, KWL_HEAP_BYTES) == NULL);
-    p = kwl_calloc(10, 10);                     /* memory that test_heap_blocks() filled with 0xFF */
+    p = kwl_calloc(10, 10);                     /* memory that test_heap_blocks() filled with 0xFF
+                                                 * test_heap_blocks()가 0xFF로 채운 메모리 */
     CHECK(p != NULL);
     for (i = 0; p && i < 100; i++)
         sum += (unsigned char)p[i];
@@ -184,7 +193,8 @@ static void test_heap_calloc_realloc(void)
     CHECK(kwl_locked == 0);
 }
 
-/* Random calls. Every block keeps its pattern, none overlaps another one, and in the end the heap is whole. */
+/* Random calls. Every block keeps its pattern, none overlaps another one, and in the end the heap is whole.
+ * 무작위로 호출한다. 모든 블록이 자기 패턴을 유지하고 서로 겹치지 않으며 마지막에는 힙이 하나로 합쳐져야 한다. */
 static void test_heap_random(void)
 {
     struct { unsigned char *p; uint32_t n; } b[16];

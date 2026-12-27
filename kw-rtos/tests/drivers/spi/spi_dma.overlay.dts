@@ -1,6 +1,6 @@
 /*
  * A PL080 for the controllers of spi.overlay.dts, which stands before this file.
- */
+ * 이 파일 앞에 오는 spi.overlay.dts의 컨트롤러에 PL080을 연결한다. */
 &bus {
 	dma0: dma@20000 {
 		compatible = "arm,pl080", "arm,primecell";
@@ -8,7 +8,7 @@
 		interrupts = <41 2>;
 		clocks = <&spiclk>;
 		clock-names = "apb_pclk";
-		#dma-cells = <2>;			/* channel, request line */
+		#dma-cells = <2>;			/* channel, request line / 채널과 요청 라인 */
 	};
 };
 

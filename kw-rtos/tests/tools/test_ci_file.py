@@ -18,6 +18,7 @@ from kwcli import boards, commands, run  # noqa: E402  (tooltest puts scripts/ o
 
 FOLDER = os.path.join(ROOT, 'ci', 'github')
 SCRIPT = './ci/github/toolchain.sh'                 # the one step that is no command of the table
+                                                    # 테이블의 명령에 해당하지 않는 유일한 단계
 KEY = re.compile(r'( *)(- )?([\w-]+):(?: +(.*))?$')
 UPLOADED = ['kw-rtos/build/SIZES.md', 'kw-rtos/build/summary.json', 'kw-rtos/build/release']
 
@@ -54,6 +55,7 @@ def problems(text, tree=ROOT):
             continue
         depth = len(line) - len(line.lstrip(' '))
         if block is not None and depth > block:             # the lines of "path: |"
+                                                            # "path: |" 아래의 줄들
             if ' ' in line.strip():
                 found.append(f'{number}: one path per line: {line.strip()}')
             paths.append(line.strip())

@@ -6,7 +6,7 @@ VALUE0 is the time-out in milliseconds, VALUE1 counts the feeds; the invented bl
     uint32_t timeout_ms;
 == proto
 
-#define @UP@_TIMEOUT_MS 10000u      /* until set_timeout() says something else */
+#define @UP@_TIMEOUT_MS 10000u      /* until set_timeout() says something else / set_timeout()에서 바꿀 때까지 */
 == ops
 static int @NAME@_start(const struct kw_device *dev)
 {
@@ -63,7 +63,8 @@ struct kw_watchdog_ops
     struct @NAME@_data *d = dev->data;
     int r = @NAME@_hw_init(dev);
 
-    if (d->timeout_ms == 0u)                /* the first start; resume() keeps what was set */
+    if (d->timeout_ms == 0u)                /* the first start; resume() keeps what was set
+                                             * 처음 시작할 때다. resume()은 설정값을 유지한다. */
         d->timeout_ms = @UP@_TIMEOUT_MS;
     if (r == KW_OK)
         wr(dev, @UP@_VALUE0, d->timeout_ms);
@@ -74,7 +75,8 @@ struct kw_watchdog_ops
     struct @NAME@_data *d = dev->data;
     uint32_t key = kw_drv_spin_lock(&d->irq_lock);
 
-    d->running = 0;                         /* one that cannot be stopped returns KW_EBUSY: it would reset the sleeping chip */
+    d->running = 0;                         /* one that cannot be stopped returns KW_EBUSY: it would reset the sleeping chip
+                                             * 멈출 수 없으면 잠든 칩을 리셋하게 되므로 KW_EBUSY를 반환한다. */
     @NAME@_off(dev);
     kw_drv_spin_unlock(&d->irq_lock, key);
     return KW_OK;

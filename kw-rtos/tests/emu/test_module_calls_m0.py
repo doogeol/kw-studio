@@ -35,9 +35,12 @@ WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes'.split()
 SOURCES = os.path.join(HERE, 'modcall')
 PLACES = {'code RAM': 0x10010000, 'data RAM': 0x20004000}
 FILE = 0x20010000                                               # where the units of the file lie during the load
+                                                                # 로드 중에 파일의 각 단위가 놓이는 위치
 WANT = {'call1': 108, 'call3': 218, 'call5': 43218, 'three_calls': 324, 'weak_calls': 70021, 'call_other_file': 215}
 # Cycles that a call through a literal may cost more than BL: measured with GCC 13.3. Another version may load an argument in
 # another order, which is one cycle; a veneer, the dearer form, costs 4 and more.
+# 리터럴을 통한 호출이 BL보다 더 쓸 수 있는 사이클 수다. GCC 13.3으로 측정했다. 다른 버전에서는 인수를 읽는 순서가 달라져 1사이클
+# 차이가 날 수 있다. 비용이 더 큰 veneer는 4사이클 이상 걸린다.
 LIMIT = 2 if ratchet.same_compiler(CC) else 3
 bad = []
 
@@ -74,6 +77,7 @@ def firmware(cpu, out, name, optimize, gap=0, without=''):
              '-I' + os.path.join(ROOT, 'include'), '-I' + SOURCES]
     source = os.path.join(SOURCES, 'fw.c')
     if without:                                                 # the same firmware without one line
+                                                                # 같은 펌웨어에서 한 줄만 뺐다.
         with open(source, encoding='utf-8') as f:
             text = f.read()
         assert f'KW_EXPORT(app, {without});\n' in text
@@ -117,6 +121,7 @@ class Board:
     def __init__(self, elf, cpu):
         self.machine, self.elf = Machine(schedule='cycles', cpu=cpu), kwelf.Elf(elf)
         self.machine.map_rom(0, 0x40000)                        # crt/link.ld
+                                                                # crt/link.ld 참조
         self.machine.map_ram(0x20000000, 0x40000, fill=0xA5)
         self.machine.map_ram(0x10000000, 0x20000, fill=0xA5)
         devices.Console(0x40000000).attach(self.machine)

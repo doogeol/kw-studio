@@ -67,6 +67,7 @@ def main(args):
         m.at(3000, pend)
     m.cell.open = options.get('cell') == 'open'
     places = {}                                 # core that the devicetree does not know -> where it was seen in the image
+                                                # devicetree에 없는 코어와 이미지에서 해당 코어가 발견된 위치
     if m.direct:
         def look():
             for core in m.cores[image.facts['KW_DT_NUM_CPUS']:]:

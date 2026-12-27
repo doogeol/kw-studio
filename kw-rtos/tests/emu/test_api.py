@@ -77,6 +77,7 @@ def test_call(group, out):
 
     group.equal(cpu.call(fn("add3"), 1, 1, 1, sp=0x20010000), 3, "call: on a stack of the caller's choice")
     machine.write_bytes(0x20018000, bytes.fromhex("6846 7047"))         # MOV r0, sp; BX lr
+        # MOV r0, sp 다음 BX lr을 실행한다.
     group.equal([cpu.call(0x20018000, *range(4 + n), sp=0x20010004) for n in range(4)],
                 [0x20010000, 0x20010000, 0x2000FFF8, 0x2000FFF8], "call: with 0..3 stack arguments SP is 8-byte aligned")
     group.equal([machine.read32(0x2000FFF8 + 4 * i) for i in range(4)], [4, 5, 6, 0], "call: they end below the stack pointer")
@@ -158,14 +159,17 @@ SECTIONS {
     group.equal([machine.read32(addr) for addr in (0x20000600, 0x20000800, 0x20000900)], [0x12345678, 0xA5A5A5A5, 0xA5A5A5A5],
                 "elf: .data goes to its load address; its run address and .bss are left to the start-up code")
     machine = load(patch_at=44)                         # e_phnum = 0
+                                                        # e_phnum이 0이다.
     group.equal((machine.read32(0x20000400), machine.read32(0x20000800)), (0x47702007, 0x12345678),
                 "elf: without program headers the sections are loaded at their addresses")
     machine = load(patch_at=48)                         # e_shnum = 0
+                                                        # e_shnum이 0이다.
     group.equal((machine.read32(0x20000400), machine.read32(0x20000600)), (0x47702007, 0x12345678),
                 "elf: without a section table the segments are loaded")
     group.raises(lambda: machine.load_elf(path.replace(".elf", ".o")), "relocatable", "elf: an object file")
 
     # Static symbols of the same name: 'both' is hidden by a global one, 'same' has one address, 'many' is ambiguous.
+    # 이름이 같은 정적 심벌이다. 'both'는 전역 심벌에 가려지고 'same'은 주소가 하나이며 'many'는 모호하다.
     sources = [harness.write_if_changed(os.path.join(out, f"statics_{i}.S"), f"""
     .syntax unified
     .thumb
@@ -193,6 +197,7 @@ def test_memory(group, out):
     group.equal((machine.read8(0x20000010), machine.read16(0x20000012), machine.read_bytes(0x20000010, 4)),
                 (0x44, 0x1122, b"\x44\x33\x22\x11"), "memory: little endian")
     machine.write16(0x20000011, 0xAABB)                 # the host may write at any alignment
+                                                        # 호스트는 정렬에 관계없이 쓸 수 있다.
     machine.write8(0x20000013, 0x1FF)
     group.equal(machine.read32(0x20000010), 0xFFAABB44, "memory: write8 / write16 keep their size")
     machine.write_bytes(0x20000FFC, bytes(range(4)))
@@ -205,16 +210,26 @@ def test_memory(group, out):
     group.raises(lambda: machine.write_bytes(0x1004, b"12"), "not inside one", "memory: a write across the end of a region")
 
     # Regions that do not fill whole lookup pages take the slow path of the bus; they behave the same.
+    # 조회 페이지 전체를 채우지 않는 영역은 버스의 느린 경로를 쓴다. 동작은 같다.
     first, size = 0x20100014, 0x1E2
     machine.map_ram(first, size + 1)                # one more byte: not enough for an instruction
+                                                    # 바이트가 하나 더 있어도 명령 하나에 부족하다.
     code = struct.pack("<8H", 0x6801,               # ldr r1, [r0]
+                                                    # ldr r1, [r0] 명령
                        0x3101,                      # adds r1, #1
+                                                    # adds r1, #1 명령
                        0x6001,                      # str r1, [r0]
+                                                    # str r1, [r0] 명령
                        0x8842,                      # ldrh r2, [r0, #2]
+                                                    # ldrh r2, [r0, #2] 명령
                        0x8082,                      # strh r2, [r0, #4]
+                                                    # strh r2, [r0, #4] 명령
                        0x7801,                      # ldrb r1, [r0, #0]
+                                                    # ldrb r1, [r0, #0] 명령
                        0x7181,                      # strb r1, [r0, #6]
+                                                    # strb r1, [r0, #6] 명령
                        0x4770)                      # bx lr
+                                                    # bx lr 명령
     for place in (first, first + size - len(code)):
         machine.write_bytes(place, code)
         machine.write_bytes(0x20100040, bytes.fromhex("ff 22 33 44 55 55 55 55"))
@@ -225,6 +240,7 @@ def test_memory(group, out):
                                ("reads across its end", 0x6800, "read of unmapped address 0x201001f4"),
                                ("writes across its end", 0x6000, "write to unmapped address 0x201001f4")):
         machine.write16(first + size - 2, code)     # NOP, LDR r0, [r0] or STR r0, [r0]
+                                                    # NOP, LDR r0, [r0] 또는 STR r0, [r0] 명령
         group.raises(lambda: machine.cores[0].call(first + size - 2, first + size - 2 & ~3, sp=0x20001000),
                      "lockup:", f"memory: code that {name} (and there is no vector table for the HardFault)")
         group.equal(machine.cores[0].fault_reason, reason, f"memory: fault_reason of code that {name}")
@@ -295,6 +311,7 @@ hardfault:
     cpu = machine.cores[0]
     group.equal(machine.run(100), 'idle', "failed call: the program sleeps")
     machine.trace = lambda core, pc, text: None         # counts the steps up to the SVC of case 2
+                                                        # 사례 2의 SVC까지 단계 수를 센다.
     names = ('msp', 'psp', 'control', 'primask', 'xpsr', 'sleeping', 'active', 'pending', 'ipsr', 'flags')
 
     def state():
@@ -372,6 +389,7 @@ def test_run(group, out):
     machine.step()
     group.equal((cpu.steps, cpu.pc, cpu.regs[0], machine.steps), (1, elf.symbol("reset") + 2, 5, 1), "step: one instruction")
     machine.reset()                                     # the step counters go on across a reset
+                                                        # 리셋해도 단계 수를 계속 센다.
     machine.trace = lambda core, pc, text: texts.append((core, pc, text))
     group.equal((machine.run(10), cpu.steps, machine.steps), ('max_steps', 11, 11), "run: stops when the step budget is used up")
     group.equal([text for _, _, text in texts],
@@ -383,6 +401,7 @@ def test_run(group, out):
 
     arrivals = 0
     while arrivals < 6 and machine.run(1000, until=elf.symbol("loop")) == 'until':     # 6: a broken run() must not loop here
+        # 6번에서 run()에 문제가 있어도 여기서 무한 반복하면 안 된다.
         group.equal((cpu.pc, machine.read32(elf.symbol("counter"))), (elf.symbol("loop"), arrivals),
                     f"run: stops in front of the 'until' address, arrival {arrivals + 1}")
         arrivals += 1
@@ -427,6 +446,7 @@ def test_reset_and_setters(group, out):
     cpu.psp, cpu.primask, cpu.halted = 0x20001000, 1, True
     for name in lists:
         fixed = fresh[name][:4] if name == 'prio' else []   # Reset, NMI and HardFault: no register for these
+                                                            # Reset, NMI, HardFault에는 해당 레지스터가 없다.
         getattr(cpu, name)[:] = fixed + [0x40] * (len(fresh[name]) - len(fixed))
     for name in set(values) - {'thumb', 'primask', 'control', 'psp', 'halted'}:
         setattr(cpu, name, 0x44)
@@ -451,6 +471,7 @@ def test_reset_and_setters(group, out):
                     "report: the instruction at the 'until' address has not been executed yet")
     machine.trace = None
     cpu.xpsr = 0                                        # no T bit
+                                                        # T 비트가 없다.
     machine.run(2)
     group.equal(cpu.regs[7], 3, "setters: clearing the T bit makes the next instruction fault")
     cpu.set_pending(6)
@@ -501,6 +522,7 @@ hardfault:
     group.equal((console.text, console.exit_code), ("A", None), "devices: Console: a character is no exit code")
 
     machine.run(20)                                     # the program has started SysTick by now
+                                                        # 이때는 프로그램이 이미 SysTick을 시작한 상태다.
     for trace in (None, lambda core, pc, text: None):
         machine.trace = trace
         before = cpu.cycles
@@ -578,6 +600,7 @@ busy:
         group.equal(log[4:], [("c", 30), ("d", 30)], f"{what}: two events in one step, in the order in which they were scheduled")
 
         # A periodic timer that interrupts core 0, during run() and during call().
+        # run()과 call() 중에 코어 0에 인터럽트를 주는 주기 타이머다.
         def tick():
             cpu.set_pending(0)
             machine.at(machine.steps + 50, tick)

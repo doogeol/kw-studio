@@ -1,5 +1,7 @@
 /* Runs the kernel suites of the host (tests/kernel/test_*.c, unchanged) as firmware: the harness of tests/harness/kw_test.h
- * on a chip. The runner takes the number of checks and of failures from the variables. */
+ * on a chip. The runner takes the number of checks and of failures from the variables.
+ * 호스트의 커널 테스트 모음(tests/kernel/test_*.c)을 변경 없이 펌웨어로 실행한다. 칩에서 tests/harness/kw_test.h의 하네스
+ * 역할을 한다. 실행기가 변수에서 검사 횟수와 실패 횟수를 읽는다. */
 #include <stdarg.h>
 #include "kw_test.h"
 #include <kw/fmt.h>
@@ -10,7 +12,8 @@
 int kw_test_checks, kw_test_failures;
 kw_thread_t runner_thread;
 static uint32_t runner_stack[1024];
-/* The runner of the script reads these. */
+/* The runner of the script reads these.
+ * 스크립트의 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t tests_run, not_judged;
 
 static int flush(struct kw_fmt_out *o)
@@ -57,7 +60,9 @@ void kw_fatal_hook(int code, kw_thread_t *thread)
 }
 
 /* QEMU 11.2 has no DWT: its registers read 0 and the cycle counter stands still. The checks that compare the CPU time of
- * threads cannot be judged there. On a chip with the counter, and on a QEMU that gets one, they count as every other. */
+ * threads cannot be judged there. On a chip with the counter, and on a QEMU that gets one, they count as every other.
+ * QEMU 11.2에는 DWT가 없다. 레지스터를 읽으면 0이고 사이클 카운터는 멈춰 있어 스레드 CPU 시간을 비교하는 검사는 판정할 수
+ * 없다. 카운터가 있는 칩과 카운터가 추가된 QEMU에서는 다른 검사와 똑같이 집계한다. */
 static int needs_cycle_counter(const char *condition)
 {
     static const char *const checks[] = { "busy.run_us > 0", "lazy.run_us < busy.run_us" };
@@ -84,7 +89,8 @@ void kw_test_fail(const char *file, int line, const char *condition)
 
 __attribute__((weak)) void kw_test_area_init(void) { }
 
-/* ---- interrupts */
+/* ---- interrupts
+ * 인터럽트 */
 static void (*volatile isr_fn)(void *);
 static void *volatile isr_arg;
 
@@ -93,7 +99,7 @@ void kw_sim_isr(uint32_t core, void (*fn)(void *), void *arg)
     CHECK(core == 0u && isr_fn == NULL);
     isr_arg = arg;
     isr_fn = fn;
-    *(volatile uint32_t *)0xE000E200u = 1u << KW_DT_TIMER1_IRQ;         /* NVIC_ISPR0 */
+    *(volatile uint32_t *)0xE000E200u = 1u << KW_DT_TIMER1_IRQ;         /* NVIC_ISPR0 / NVIC_ISPR0 레지스터 */
     __asm volatile("dsb\n isb" : : : "memory");
     CHECK(isr_fn == NULL);
 }
@@ -108,7 +114,8 @@ void kw_irq_dispatch(uint32_t line)
     fn(isr_arg);
 }
 
-/* ---- the tests, one after the other */
+/* ---- the tests, one after the other
+ * 테스트를 차례대로 실행한다 */
 static void runner(void *arg)
 {
     unsigned i;

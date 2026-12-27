@@ -31,7 +31,9 @@ class Model:
     def __init__(self, seed, budget=70, ram=0x20000000, events=True, lockups=True, sleepy=False, extension=False):
         self.rng, self.budget, self.events, self.lockups = random.Random(seed), budget, events, lockups
         self.sleepy = sleepy                      # many WFE, WFI, SEV and SCR operations
+                                                  # WFE, WFI, SEV, SCR 연산을 많이 수행한다.
         self.extension, self.npriv = extension, 0                         # Unprivileged/Privileged Extension
+            # 비특권/특권 확장
         rng = self.rng
         self.top, self.psp_top = ram + 0x8000, ram + 0x3000
         self.prio = {n: rng.randrange(4) for n in (SVCALL, PENDSV, SYSTICK, *range(16, 48))}
@@ -39,6 +41,7 @@ class Model:
         self.pending, self.active, self.primask, self.ipsr, self.spsel = set(), set(), 0, 0, 0
         self.scr, self.event, self.thread_on_psp, self.base = 0, False, 0, 0
         self.sp = [self.top, self.psp_top - 4 * rng.randrange(2)]         # SP_main, SP_process
+            # 메인 스택 포인터 SP_main과 프로세스 스택 포인터 SP_process
         self.log, self.scripts, self.calls = [], {}, {}
         self.init = self.prio.copy(), self.enabled.copy(), self.sp[1]
         try:
@@ -50,6 +53,7 @@ class Model:
             self.outcome = 'EmuError: lockup'
 
     # ---- the pseudo-code --------------------------------------------------------------------------------
+    # ---- 의사 코드
 
     def priority(self, n):
         return {NMI: -2, HARDFAULT: -1}.get(n) or self.prio[n]
@@ -81,6 +85,7 @@ class Model:
         self.active.add(n)
         self.log += [exc_return, n, self.npriv, self.sp[0], self.sp[1], xpsr]
         self.sp[0] -= 8                                                   # the prologue pushes r4 and LR
+            # 함수 진입부에서 r4와 LR을 스택에 넣는다.
         call = self.calls[n] = self.calls.get(n, -1) + 1
         self.context((n, call), saved)
         self.sp[0] += 8
@@ -89,6 +94,7 @@ class Model:
         assert self.sp[bank] == frame
         self.sp[bank], self.event = before, True
         if not self.ipsr and self.scr & 2 and not self.wakes(0):          # SLEEPONEXIT
+            # SLEEPONEXIT 비트
             raise Idle
 
     def wakes(self, primask):
@@ -109,6 +115,7 @@ class Model:
         self.poll()
 
     # ---- one context: the thread, or one call of a handler ----------------------------------------------
+    # ---- 문맥 하나는 스레드 또는 핸들러 호출 한 번이다.
 
     def context(self, key, saved):
         """Pick, record and execute operations.  'saved' is the state the handler returns to."""
@@ -120,6 +127,7 @@ class Model:
             script.append((name, args))
             getattr(self, 'do_' + name)(*args)
         if saved:                                                         # drop what is left on the stack
+            # 스택에 남은 내용을 버린다.
             script.append(('end', (self.base - self.sp[0], self.rng.randrange(2))))
             self.sp[0] = self.base
         self.base = outer
@@ -146,6 +154,7 @@ class Model:
             return rng.choice((('cps', (0,)), ('cps', (0,)), ('cps', (1,)), ('msr', ('primask', word))))
         if roll < 76:
             return 'msr', (rng.choice(('ipsr', 'epsr', 'iepsr')), word)   # ignored
+                # 무시한다.
         if roll < 84 and (self.execution_priority() >= 0 or self.lockups and rng.random() < 0.1):
             return rng.choice((('svc', ()), ('svc', ()), ('svc', ()), ('udf', ()), ('bkpt', ())))
         if roll < 88:
@@ -156,8 +165,10 @@ class Model:
             return 'move_sp', (4 if self.sp[bank] < limit and rng.random() < 0.5 else -4,)
         if roll < 94 and not (self.spsel if thread else self.thread_on_psp):
             return 'msr', ('psp', self.psp_top - rng.randrange(0x100))    # no frame is on the process stack
+                # 프로세스 스택에 프레임이 없다.
         if roll < 95 and thread and self.spsel:
             return 'msr', ('msp', self.top - rng.randrange(0x100))        # nothing is on the main stack
+                # 메인 스택이 비어 있다.
         if roll < 97 and thread and not self.pending & {SVCALL, PENDSV, SYSTICK}:
             return 'write', (rng.choice(('SHPR2', 'SHPR3')), word, word ^ M32)
         if roll < 98:
@@ -181,12 +192,14 @@ class Model:
         return value | (1 << 31 if rng.random() < 0.12 else 0) | rng.getrandbits(25) & 0x01FFFFFF
 
     # ---- effects of the operations ----------------------------------------------------------------------
+    # ---- 연산별 효과
 
     def do_write(self, reg, value, word):
         if self.privileged():
             self.write(reg, value)
             self.poll()
         else:                                     # the HardFault handler skips the store
+                                                  # HardFault 핸들러가 저장 명령을 건너뛴다.
             self.synchronous(HARDFAULT)
         a, b, c = self.operands(word)
         self.log.append(flags(a, b) + a + b + c & M32)
@@ -218,6 +231,7 @@ class Model:
 
     def pend(self, numbers):
         if self.scr & 0x10 and numbers - self.pending:                    # SEVONPEND
+            # SEVONPEND 비트
             self.event = True
         self.pending |= numbers
 
@@ -228,6 +242,7 @@ class Model:
 
     def do_read(self, reg):
         if not self.privileged():                 # the HardFault handler skips the load: r0 is still the address
+                                                  # HardFault 핸들러가 읽기 명령을 건너뛰어 r0에 주소가 그대로 남아 있다.
             self.synchronous(HARDFAULT)
             self.log.append(ADDRESS[reg])
             return
@@ -256,6 +271,7 @@ class Model:
         elif reg == 'control':
             self.npriv = value & 1 if self.extension else 0
             if not self.ipsr:                                             # SPSEL is ignored in handler mode
+                # 핸들러 모드에서는 SPSEL을 무시한다.
                 self.spsel = value >> 1 & 1
         elif reg == 'psp':
             self.sp[1] = value & ~3
@@ -301,6 +317,7 @@ def flags(a, b):
 
 
 # ---- machine code ------------------------------------------------------------------------------------------
+# ---- 기계어 코드
 
 def emit(name, args):
     if name == 'write':

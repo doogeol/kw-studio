@@ -8,7 +8,14 @@
  *   - the divider may change only while the card clock is off;
  *   - data that does not come, and a device that stays busy, end in a data time-out after 2^(13 + n) periods of a 1 MHz
  *     time-out clock, n = register 0x2E, which "reset all" sets to 0: 8 ms;
- *   - the buffer is ready once for each block; reading it when it is empty is a failure of the test. */
+ *   - the buffer is ready once for each block; reading it when it is empty is a failure of the test.
+ * 호스트 테스트에서 drivers/mmc/dwcmshc.c가 쓰는 Synopsys DWC_mshc(SDHCI 레지스터 세트)와 드라이버가 놓치기 쉬운 동작을
+ * 모델링한다. 상태 활성화 레지스터가 허용하기 전에는 어떤 상태 비트도 래치되지 않는다. 소프트웨어 리셋 비트는 잠시 뒤 자동으로
+ * 지워진다. "all"이면 클럭, 전원과 활성화 설정도 지운다. 명령 전송 중이거나 명령 실패 뒤 CMD 라인을 리셋하기 전까지는 "command
+ * inhibit"가 설정된다. 데이터도 마찬가지다. 이때 명령 레지스터에 쓰면 테스트가 실패한다. 카드 감지 결과가 "no card"이면 카드
+ * 전원과 카드 클럭은 계속 꺼져 있다. 분주기는 카드 클럭이 꺼져 있을 때만 바꿀 수 있다. 데이터가 오지 않거나 장치가 계속
+ * busy이면 1 MHz 타임아웃 클럭의 2^(13 + n)주기 뒤에 데이터 타임아웃이 발생한다. n은 레지스터 0x2E 값이며 "reset all"이 0으로
+ * 설정하면 8 ms다. 버퍼는 블록당 한 번 준비된다. 비어 있을 때 읽으면 테스트가 실패한다. */
 #include "harness.h"
 
 enum { BLK = 0x04, ARG = 0x08, XFER_CMD = 0x0C, RESP = 0x10, BUF = 0x20, PRESENT = 0x24, HOST_CTRL = 0x28, POWER = 0x29,
@@ -61,7 +68,7 @@ static void set_clock(void)
         card_clock(hz);
 }
 
-static uint64_t bits(uint32_t n)                /* time of n card clocks */
+static uint64_t bits(uint32_t n)                /* time of n card clocks / 카드 클럭 n번의 시간 */
 {
     return (uint64_t)n * KW_DT_RESET_HZ / hz;
 }
@@ -219,7 +226,7 @@ void emmc_wr(uint32_t off, uint32_t size, uint32_t v)
         break;
     case POWER:
         CHECK(v == KW_DT_EMMC0_PWR, "power byte %02x, not that of the devicetree", v);
-        power = present() && (v >> 1 & 7u) == 7u ? v : 0;       /* 7 = 3.3 V */
+        power = present() && (v >> 1 & 7u) == 7u ? v : 0;       /* 7 = 3.3 V / 7은 3.3 V다 */
         card_supply(power & 1u);
         set_clock();
         break;

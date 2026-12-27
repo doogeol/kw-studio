@@ -1,5 +1,7 @@
 /* The two timers that the programs of ../qemu expect, on the simulated chip: tests/emu/kernel/cmsdk.py. They
- * take the names from the timer of soc/emu_m0/soc.dtsi, which these programs do not use. */
+ * take the names from the timer of soc/emu_m0/soc.dtsi, which these programs do not use.
+ * ../qemu의 프로그램이 기대하는 타이머 두 개를 모의 칩에 둔다(tests/emu/kernel/cmsdk.py). 이 프로그램들이 쓰지 않는
+ * soc/emu_m0/soc.dtsi의 타이머 이름을 가져온다. */
 /delete-node/ &timer0;
 
 / {

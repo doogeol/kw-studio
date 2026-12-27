@@ -1,5 +1,7 @@
 /* kw-rtos: the shell commands boot and update (kw/update.h). They print what the information block and the slots say and hand
- * everything else to the updater, which alone decides what may be written. */
+ * everything else to the updater, which alone decides what may be written.
+ * kw-rtos의 boot와 update 셸 명령이다(kw/update.h). 정보 블록과 slot의 상태를 출력하고 나머지는 업데이트 코드에 맡긴다. 무엇을
+ * 쓸 수 있는지는 업데이트 코드만 결정한다. */
 #include <kw/kw_config.h>
 #if !KW_CFG_UPDATE_SHELL
 #error "kw_update_shell.c: KW_CFG_UPDATE_SHELL is 0; name the component boot with that option set"
@@ -12,31 +14,38 @@
 #include <kw/kw_fs.h>
 #endif
 
-#define HEAD 512u       /* what kw_update_write() checks before it changes the slot */
+#define HEAD 512u       /* what kw_update_write() checks before it changes the slot
+                         * slot을 바꾸기 전에 kw_update_write()가 검사하는 항목 */
 
 /* The upload that is running. It belongs to one shell until put_finish(), longer than kw_update_begin() keeps others out: an
- * error ends the update at once, but the rest of that file still arrives. */
+ * error ends the update at once, but the rest of that file still arrives.
+ * 진행 중인 업로드다. put_finish()까지 셸 하나가 소유한다. 이 기간은 kw_update_begin()이 다른 접근을 막는 시간보다 길다.
+ * 오류가 나면 업데이트는 즉시 끝나지만 파일의 나머지는 계속 들어오기 때문이다. */
 static struct {
     struct kw_update u;
-    kw_shell_t *sh;     /* the owner; NULL: nobody */
+    kw_shell_t *sh;     /* the owner; NULL: nobody / 소유자다. 없으면 NULL이다. */
     uint32_t size;
-    int err;            /* the first one; the rest of the bytes is dropped */
+    int err;            /* the first one; the rest of the bytes is dropped / 첫 오류만 남기고 남은 바이트는 버린다 */
 } put;
 
-/* Texts stand behind each other, a zero byte after each, because a table of pointers costs 4 bytes per text. */
+/* Texts stand behind each other, a zero byte after each, because a table of pointers costs 4 bytes per text.
+ * 포인터 테이블은 문자열당 4바이트가 들어 문자열마다 0바이트 하나를 붙여 연달아 둔다. */
 static const char *nth(const char *texts, uint32_t n)
 {
     while (n-- != 0u)
         texts += strlen(texts) + 1u;
     return texts;
 }
-/* Entry n of `count` texts, "?" for a number that has none: the block comes from a stage that may be newer than this image. */
+/* Entry n of `count` texts, "?" for a number that has none: the block comes from a stage that may be newer than this image.
+ * 문자열 `count`개 중 n번째 항목이다. 대응하는 항목이 없는 번호는 "?"로 표시한다. 블록을 준 단계가 이 이미지보다 최신일 수
+ * 있기 때문이다. */
 static const char *name_of(const char *texts, uint32_t count, uint32_t n)
 {
     return n < count ? nth(texts, n) : "?";
 }
 
-/* A code of the boot contract, 2.3: 0x00 to 0x02, 0x10 to 0x1B, 0x20 to 0x22. */
+/* A code of the boot contract, 2.3: 0x00 to 0x02, 0x10 to 0x1B, 0x20 to 0x22.
+ * 부팅 규약 2.3의 코드로 범위는 0x00~0x02, 0x10~0x1B, 0x20~0x22다. */
 static const char *reject_name(uint32_t code)
 {
     uint32_t n = code >= 0x20u ? code - 0x20u + 15u : code >= 0x10u && code < 0x1Cu ? code - 0x10u + 3u : code < 3u ? code : 99u;
@@ -54,7 +63,8 @@ static int done(kw_shell_t *sh, int r)
     return r;
 }
 
-/* A decimal number up to `max`, or -1. */
+/* A decimal number up to `max`, or -1.
+ * `max` 이하의 10진수 또는 -1이다. */
 static int32_t number(const char *s, uint32_t max)
 {
     uint32_t v = 0;
@@ -105,7 +115,8 @@ static int cmd_boot(kw_shell_t *sh, int argc, char **argv)
     return KW_OK;
 }
 
-/* Tools read these lines: their form is fixed (doc/boot.md). */
+/* Tools read these lines: their form is fixed (doc/boot.md).
+ * 도구가 이 행들을 읽으므로 형식이 고정돼 있다(doc/boot.md). */
 static int status(kw_shell_t *sh)
 {
     struct kw_update_slot s;
@@ -115,7 +126,8 @@ static int status(kw_shell_t *sh)
     for (i = 1; i <= 4u; i++) {
         r = kw_update_slot(i, &s);
         if (r == KW_ENODEV && i <= 2u)
-            continue;                                       /* a board without this BL1 slot; the firmware slots tell the rest */
+            continue;                                       /* a board without this BL1 slot; the firmware slots tell the rest
+                                                             * 이 BL1 slot이 없는 보드다. 나머지는 펌웨어 slot에서 알 수 있다. */
         if (r != KW_OK)
             return done(sh, r);
         kw_shell_printf(sh, "%u %s %s v%u %u%s\n", i, i <= 2u ? "bl1" : "fw",
@@ -133,7 +145,8 @@ static int put_write(void *ctx, const void *data, uint32_t len)
     return put.err;
 }
 
-/* The end of the upload `put`: its result. */
+/* The end of the upload `put`: its result.
+ * 업로드 `put`을 끝내고 결과를 반환한다. */
 static int put_finish(int complete)
 {
     int r = put.err;
@@ -145,7 +158,8 @@ static int put_finish(int complete)
     if (complete && r == KW_OK)
         r = kw_update_finish(&put.u);
     else
-        kw_update_abort(&put.u);                            /* without effect behind an error of the updater */
+        kw_update_abort(&put.u);                            /* without effect behind an error of the updater
+                                                             * 업데이트 코드에서 오류가 난 뒤에는 효과가 없다 */
     put.sh = NULL;
     return r;
 }
@@ -154,12 +168,13 @@ static int put_end(void *ctx, int complete)
 {
     (void)ctx;
     if (complete && put.err == KW_OK && put.u.pos == HEAD) {
-        /* The header is good and the slot is erased: only now may the rest come. */
+        /* The header is good and the slot is erased: only now may the rest come.
+         * 헤더가 유효하고 slot을 다 지웠다. 이제야 나머지를 받을 수 있다. */
         if (put.u.total == put.size) {
             kw_shell_receive_step(put.sh, put.size - HEAD, put_write, put_end, NULL);
             return KW_OK;
         }
-        put.err = KW_EINVAL;                                /* not the size that the header gives */
+        put.err = KW_EINVAL;                                /* not the size that the header gives / 헤더에 명시한 크기와 다르다 */
     }
     return put_finish(complete);
 }
@@ -185,7 +200,8 @@ static int put_file(kw_shell_t *sh, const char *path)
 }
 #endif
 
-/* update put bl1|fw <size> [down] [force], update file bl1|fw <path> [down] [force]. NOT_THAT: other words */
+/* update put bl1|fw <size> [down] [force], update file bl1|fw <path> [down] [force]. NOT_THAT: other words
+ * update put bl1|fw <size> [down] [force]와 update file bl1|fw <path> [down] [force]를 처리한다. 다른 단어면 NOT_THAT이다. */
 #define NOT_THAT 1
 static int install(kw_shell_t *sh, int argc, char **argv, int from_file)
 {
@@ -204,7 +220,8 @@ static int install(kw_shell_t *sh, int argc, char **argv, int from_file)
             return NOT_THAT;
     }
     r = kw_update_begin(&put.u, type, flags);
-    /* Asked behind kw_update_begin(), which lets one thread in at a time. Nothing is on the medium yet. */
+    /* Asked behind kw_update_begin(), which lets one thread in at a time. Nothing is on the medium yet.
+     * 한 번에 한 스레드만 허용하는 kw_update_begin() 뒤에 확인한다. 아직 매체에 아무것도 쓰지 않았다. */
     if (r == KW_OK && put.sh != NULL) {
         kw_update_abort(&put.u);
         r = KW_EBUSY;
@@ -237,7 +254,8 @@ static int cmd_update(kw_shell_t *sh, int argc, char **argv)
     if (argc == 3 && slot >= 0 && strcmp(what, "revoke") == 0)
         return done(sh, kw_update_revoke((uint32_t)slot));
     if ((argc == 3 || argc == 4) && slot >= 0 && seconds >= 0 && strcmp(what, "trial") == 0)
-        return done(sh, kw_update_trial((uint32_t)slot, (uint32_t)seconds));     /* returns only with an error */
+        return done(sh, kw_update_trial((uint32_t)slot, (uint32_t)seconds));     /* returns only with an error
+             * 오류가 있을 때만 반환한다 */
     if (argc >= 4 && strcmp(what, "put") == 0)
         r = install(sh, argc, argv, 0);
 #if KW_CFG_FS

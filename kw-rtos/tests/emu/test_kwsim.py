@@ -87,6 +87,7 @@ class Links(unittest.TestCase):
         self.assertEqual(self.read(BASE), 0x5678)
         for _ in range(3):
             self.sim.tick()                     # the card, the one without a tick and the controller
+                                                # 카드와 틱이 없는 모델, 컨트롤러
         self.assertEqual(self.read(BASE + 4), 3)
         self.assertEqual(self.sim.violations, [])
 
@@ -97,6 +98,7 @@ class Links(unittest.TestCase):
     def test_a_bus_master_does_not_find_a_model_without_registers(self):
         self.sim.attach('card')
         self.sim.ticking = object()             # as inside tick() of another model
+                                                # 다른 모델의 tick() 안에서처럼
         self.assertIsNone(self.sim._master(BASE, 4))
         self.assertRegex(self.sim.violations[0], 'unmapped address 0x40000000')
 

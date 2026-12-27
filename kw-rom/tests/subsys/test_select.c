@@ -1,12 +1,15 @@
 /* T2: which slot starts. For every combination of slot contents, versions and request the ROM must agree with
- * ref_select() (reference.c), a program written from the text of contract 4.1: slot, how and all four reject codes. */
+ * ref_select() (reference.c), a program written from the text of contract 4.1: slot, how and all four reject codes.
+ * T2에서 어느 slot으로 시동하는지 확인한다. slot 내용과 버전, 요청의 모든 조합에서 ROM의 slot, how, 거부 코드 네 개가 모두
+ * ref_select()(reference.c)의 결과와 같아야 한다. 이 참조 프로그램은 규약 4.1의 설명에 따라 작성했다. */
 #include "harness.h"
 #include "tests.h"
 #include "mkimg.h"
 #include "reference.h"
 
 enum content { ERASED, ZEROS, TORN_HEADER, BAD_PAYLOAD, BAD_CONFIRMED, UNCONFIRMED, CONFIRMED, STALE_CONFIRM, CONTENTS,
-               NEEDS_BL1 };             /* a confirmed firmware with min_bl1 = 1: only for a firmware slot */
+               NEEDS_BL1 };             /* a confirmed firmware with min_bl1 = 1: only for a firmware slot
+                                         * min_bl1 = 1인 확정 펌웨어로, 펌웨어 slot에만 쓴다 */
 static const char *const content_name[] = { "FF", "00", "torn", "bad", "bad+C", "U", "C", "stale", "", "min_bl1" };
 
 static struct ref_slot want[5];
@@ -26,7 +29,7 @@ static void fill(uint32_t medium, uint32_t slot, enum content c, uint32_t versio
     img_init(&i, slot, version);
     i.confirmed = c == BAD_CONFIRMED || c == CONFIRMED || c == NEEDS_BL1 || c == STALE_CONFIRM;
     if (c == STALE_CONFIRM)
-        i.state_xor = 0x00400000u;                      /* the confirmation of another image */
+        i.state_xor = 0x00400000u;                      /* the confirmation of another image / 다른 이미지에 대한 확정 정보 */
     i.min_bl1 = c == NEEDS_BL1;
     i.bad_payload = c == BAD_PAYLOAD || c == BAD_CONFIRMED;
     img_build(p, &i);
@@ -53,7 +56,9 @@ static void compare(uint32_t medium, uint32_t cmd)
         expect_reject(s, r.code[s]);
 }
 
-static void only(uint32_t medium)       /* this medium and no stream: nothing else can start and no time is lost */
+static void only(uint32_t medium)       /* this medium and no stream: nothing else can start and no time is lost
+                                         * 이 매체만 쓰고 스트림은 쓰지 않는다. 다른 이미지로 시동할 수 없고 시간도 낭비하지
+                                         * 않는다 */
 {
     world_new();
 #ifdef KW_TEST_ENV
@@ -64,7 +69,8 @@ static void only(uint32_t medium)       /* this medium and no stream: nothing el
 #endif
 }
 
-/* One pair in all states, the other pair empty. */
+/* One pair in all states, the other pair empty.
+ * 한 쌍의 모든 상태를 시험하고 다른 쌍은 비워 둔다. */
 static void single_pair(uint32_t medium)
 {
     static const uint32_t versions[3][2] = { { 5, 4 }, { 5, 5 }, { 5, 6 } };
@@ -80,7 +86,8 @@ static void single_pair(uint32_t medium)
                     fill(medium, a, (enum content)ca, versions[v][0]);
                     fill(medium, a + 1, (enum content)cb, versions[v][1]);
                     for (q = 0; q < 4; q++) {
-                        /* none, copy A, copy B, copy A of the other pair */
+                        /* none, copy A, copy B, copy A of the other pair
+                         * 없음, 사본 A, 사본 B, 다른 쌍의 사본 A */
                         uint32_t cmd = q == 3 ? (a == 1 ? 0x04 : 0x01) : a == 1 ? q : q << 2;
 
                         t_case("medium %u, slot %u %s v%u, slot %u %s v%u, request %02x", medium, a, content_name[ca],
@@ -90,7 +97,8 @@ static void single_pair(uint32_t medium)
                 }
 }
 
-/* Both pairs: every slot in the states that lead to different ways, with every request. */
+/* Both pairs: every slot in the states that lead to different ways, with every request.
+ * 두 쌍 모두에서 시동 방식이 달라지는 상태를 각 slot에 적용하고 모든 요청을 시험한다. */
 static void both_pairs(uint32_t medium)
 {
     static const enum content bl1[] = { ERASED, BAD_CONFIRMED, UNCONFIRMED, CONFIRMED };
@@ -116,7 +124,8 @@ static void both_pairs(uint32_t medium)
                 }
 }
 
-/* Versions are unsigned 32-bit numbers. */
+/* Versions are unsigned 32-bit numbers.
+ * 버전은 부호 없는 32비트 수다. */
 static void version_order(uint32_t medium)
 {
     static const uint32_t v[] = { 0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF };
@@ -135,7 +144,9 @@ static void version_order(uint32_t medium)
 }
 
 /* The first BL1 ever installed on a device that runs without one: it hangs. The confirmed firmware must come back at
- * the next start and at every later one. RAM (the request) survives a warm reset. */
+ * the next start and at every later one. RAM (the request) survives a warm reset.
+ * BL1 없이 동작하던 장치에 처음 설치한 BL1이 멈춘다. 다음 시동부터 매번 확정한 펌웨어가 다시 실행되어야 한다. 웜 리셋 후에도
+ * RAM의 요청은 유지된다. */
 static void first_bl1(uint32_t medium)
 {
     uint32_t n;
@@ -167,7 +178,9 @@ static void first_bl1(uint32_t medium)
 }
 
 /* The state block of a slot cannot be read, although everything before its end arrives: what a power cut in the write of a state
- * word may leave on an eMMC (contract 4.4). Without the error the image would be confirmed: its word is among what was read. */
+ * word may leave on an eMMC (contract 4.4). Without the error the image would be confirmed: its word is among what was read.
+ * slot의 상태 블록은 끝 직전까지 모든 데이터가 도착해도 읽기에 실패한다. eMMC에 상태 워드를 쓰다가 전원이 끊기면 이럴 수
+ * 있다(규약 4.4). 읽은 내용에 확정 워드가 있으므로 오류가 없었다면 확정된 이미지로 판단했을 것이다. */
 static void lose_state(uint32_t medium, uint32_t slot, int kind)
 {
     const uint8_t *p = slot_at(medium, slot);

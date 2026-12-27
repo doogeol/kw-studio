@@ -1,4 +1,5 @@
-/* The board without its eMMC. */
+/* The board without its eMMC.
+ * eMMC를 뺀 보드다. */
 / {
 	aliases {
 		/delete-property/ mmc0;

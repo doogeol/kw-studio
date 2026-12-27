@@ -9,14 +9,23 @@
  *     area; the boot enable bits beside them must never change;
  *   - at most 400 kHz until CMD7, at most 20 MHz after it;
  *   - a switch counts only when CMD13 has said so: tran, READY_FOR_DATA, no SWITCH_ERROR. The next switch or read before
- *     that is a failure of the test, and so is anything but CMD0 after an answer that was damaged or missing. */
+ *     that is a failure of the test, and so is anything but CMD0 after an answer that was damaged or missing.
+ * 호스트 테스트에서 두 호스트 모델에 연결하는 eMMC 장치다. 규약 3.1의 명령 8개만 지원한다. 쓰기와 지우기를 포함해 그 밖의
+ * 명령이 오면 테스트가 실패한다. 정상적으로 잘 응답하는 장치보다 다음 조건을 엄격히 검사한다. 전원이 안정되고 클럭이 동작해
+ * 74클럭이 지날 때까지 명령을 듣지 않으며 그 뒤에도 CMD0을 받은 경우에만 CMD1에 응답한다. 한 번 낮아진 DAT0은 작업이 끝난
+ * 뒤에도 카드 클럭이 동작할 때만 높아진다. PARTITION_CONFIG의 접근 비트는 CMD0까지 유지된다. 먼저 지우지 않고 비트를 설정하면
+ * 잘못된 영역이 선택된다. 옆의 부팅 활성화 비트는 절대 바뀌면 안 된다. CMD7까지 최대 400 kHz, 이후 최대 20 MHz다. CMD13이
+ * tran, READY_FOR_DATA, SWITCH_ERROR 없음으로 확인해야 전환이 완료된다. 그전에 다음 전환이나 읽기를 시도하면 실패하며
+ * 손상되거나 누락된 응답 뒤에 CMD0 이외의 명령이 와도 실패한다. */
 #include "harness.h"
 
-enum { IDLE, READY, IDENT, STBY, TRAN, DATA, PRG = 7, OFF };    /* as in the status register, bits 12:9; OFF is ours */
+enum { IDLE, READY, IDENT, STBY, TRAN, DATA, PRG = 7, OFF };    /* as in the status register, bits 12:9; OFF is ours
+                                                                 * 상태 레지스터의 비트 12:9와 같다. OFF는 모델에서 추가했다. */
 #define SWITCH_ERROR  (1u << 7)
 #define ILLEGAL       (1u << 22)
 #define OUT_OF_RANGE  (1u << 31)
-#define PART_CONFIG   0x48u             /* boot enable and acknowledge bits a product may have set */
+#define PART_CONFIG   0x48u             /* boot enable and acknowledge bits a product may have set
+                                         * 제품에서 설정했을 수 있는 부팅 활성화 및 확인 비트 */
 #define SWITCH_TIME   US(100)
 #define FOREVER       UINT64_MAX
 
@@ -39,13 +48,15 @@ void card_reset(void)
     bad_left = card.bad ? card.bad_times : 0;
     switch_left = card.switch_errors;
     late_left = card.late != 0;
-    if (!start.cold) {                                  /* the reset of the SoC does not reach the device */
+    if (!start.cold) {                                  /* the reset of the SoC does not reach the device
+                                                         * SoC 리셋이 장치까지 전달되지 않는다 */
         supplied = 1;
         clocks = 74;
         supplied_at = 0;
         state = warm_state[card.warm];
         part |= 1;
-        low = card.warm != WARM_IDLE;                   /* WARM_SENDING: the clock stopped at a data bit that is 0 */
+        low = card.warm != WARM_IDLE;                   /* WARM_SENDING: the clock stopped at a data bit that is 0
+                                                         * WARM_SENDING이면 값이 0인 데이터 비트에서 클럭이 멈췄다 */
         busy_until = card.warm == WARM_WRITING ? MS(card.warm_ms) : 0;
         polls = card.warm == WARM_WRITING ? 0 : card.cmd1_polls;
     }
@@ -59,7 +70,8 @@ void card_supply(int on)
 {
     if (on && !supplied)
         supplied_at = now;
-    supplied = on || !start.cold;                       /* after a warm reset the board keeps it on */
+    supplied = on || !start.cold;                       /* after a warm reset the board keeps it on
+                                                         * 웜 리셋 뒤에도 보드가 전원을 유지한다 */
 }
 
 static void count_clocks(void)
@@ -81,7 +93,8 @@ void card_clock(uint32_t hz)
 {
     settle();
     count_clocks();
-    if (!hz && state == DATA && block) {                /* stopped inside a block: DAT0 stays at the bit it showed */
+    if (!hz && state == DATA && block) {                /* stopped inside a block: DAT0 stays at the bit it showed
+                                                         * 블록 도중에 멈춰 DAT0은 당시 표시하던 비트를 유지한다 */
         block = 0;
         low = 1;
         busy_until = now;
@@ -135,7 +148,8 @@ static void cmd17(uint32_t arg)
     if (card.blocks)
         size = card.blocks;
     block = 0;
-    if (!(card.byte_addressed && arg % 512))            /* else the device refuses it: no block is read */
+    if (!(card.byte_addressed && arg % 512))            /* else the device refuses it: no block is read
+                                                         * 아니면 장치가 거부해 블록을 읽지 않는다 */
         judge_read(KW_DT_BOOT_EMMC, area, lba < 0x800000u ? 512 * lba : 0xFFFFFFFFu);
     if ((card.byte_addressed && arg % 512 && !card.misalign_ok) || lba >= size) {
         errors |= OUT_OF_RANGE;
@@ -181,7 +195,8 @@ int card_command(uint32_t idx, uint32_t arg, uint32_t *resp)
         return idx ? SILENT : NO_ANSWER_DUE;
     CHECK(clock_hz <= (idx && idx != 6 && idx < 8 ? 400000u : 20000000u), "CMD%u at %u Hz", idx, clock_hz);
 
-    if (!idx) {                                         /* legal in every state, whatever DAT0 shows */
+    if (!idx) {                                         /* legal in every state, whatever DAT0 shows
+                                                         * DAT0 상태와 무관하게 모든 상태에서 허용된다 */
         state = IDLE;
         part = PART_CONFIG;
         errors = 0;
@@ -241,12 +256,14 @@ int card_command(uint32_t idx, uint32_t arg, uint32_t *resp)
         answer = SILENT;
         start_again = 1;
     }
-    if (run.commands == card.fault_at) {                /* the device did its work; only the answer suffers */
+    if (run.commands == card.fault_at) {                /* the device did its work; only the answer suffers
+                                                         * 장치는 작업을 마쳤고 응답에만 문제가 생긴다 */
         if (card.fault == FAULT_LOST)
             answer = SILENT;
         else if (card.fault == FAULT_GARBLED)
             answer = GARBLED;
-        else if (idx == 1)                              /* CMD1 has no CRC: nobody can notice this one */
+        else if (idx == 1)                              /* CMD1 has no CRC: nobody can notice this one
+                                                         * CMD1에는 CRC가 없어 이 오류를 알아챌 수 없다 */
             *resp ^= card.fault == FAULT_BIT31 ? 1u << 31 : 1u << 30;
         if (answer != ANSWERED) {
             *resp ^= 0x00100400u;
@@ -274,7 +291,8 @@ void card_block_sent(void)
 
 void card_end(void)
 {
-    /* A device without supply or clock, or a dead one, does not hear the CMD0 either; it has to be sent all the same. */
+    /* A device without supply or clock, or a dead one, does not hear the CMD0 either; it has to be sent all the same.
+     * 전원이나 클럭이 없거나 멈춘 장치는 CMD0도 듣지 못한다. 그래도 보내야 한다. */
     int dead = state == OFF || (card.dies_at && run.commands >= card.dies_at);
 
     CHECK(last_idx == 0 && (dead || (state == IDLE && part == PART_CONFIG)), "the last command was CMD%u, device state %u",

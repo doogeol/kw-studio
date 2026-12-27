@@ -1,4 +1,5 @@
-/* On top of dw.overlay.dts: the internal DMA, and a FIFO that is larger than a block. */
+/* On top of dw.overlay.dts: the internal DMA, and a FIFO that is larger than a block.
+ * dw.overlay.dts에 내부 DMA와 한 블록보다 큰 FIFO를 추가한다. */
 &emmc {
 	fifo-depth = <1024>;
 	kw,internal-dma;

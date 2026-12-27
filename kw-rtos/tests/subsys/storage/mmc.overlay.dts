@@ -1,7 +1,8 @@
 /*
  * Two eMMC hosts, a block device between them, and partitions in all three areas. An overlay of boards/sim/board.dts. The
  * hosts have no controller; the eMMC calls are those of the test.
- */
+ * eMMC 호스트 두 개와 그 사이에 블록 장치 하나를 두고 세 영역 모두에 파티션을 둔다. boards/sim/board.dts의 오버레이다.
+ * 호스트에는 컨트롤러가 없고 eMMC 함수는 테스트가 제공한다. */
 / {
 	host0: host0 {
 		compatible = "kw,sim-mmcpart";

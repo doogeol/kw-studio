@@ -1,21 +1,25 @@
-/* See port_ctx.h. The naked functions leave the comparison to C: they load the registers, call and store the registers. */
+/* See port_ctx.h. The naked functions leave the comparison to C: they load the registers, call and store the registers.
+ * port_ctx.h를 본다. naked 함수는 레지스터를 읽어 채우고 함수를 호출한 뒤 레지스터를 저장한다. 비교는 C에서 한다. */
 #include "port_ctx.h"
 #include <kw/kw_config.h>
 
-/* Of a naked function, whose assembly text finds them in their registers. */
+/* Of a naked function, whose assembly text finds them in their registers.
+ * naked 함수의 인수다. 어셈블리 코드가 해당 레지스터에서 찾는다. */
 #define UNUSED    __attribute__((unused))
 #define ARGUMENTS UNUSED const uint32_t *in, UNUSED uint32_t *out, UNUSED void (*step)(void)
 
 #if defined(__arm__) && !KW_CFG_SIM_BUS
-#define WORDS 8u                        /* r4 to r11 */
+#define WORDS 8u                        /* r4 to r11 / r4~r11 레지스터 */
 
-/* r0 = in, r1 = out, r2 = step. ARMv6-M instructions: r8 to r11 are loaded and stored through r4 to r7. */
+/* r0 = in, r1 = out, r2 = step. ARMv6-M instructions: r8 to r11 are loaded and stored through r4 to r7.
+ * r0 = in, r1 = out, r2 = step이다. ARMv6-M 명령으로 r8~r11을 읽고 쓸 때 r4~r7을 거친다. */
 static void __attribute__((naked, noinline)) carry(ARGUMENTS)
 {
     __asm__ volatile(
         "push  {r4-r7, lr}\n"
         "mov   r4, r8\n mov r5, r9\n mov r6, r10\n mov r7, r11\n"
-        "push  {r1, r4-r7}\n"           /* ten words: the stack stays a multiple of 8 */
+        "push  {r1, r4-r7}\n"           /* ten words: the stack stays a multiple of 8
+                                         * 10워드이므로 스택은 8의 배수로 유지된다. */
         "ldmia r0!, {r4-r7}\n"
         "mov   r8, r4\n mov r9, r5\n mov r10, r6\n mov r11, r7\n"
         "ldmia r0!, {r4-r7}\n"
@@ -48,9 +52,10 @@ static void __attribute__((naked, noinline)) carry_fpu(ARGUMENTS)
 void __attribute__((naked, noinline)) port_ctx_undefined(void) { __asm__ volatile("udf #0\n bx lr\n"); }
 
 #elif defined(__riscv)
-#define WORDS 12u                       /* s0 to s11 */
+#define WORDS 12u                       /* s0 to s11 / s0~s11 레지스터 */
 
-/* a0 = in, a1 = out, a2 = step. */
+/* a0 = in, a1 = out, a2 = step.
+ * a0 = in, a1 = out, a2 = step이다. */
 static void __attribute__((naked, noinline)) carry(ARGUMENTS)
 {
     __asm__ volatile(
@@ -71,10 +76,12 @@ static void __attribute__((naked, noinline)) carry(ARGUMENTS)
         "ret\n");
 }
 
-/* All zeros is defined as an illegal instruction in the instruction set manual. */
+/* All zeros is defined as an illegal instruction in the instruction set manual.
+ * 명령어 집합 매뉴얼은 모든 비트가 0인 값을 잘못된 명령으로 정의한다. */
 void __attribute__((naked, noinline)) port_ctx_undefined(void) { __asm__ volatile(".2byte 0\n .2byte 0\n ret\n"); }
 
-#else   /* the host: its threads keep their registers without the kernel; here the step alone counts */
+#else   /* the host: its threads keep their registers without the kernel; here the step alone counts
+         * 호스트 스레드는 커널 없이도 레지스터를 보존해 여기서는 step만 의미가 있다. */
 #define WORDS PORT_CTX_WORDS
 
 static void carry(const uint32_t *in, uint32_t *out, void (*step)(void))

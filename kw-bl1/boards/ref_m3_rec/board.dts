@@ -1,4 +1,5 @@
-/* PLACEHOLDER derived board "ref_m3_rec": the recovery BL1 of ref_m3, with a stream of its own (boards/ref_m0_rec says what for). */
+/* PLACEHOLDER derived board "ref_m3_rec": the recovery BL1 of ref_m3, with a stream of its own (boards/ref_m0_rec says what for).
+ * 가상 파생 보드 "ref_m3_rec"은 자체 스트림을 갖춘 ref_m3의 복구용 BL1이다. 용도는 boards/ref_m0_rec에 설명되어 있다. */
 #include <ref_m3/board.dts>
 
 / {

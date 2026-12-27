@@ -63,6 +63,7 @@ def by_effect(test, name, over, right):
     def blocks(code):
         b, found = Bench(test.chip, code, test.medium, board=test.board), []
         b.limit = 4_000_000                              # a changed ROM may hang: no reason to wait
+                                                         # 변경된 ROM이 멈출 수 있어 기다릴 이유가 없다.
         b.place(1, test.bl1, confirm=True)
         for cmd in (None, c.try_slot(1, 0)):
             if cmd is not None:
@@ -77,6 +78,7 @@ def by_effect(test, name, over, right):
         before = blocks(code)
         for pc in list(dict.fromkeys(reversed(path)))[:30]:
             low = pc + 2 if struct.unpack_from("<H", code, pc)[0] >> 11 >= 0x1D else pc           # where imm8 is
+                # imm8의 위치
             for bit in range(8):
                 copy = bytearray(code)
                 copy[low] ^= 1 << bit
@@ -229,6 +231,7 @@ def without_last_cmd0(stage, test):
     b.place(1, test.bl1, confirm=True)
     b.place(3, test.fw, confirm=True)
     calls, log = [], []                                  # open calls: (site, return address, commands before it)
+                                                         # 끝나지 않은 호출은 (호출 위치, 복귀 주소, 앞선 명령들)로 나타낸다.
     original = b.emmc.command
 
     def command(index, arg):
@@ -242,6 +245,7 @@ def without_last_cmd0(stage, test):
             calls.pop()
         half = int.from_bytes(b.machine.read_bytes(pc, 4), "little")
         if half & 0xF800 == 0xF000 and half >> 16 & 0xD000 == 0xD000:                        # BL
+            # BL 명령
             calls.append((pc, pc + 4, len(log)))
     b.emmc.command, b.machine.trace = command, trace
     b.power_cycle()
@@ -276,6 +280,7 @@ def copies(chip, test):
     yield "ROM: code RAM ends at the loader area", "rom", boot, either(
         words(top, top - chip.loader_area), immediate(chip.code_ram[1], chip.code_ram[1] - chip.loader_area))
     # 4B4F4B4F may come as two operands of EOR, each a pattern of one byte: 4B004B00 and 004F004F, or 4B4B4B4B and 00040004
+    # 4B4F4B4F는 각각 한 바이트 패턴인 EOR 피연산자 두 개로 나타날 수 있다. 4B004B00과 004F004F 또는 4B4B4B4B와 00040004다.
     low = c.CONFIRM_XOR & 0x00FF00FF, c.CONFIRM_XOR ^ (c.CONFIRM_XOR >> 24) * 0x01010101
     yield "ROM: other confirm constant", "rom", boot, either(words(c.CONFIRM_XOR, c.CONFIRM_XOR ^ 1),
                                                              *(immediate(part, part ^ 0x00010001) for part in low))
@@ -287,11 +292,13 @@ def copies(chip, test):
     yield "ROM: loader data area 1 KiB lower", "rom", boot, words(sum(chip.data_ram) - 4096, sum(chip.data_ram) - 5120)
     yield "ROM: no CMD0 before the jump", "rom", boot, without_last_cmd0("rom", test)
     if not chip.test_port:                               # a firmware that looks at them: kw-rtos stops with a wrong one
+                                                         # 이 값을 확인하는 펌웨어다. 값이 틀리면 kw-rtos는 멈춘다.
         yield "ROM: another reset clock in the information block", "stops", boot, info_field(test, "clk_hz", chip.clock_hz)
         yield "ROM: more cores in the information block", "stops", boot, info_field(test, "cores", chip.cores)
     if chip.vtor:
         yield "BL1: VTOR is not put back", "bl1", boot, without_vtor_back(test)
     # A BL1 takes the chip id from the information block, so its own copy of that number shows only in the header of its image.
+    # BL1은 정보 블록에서 칩 ID를 가져오므로 자체적으로 보관한 번호는 이미지 헤더에만 나타난다.
     yield "BL1: packed for another chip", "ids", boot, ((chip.id ^ 3, 0),)
     yield "BL1: header with a load address 4 KiB too low", "load", boot, -0x1000
     yield "BL1: eMMC host 4 KiB further", "bl1", boot, words(host, host + 0x1000, 0x1000)
@@ -354,6 +361,7 @@ def main():
                     found = scenario, text
                     break
             if which == "stops" and found:               # not only the bench has to notice this one
+                                                         # 이 경우는 테스트 벤치 외에서도 알아채야 한다.
                 b = test.bench()
                 b.place(3, built[medium][1], confirm=True)
                 b.power_cycle()

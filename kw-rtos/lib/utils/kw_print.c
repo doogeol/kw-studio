@@ -1,4 +1,5 @@
-/* kw-rtos: formatted text to a serial device and to the console (kw/fmt.h). Component print. */
+/* kw-rtos: formatted text to a serial device and to the console (kw/fmt.h). Component print.
+ * kw-rtos에서 서식 있는 텍스트를 직렬 장치와 콘솔로 출력한다(kw/fmt.h). print 컴포넌트다. */
 #include "devicetree_generated.h"
 #include <kw/fmt.h>
 #include <kw/kw_config.h>
@@ -32,7 +33,7 @@ int kw_serial_vprintf(const struct kw_device *dev, const char *fmt, va_list ap)
     kw_serial_line_unlock(held);
     return n;
 }
-KW_EXPORT_ATTR(text, kw_serial_vprintf, kw_serial_vprintf, "nodecl");       /* va_list */
+KW_EXPORT_ATTR(text, kw_serial_vprintf, kw_serial_vprintf, "nodecl");       /* va_list / va_list 형식 */
 
 int kw_serial_printf(const struct kw_device *dev, const char *fmt, ...)
 {
@@ -48,7 +49,9 @@ KW_EXPORT(text, kw_serial_printf);
 
 #elif KW_CFG_DRIVER_MODEL
 /* No serial device, so the serial class is not in the image and no program file can use one: only an application of the
- * firmware that asks for the console links with this. */
+ * firmware that asks for the console links with this.
+ * 직렬 장치가 없어 이미지에 serial 클래스가 없고 프로그램 파일에서도 쓸 수 없다. 콘솔을 요청하는 펌웨어 애플리케이션만 여기에
+ * 링크된다. */
 const struct kw_device *kw_console_dev(void)
 {
     return NULL;

@@ -4,10 +4,13 @@
 / {
     kw,chip-id = <0x4B77>;
     kw,rom-version = <0x7F77>;
-    kw,cpu-accept = <0x000001C0>;       /* CPU kinds 6, 7, 8: Cortex-M7 without FPU, FPv5-SP, FPv5-DP */
+    kw,cpu-accept = <0x000001C0>;       /* CPU kinds 6, 7, 8: Cortex-M7 without FPU, FPv5-SP, FPv5-DP
+                                         * CPU 종류 6, 7, 8은 각각 FPU가 없는 Cortex-M7과 FPv5-SP, FPv5-DP를 쓰는 Cortex-M7이다 */
 };
 &cpus {
-    kw,poll-cycles = <3>;               /* this CPU can finish two instructions per cycle: again low guesses, not measured */
+    kw,poll-cycles = <3>;               /* this CPU can finish two instructions per cycle: again low guesses, not measured
+                                         * 이 CPU는 한 사이클에 명령 두 개를 완료할 수 있다. 여기서도 실측하지 않고 낮게
+                                         * 추정했다. */
     kw,loop-cycles = <4>;
 };
 &cpu0 { compatible = "arm,cortex-m7"; };

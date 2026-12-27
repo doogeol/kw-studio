@@ -21,6 +21,7 @@ import kwimg
 
 ID = bytes(range(0x81, 0x95))
 NOTE = struct.pack('<III4s', 4, 20, 3, b'GNU')      # spelled a second time on purpose: a tool of others reads it, too
+                                                    # 다른 쪽 도구도 읽으므로 일부러 한 번 더 적었다.
 
 
 def block(magic=0x4949574B, size=28, flags=0):
@@ -45,6 +46,7 @@ class Files(tooltest.ToolTest):
         who = ident.in_bytes(b'\xff' * 8 + good + b'rest')
         self.assertEqual(who, ident.Identity(0x010203, 9, ID, 0x1234ABCD, 0, 0x4B70, 0x11, 3, 1000))
         # Something that looks like the beginning of a block does not hide the real one.
+        # 블록 시작처럼 보이는 값이 실제 블록을 가리면 안 된다.
         self.assertEqual(ident.in_bytes(block() + b'\0' * 36 + b'KWII' + good), who)
         for wrong in (b'', b'\0' + good, good[:-1], block(size=32) + NOTE + ID, block(magic=1) + NOTE + ID, block() + ID,
                       block() + b'\0\0\0\0' + NOTE + ID, block() + NOTE.replace(b'GNU', b'Go\0') + ID):
@@ -62,6 +64,7 @@ class Files(tooltest.ToolTest):
         self.assertEqual(status, 2)
         self.assertIn('No such file', err)
         self.assertIn(ID.hex(), out)                            # one bad file does not hide the others
+                                                                # 파일 하나에 문제가 있어도 다른 파일은 보여야 한다.
 
     def test_image_file(self):
         """The payload of an .img is searched, and only as far as its header says."""
@@ -93,6 +96,7 @@ class Files(tooltest.ToolTest):
         with self.assertRaisesRegex(run.Stop, 'not an ELF file'):
             ident.find_elf(ID, [self.path('rel/b.elf')])
         self.assertIsNone(ident.find_elf(b'', [self.path('rel/b.elf')]))    # nothing to look for: nothing fits
+            # 맞는 것이 없어 찾을 대상도 없다.
 
 
 class Devices(unittest.TestCase):
@@ -141,6 +145,7 @@ int main(void)
 '''
 PARTS = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc mline diag'
 # board -> chip id, board id, CPU, flag KW_IMAGE_F_PLACEHOLDER
+# 보드별 칩 ID, 보드 ID, CPU, KW_IMAGE_F_PLACEHOLDER 플래그
 BOARDS = {'ref_m3': (0x4B03, 0x11, 'cortex-m3', 2), 'emu_m0': (0x4B01, 1, 'cortex-m0', 0)}
 
 
@@ -178,6 +183,7 @@ class Images(BuildSystem):
                 status, out, _ = kw_version(*files)
                 self.assertEqual((status, out.count(who.build_id.hex()), out.count('1234abcd with changes')), (0, 3, 3))
         # Another commit is another image; a tree without a repository says so.
+        # 커밋이 다르면 이미지도 다르다. 저장소가 없는 트리는 그 사실을 표시한다.
         other = ident.of_file(self.make('ref_m3')[0])
         first = ident.of_file(self.make('ref_m3', KW_SOURCE_ID='1234abcd99', KW_SOURCE_FLAGS='1')[0])
         self.assertEqual((other.source_id, other.flags), (0, 6))
@@ -185,6 +191,7 @@ class Images(BuildSystem):
 
 
 for _generator in base.GENERATORS[:1]:                  # the contents of an image do not depend on the generator
+                                                        # 이미지 내용은 생성기에 따라 달라지지 않는다.
     if shutil.which('cmake') and shutil.which('arm-none-eabi-gcc'):
         globals()['ImagesMake'] = type('ImagesMake', (Images, unittest.TestCase), {'generator': _generator, '__module__': __name__})
 

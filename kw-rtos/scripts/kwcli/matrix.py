@@ -12,11 +12,15 @@ from .run import Stop, capture, end_group, start
 GCC = 'arm-none-eabi-gcc'
 OUTPUT = 'build/matrix'
 WARNING = re.compile(r'\b[Ww]arning: |^CMake (?:\w+ )?Warning\b')        # the assembler writes a capital letter, CMake no colon
+    # 어셈블러는 대문자를 쓰고 CMake는 콜론을 쓰지 않는다.
 KNOWN = re.compile(r"kwmod: warning: .*demo_new_feature")               # what samples/modules/twofile_drv.c shows on purpose
+    # samples/modules/twofile_drv.c가 의도적으로 보여 주는 내용
 # What every board with invented hardware says while CMake configures; CMake breaks the lines where it likes.
+# 가상 하드웨어를 쓰는 모든 보드가 CMake 설정 중 출력하는 내용이다. 줄바꿈은 CMake가 정한다.
 PLACEHOLDER = re.compile(r'^CMake Warning at \S+ \(message\):\n\s+Board\s+\S+\s+describes\s+TEMPORARY\s+placeholder\b', re.M)
 BAD = re.compile(r' error: |: undefined reference|^CMake Error|\((?:Failed|Timeout|Not Run)\)|: over budget')
 TARGETS = ('check-emu', 'test-modules', 'check-qemu')                    # of the tree of a board, where it has them
+    # 보드 트리에 해당 항목이 있을 때
 
 
 def compilers(folders):
@@ -58,6 +62,7 @@ class Tree:
         self.row = {'version': version, 'board': name, 'state': 'PASS', 'tests': None, 'failed': 0, 'warnings': 0, 'detail': '',
                     'log': self.log}
         # the tests look for their compiler in PATH; the tree of a board is given its own
+        # 테스트는 PATH에서 컴파일러를 찾고 보드 트리에는 전용 컴파일러를 지정한다.
         self.env = {**os.environ, 'PATH': folder + os.pathsep + os.environ['PATH']}
         board, more = 'sim', []
         if name != 'host':
@@ -109,6 +114,7 @@ class Tree:
             steps = [['cmake', '--build', self.dir, '--target', t] for t in TARGETS if t in there]
         total = 0
         for cmd in steps:                                               # every one: the first that fails hides nothing
+            # 모두 실행한다. 첫 실패가 나머지를 가리지 않는다.
             for failed, of in re.findall(r'tests passed, (\d+) tests? failed out of (\d+)', self.step(cmd)[1]):
                 self.row['failed'] += int(failed)
                 total += int(of)

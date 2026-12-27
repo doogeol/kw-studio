@@ -1,9 +1,11 @@
-/* doc/locks/atomic.md: counters and flags without a lock of their own. */
+/* doc/locks/atomic.md: counters and flags without a lock of their own.
+ * doc/locks/atomic.md의 예제다. 카운터와 플래그에 별도 잠금을 두지 않는다. */
 #include "doc_snip.h"
 #include <kw/kw_atomic.h>
 
 /* doc:begin count */
-static kw_atomic_t events;                          /* only kw_atomic_ functions write it while it is shared */
+static kw_atomic_t events;                          /* only kw_atomic_ functions write it while it is shared
+                                                     * 공유하는 동안에는 kw_atomic_ 계열 함수만 쓴다. */
 
 static void count_1000(void *arg)
 {
@@ -18,7 +20,8 @@ static kw_atomic_t opened;
 
 static int open_once(void)
 {
-    return kw_atomic_cas(&opened, 0, 1) ? KW_OK : KW_EBUSY;     /* exactly one caller gets KW_OK */
+    return kw_atomic_cas(&opened, 0, 1) ? KW_OK : KW_EBUSY;     /* exactly one caller gets KW_OK
+                                                                 * 호출자 중 정확히 한 명만 KW_OK를 받는다. */
 }
 /* doc:end once */
 

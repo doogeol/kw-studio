@@ -13,27 +13,32 @@ static uintptr_t base_of(const struct kw_device *dev) { return ((const struct @N
 static uint32_t rd(const struct kw_device *dev, uint32_t off) { return kw_reg_read32(base_of(dev) + off); }
 static void wr(const struct kw_device *dev, uint32_t off, uint32_t val) { kw_reg_write32(base_of(dev) + off, val); }
 
-/* ---- interrupt handler ---- */
+/* ---- interrupt handler ----
+ * 인터럽트 핸들러 */
 
 @ISR@
-/* ---- operations ---- */
+/* ---- operations ----
+ * 연산 */
 
 @RUN@@OPS@
-/* ---- life cycle ---- */
+/* ---- life cycle ----
+ * 수명 주기 */
 
 static void @NAME@_off(const struct kw_device *dev)
 {
     const struct @NAME@_cfg *cfg = dev->cfg;
     struct @NAME@_data *d = dev->data;
 
-    if (d->on == 0u)                        /* off already: remove() after a resume() that failed */
+    if (d->on == 0u)                        /* off already: remove() after a resume() that failed
+                                             * 이미 꺼져 있다. resume() 실패 후의 remove()다. */
         return;
     wr(dev, @UP@_CTRL, 0u);
     (void)kw_clk_disable(&cfg->res.clk);
     d->on = 0;
 }
 
-/* Brings the block from any state to the one that the operations expect. For probe() and resume(). */
+/* Brings the block from any state to the one that the operations expect. For probe() and resume().
+ * 블록이 어떤 상태에 있든 연산에 필요한 상태로 만든다. probe()와 resume()에서 쓴다. */
 static int @NAME@_hw_init(const struct kw_device *dev)
 {
     const struct @NAME@_cfg *cfg = dev->cfg;
@@ -42,7 +47,8 @@ static int @NAME@_hw_init(const struct kw_device *dev)
 
     if (r != KW_OK)
         return r;
-    if (rd(dev, @UP@_ID) != @UP@_ID_VALUE) {  /* nothing answers at this address, or another block */
+    if (rd(dev, @UP@_ID) != @UP@_ID_VALUE) {  /* nothing answers at this address, or another block
+                                               * 이 주소에 응답이 없거나 다른 블록이 있다. */
         (void)kw_clk_disable(&cfg->res.clk);
         return KW_ENODEV;
     }

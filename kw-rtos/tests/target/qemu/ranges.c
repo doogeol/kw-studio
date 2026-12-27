@@ -1,5 +1,7 @@
 /* The guards of kw/span.h, the RAM disk and kw/spinor.h as 32-bit code: size_t, uintptr_t and the promotions are others than on
- * the host, where the same sweeps have more judges (tests/harness/kw_sweep.h). Without a kernel, from main(). */
+ * the host, where the same sweeps have more judges (tests/harness/kw_sweep.h). Without a kernel, from main().
+ * kw/span.h와 RAM 디스크, kw/spinor.h의 보호 검사를 32비트 코드로 시험한다. size_t, uintptr_t와 정수 승격이 호스트와 다르다.
+ * 호스트에서는 같은 순회에 더 많은 판정 기준을 쓴다(tests/harness/kw_sweep.h). 커널 없이 main()에서 실행한다. */
 #include <stddef.h>
 #include <string.h>
 #include "../../harness/kw_sweep.h"
@@ -10,7 +12,8 @@
 #include <kw/spinor.h>
 #include "spi_nor_model.h"
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, spans, refused, done;
 
 FATAL_ENDS_THE_RUN
@@ -38,12 +41,14 @@ static void check_spans(void)
             for (k = 0; k < b.n; k++, spans++)
                 MUST(kw_span_ok(b.v[i], b.v[j], b.v[k]) == kw_sweep_in(b.v[i], b.v[j], b.v[k]));
         }
-    /* Here a pointer has as many bits as a length. */
+    /* Here a pointer has as many bits as a length.
+     * 여기서는 포인터와 길이의 비트 수가 같다. */
     MUST(kw_span_mem((const void *)0xFFFFFFF0u, 15) && !kw_span_mem((const void *)0xFFFFFFF0u, 16));
     MUST(!kw_span_mem((const void *)0x20000000u, 0xFFFFFFFFu) && !kw_span_mem(NULL, 0));
 }
 
-/* The program runs from RAM: no read may put anything there. */
+/* The program runs from RAM: no read may put anything there.
+ * 프로그램이 RAM에서 실행되므로 어떤 읽기 작업도 이 영역에 데이터를 쓰면 안 된다. */
 static void check_dest(void)
 {
     static uint8_t buf[16];
@@ -54,7 +59,9 @@ static void check_dest(void)
     MUST(!kw_guard_dest((void *)(end - 1u), 1) && !kw_guard_dest((void *)(end - 1u), 4096) && kw_guard_dest((void *)end, 4096));
 }
 
-/* All requests to a device of n blocks of bs bytes: right ones do what they say, the others nothing. */
+/* All requests to a device of n blocks of bs bytes: right ones do what they say, the others nothing.
+ * bs바이트 블록 n개로 이루어진 장치에 대한 모든 요청을 시험한다. 올바른 요청은 지정한 동작만 하고 나머지는 아무것도 하지
+ * 않는다. */
 #define LONGEST 4096u
 static uint8_t data[LONGEST], back[LONGEST];
 static void check_device(const kw_blockdev_t *d, const uint8_t *holds)
@@ -95,7 +102,8 @@ static void check_device(const kw_blockdev_t *d, const uint8_t *holds)
 #define FIELD 1024u
 static uint8_t arena[FIELD + 3u * 4096u + FIELD];
 
-static int whole(uint32_t from, uint32_t to)        /* the pattern of the arena is where it was */
+static int whole(uint32_t from, uint32_t to)        /* the pattern of the arena is where it was
+                                                     * 메모리 영역의 패턴이 원래 위치에 남아 있다 */
 {
     uint32_t i;
 
@@ -137,7 +145,8 @@ static void check_spinor(void)
     MUST(kw_spinor_init(&chip, NOR_SIZE * 2u) == KW_EINVAL && kw_spinor_init(&chip, 0) == KW_OK);
     check_device(&chip.dev, nor.mem);
     MUST(nor.violations == 0u && nor.erases == 1u && nor.programs == 1u);
-    /* The last check: the plain limit is gone, and block 2^20 is block 0 in 32 bits. */
+    /* The last check: the plain limit is gone, and block 2^20 is block 0 in 32 bits.
+     * 마지막 검사다. 단순한 한도 검사를 뺐으며 32비트에서는 블록 2^20이 블록 0이 된다. */
     kw_guard_get(&t);
     MUST(t.trips == 0u);
     chip.dev.block_count = 0xFFFFFFFFu;
@@ -160,8 +169,8 @@ int main(void)
     check_ramdisk();
     check_spinor();
     done = 1;
-    if (done)                                   /* always; the compiler does not know it */
+    if (done)                                   /* always; the compiler does not know it / 항상 그렇지만 컴파일러는 모른다 */
         finish(0);
-    kw_kernel_start();                          /* not reached: refers to the kernel */
+    kw_kernel_start();                          /* not reached: refers to the kernel / 도달하지 않는 코드로 커널을 참조한다 */
     return 0;
 }

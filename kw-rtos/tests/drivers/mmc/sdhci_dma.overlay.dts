@@ -1,4 +1,5 @@
-/* The host of sdhci.overlay.dts on a chip that has the DMA of the controller. */
+/* The host of sdhci.overlay.dts on a chip that has the DMA of the controller.
+ * 컨트롤러 DMA가 있는 칩에서 sdhci.overlay.dts의 호스트를 쓴다. */
 &emmc0 {
 	kw,internal-dma;
 };

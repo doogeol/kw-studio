@@ -20,10 +20,13 @@ import check_names
 
 TOP = {'arch', 'boards', 'cmake', 'doc', 'drivers', 'dts', 'include', 'lib', 'release', 'scripts', 'soc', 'subsys', 'tests'}
 LATER = {'release'}                             # appears with the first frozen ROM
+                                                # 첫 ROM을 확정할 때 생긴다
 MADE = {'build', '.git', '__pycache__'}         # not part of the project
+                                                # 프로젝트에 속하지 않음
 OLD = ('chip.h', 'board.h', 'hooks.h')
 LEVEL = {'soc': (('soc.cmake', 'soc.dtsi'), ('kw_soc.h', 'kw_soc_asm.inc')),
          'boards': (('board.cmake',), ('board.dts', 'kw_board.h'))}    # always, and in addition without a base
+             # 항상 검사하고 기반이 없을 때도 추가로 검사한다
 
 
 def check(root):

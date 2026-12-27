@@ -1,12 +1,18 @@
 /* The two range checks of the eMMC subsystem as 32-bit code, against the same questions in 64 bits: the host runs them with more
  * judges (tests/drivers/mmc/test_emmc_guard.c). No controller and no device: whoever sends a command here has lost. Without a
- * kernel, from main(). */
+ * kernel, from main().
+ * eMMC 서브시스템의 범위 검사 두 개를 32비트 코드로 실행해 같은 조건을 64비트로 판정한 결과와 비교한다. 호스트에서는 판정
+ * 기준을 더 많이 쓴다(tests/drivers/mmc/test_emmc_guard.c). 컨트롤러와 장치가 없으므로 여기서 명령을 보내면 실패다. 커널 없이
+ * main()에서 실행한다. */
 #include <string.h>
 #include "../../harness/kw_sweep.h"
 #include "../kernel/test_image.h"
-#include "../../../subsys/emmc/kw_emmc.c"       /* compiled here: this board has no eMMC host, and nobody else may use its functions */
+#include "../../../subsys/emmc/kw_emmc.c"       /* compiled here: this board has no eMMC host, and nobody else may use its functions
+                                                 * 이 보드에는 eMMC 호스트가 없고 다른 곳에서는 해당 함수를 쓸 수 없으므로
+                                                 * 여기서 컴파일한다 */
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, asked, refused, done;
 
 FATAL_ENDS_THE_RUN
@@ -18,7 +24,8 @@ static void bad(uint32_t line)
 }
 #define MUST(c) do { if (!(c)) bad(__LINE__); } while (0)
 
-/* In place of drivers/mmc/mmc_core.c: whoever comes here has lost. */
+/* In place of drivers/mmc/mmc_core.c: whoever comes here has lost.
+ * drivers/mmc/mmc_core.c를 대신한다. 여기 도달하면 실패다. */
 int kw_mmc_owner_request(const struct kw_device *h, struct kw_mmc_req *req) { (void)h; (void)req; bad(__LINE__); return KW_EIO; }
 int kw_mmc_owner_set_ios(const struct kw_device *h, const struct kw_mmc_ios *ios) { (void)h; (void)ios; bad(__LINE__); return KW_EIO; }
 int kw_mmc_owner_hw_reset(const struct kw_device *h) { (void)h; bad(__LINE__); return KW_EIO; }
@@ -83,14 +90,16 @@ int main(void)
     check(KW_EMMC_F_SECTOR, 1, 0);
     check(0, 0x400000u, 256);
     check(0, 0x800000u, 0);
-    kw_seal_set(&host.card.top_user, 0xFFFFFFFFu);      /* wrong and whole: 32 bits of byte address are 32 */
+    kw_seal_set(&host.card.top_user, 0xFFFFFFFFu);      /* wrong and whole: 32 bits of byte address are 32
+                                                         * 값이 잘못돼도 무결성은 유지된다. 바이트 주소의 한도는 여전히
+                                                         * 32비트다 */
     host.card.area = 0;
     MUST(kw_emmc_issue(&dev, 0, 0x800000u, 1, 1, &arg) == KW_EGUARD && kw_emmc_issue(&dev, 0, 0x7FFFFFu, 2, 2, &arg) == KW_EGUARD);
     host.card.top_user.v = 0x800000u;
     MUST(kw_emmc_issue(&dev, 0, 0, 1, 1, &arg) == KW_EGUARD && arg == 1u);
     done = 1;
-    if (done)                                   /* always; the compiler does not know it */
+    if (done)                                   /* always; the compiler does not know it / 항상 그렇지만 컴파일러는 모른다 */
         finish(0);
-    kw_kernel_start();                          /* not reached: refers to the kernel */
+    kw_kernel_start();                          /* not reached: refers to the kernel / 도달하지 않는 코드로 커널을 참조한다 */
     return 0;
 }

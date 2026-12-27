@@ -1,4 +1,5 @@
-/* kw-rtos modules: files (*.kwm in a file system) and shell commands (kw/kw_module.h). */
+/* kw-rtos modules: files (*.kwm in a file system) and shell commands (kw/kw_module.h).
+ * kw-rtos 모듈 파일(파일 시스템의 *.kwm)과 셸 명령이다(kw/kw_module.h). */
 #include <string.h>
 #include <kw/kw_module.h>
 #if KW_CFG_FS
@@ -12,18 +13,21 @@
 #endif
 
 #if KW_CFG_FS
-/* ---- modules stored as files ------------------------------------------------ */
+/* ---- modules stored as files ------------------------------------------------
+ * 파일로 저장된 모듈 */
 /* name: receives the name of the module, bytes 24 to 39 of the file, if the result is KW_OK; may be NULL. */
 static int load_file(kw_fs_t *fs, const char *path, uint32_t flags, int argc, char *const argv[], uint32_t *key, char *name)
 {
     kw_file_t file;
     kw_mod_loader_t ld;
-    uint8_t buf[64];                    /* more than header and name, so that the first piece has both */
+    uint8_t buf[64];                    /* more than header and name, so that the first piece has both
+                                         * 첫 조각에 헤더와 이름이 모두 들어가도록 둘을 합한 크기보다 크게 잡는다 */
     int n, r;
 
     if (key)
         *key = 0;
-    kw_mod_reap();                      /* makes room, and closes the files of what it releases, before this file is open */
+    kw_mod_reap();                      /* makes room, and closes the files of what it releases, before this file is open
+                                         * 이 파일을 열기 전에 공간을 확보하고 해제할 모듈의 파일을 닫는다 */
     r = kw_fs_open(fs, &file, path, KW_FS_O_RDONLY);
     if (r != KW_OK)
         return r;
@@ -33,8 +37,10 @@ static int load_file(kw_fs_t *fs, const char *path, uint32_t flags, int argc, ch
             memcpy(name, buf + KW_MOD_HDR_SIZE, KW_MOD_NAME_LEN);
         (void)kw_mod_load_write(&ld, buf, (uint32_t)n);
     }
-    (void)kw_fs_close(&file);           /* before init(): it may use the same file system */
-    /* A read error abandons the load; otherwise the loader decides. */
+    (void)kw_fs_close(&file);           /* before init(): it may use the same file system
+                                         * init()에서 같은 파일 시스템을 쓸 수 있어 먼저 처리한다 */
+    /* A read error abandons the load; otherwise the loader decides.
+     * 읽기 오류가 나면 로드를 포기한다. 아니면 로더가 판단한다. */
     r = kw_mod_load_end(&ld, n == 0 ? flags : 0u, argc, argv);
     if (key && r == KW_ENOSYM)
         *key = ld.miss;
@@ -54,7 +60,8 @@ int kw_fs_load_modules(kw_fs_t *fs, const char *dir, kw_mod_report_fn report, vo
     size_t dl = strlen(dir);
     int refused = 0, r;
 
-    /* Asked for by whoever requested this start, or after several crashes in a row: what is loaded may be the reason. */
+    /* Asked for by whoever requested this start, or after several crashes in a row: what is loaded may be the reason.
+     * 이번 부팅을 요청한 쪽에서 지정했거나 비정상 종료가 연달아 여러 번 발생한 경우다. 로드된 모듈이 원인일 수 있다. */
     if ((kw_boot_request_bits() & KW_BOOT_REQ_NO_MODULES) != 0u || kw_recovery_level() != KW_RECOVERY_NORMAL)
         return 0;
     r = kw_fs_opendir(fs, &d, dir);
@@ -64,7 +71,7 @@ int kw_fs_load_modules(kw_fs_t *fs, const char *dir, kw_mod_report_fn report, vo
         size_t len = strlen(e.name);
         const char *what = e.name;
         uint32_t key = 0;
-        int error = KW_EINVAL;          /* the path is too long */
+        int error = KW_EINVAL;          /* the path is too long / 경로가 너무 길다 */
 
         if (e.is_dir || len < 5 || strcmp(e.name + len - 4, ".kwm") != 0)
             continue;
@@ -75,7 +82,7 @@ int kw_fs_load_modules(kw_fs_t *fs, const char *dir, kw_mod_report_fn report, vo
             what = path;
             error = kw_fs_load_module(fs, path, KW_MOD_COMMIT | KW_MOD_DETACH, 0, NULL, &key);
         }
-        if (error != KW_OK) {           /* go on with the next file */
+        if (error != KW_OK) {           /* go on with the next file / 다음 파일로 넘어간다 */
             refused++;
             if (report)
                 report(ctx, what, error, key);
@@ -84,11 +91,13 @@ int kw_fs_load_modules(kw_fs_t *fs, const char *dir, kw_mod_report_fn report, vo
     (void)kw_fs_closedir(&d);
     return r < 0 ? r : refused;
 }
-#endif /* KW_CFG_FS */
+#endif /* KW_CFG_FS / KW_CFG_FS 조건 끝 */
 
 #if KW_CFG_SHELL
-/* ---- shell commands --------------------------------------------------------- */
-/* The last line of a command, in the form of the other shell commands; a missing import by its key. */
+/* ---- shell commands ---------------------------------------------------------
+ * 셸 명령 */
+/* The last line of a command, in the form of the other shell commands; a missing import by its key.
+ * 다른 셸 명령과 같은 형식의 마지막 행이다. 누락된 가져오기 심볼은 키로 표시한다. */
 static int result(kw_shell_t *sh, int r, uint32_t key)
 {
     if (r == KW_OK)
@@ -104,7 +113,8 @@ static int result(kw_shell_t *sh, int r, uint32_t key)
 
 static int cmd_lsmod(kw_shell_t *sh, int argc, char **argv)
 {
-    static const char state[][8] = { "", "live", "", "stuck", "busy" };     /* KW_MOD_STATE_xxx; EXITED has its code */
+    static const char state[][8] = { "", "live", "", "stuck", "busy" };     /* KW_MOD_STATE_xxx; EXITED has its code
+         * KW_MOD_STATE_xxx 상태이며 EXITED이면 종료 코드가 있다 */
     kw_mod_status_t st[8];
     uint32_t n = kw_mod_list(st, 8), i;
 
@@ -134,7 +144,9 @@ static int cmd_rmmod(kw_shell_t *sh, int argc, char **argv)
 
 /* insmod: the file follows the command line as raw bytes on the same stream. One transfer at a time in the whole system;
  * `busy` is the flag of its owner. The arguments stay in the line that the shell was given: a raw transfer does not touch
- * the line buffer. */
+ * the line buffer.
+ * insmod는 명령줄 다음에 같은 스트림으로 파일을 원시 바이트 형태로 받는다. 시스템 전체에서 한 번에 하나만 전송하며 `busy`는 그
+ * 소유자의 플래그다. 원시 전송은 행 버퍼를 건드리지 않아 인자는 셸이 받은 행에 그대로 남는다. */
 static struct {
     kw_atomic_t busy;
     kw_mod_loader_t ld;
@@ -164,9 +176,10 @@ static int cmd_insmod(kw_shell_t *sh, int argc, char **argv)
     const char *p = argc > 1 ? argv[1] : "";
     int i;
 
-    for (; *p >= '0' && *p <= '9' && size < 100000000u; p++)       /* one digit more still fits */
+    for (; *p >= '0' && *p <= '9' && size < 100000000u; p++)       /* one digit more still fits / 한 자리가 더 들어간다 */
         size = size * 10u + (uint32_t)(*p - '0');
-    if (*p || size < KW_MOD_HDR_SIZE + KW_MOD_NAME_LEN) {           /* not even a header and a name */
+    if (*p || size < KW_MOD_HDR_SIZE + KW_MOD_NAME_LEN) {           /* not even a header and a name
+         * 헤더와 이름조차 담을 수 없다 */
         kw_shell_puts(sh, "usage: insmod <file size in bytes> [argument]...\n");
         return KW_EINVAL;
     }
@@ -175,16 +188,18 @@ static int cmd_insmod(kw_shell_t *sh, int argc, char **argv)
     transfer.argc = argc - 2;
     for (i = 0; i < transfer.argc; i++)
         transfer.argv[i] = argv[i + 2];
-    kw_mod_reap();                      /* before the first byte: the loader itself releases nothing, and does not wait */
+    kw_mod_reap();                      /* before the first byte: the loader itself releases nothing, and does not wait
+                                         * 로더 자체는 아무것도 해제하거나 기다리지 않으므로 첫 바이트 전에 처리한다 */
     kw_mod_load_begin(&transfer.ld);
     kw_shell_receive(sh, size, transfer_write, transfer_end, sh);
     return KW_OK;
 }
 
 #if KW_CFG_FS
-static kw_fs_t *files;                  /* where load and run look */
+static kw_fs_t *files;                  /* where load and run look / load와 run이 파일을 찾을 곳 */
 
-/* load: insmod from a file; a program runs in the background. run: start a program and wait for it. */
+/* load: insmod from a file; a program runs in the background. run: start a program and wait for it.
+ * load는 파일에서 insmod를 수행하며 프로그램은 백그라운드로 실행한다. run은 프로그램을 시작하고 종료를 기다린다. */
 static int load_or_run(kw_shell_t *sh, int argc, char **argv, uint32_t flags)
 {
     char name[KW_MOD_NAME_LEN];
@@ -197,7 +212,8 @@ static int load_or_run(kw_shell_t *sh, int argc, char **argv, uint32_t flags)
     }
     r = load_file(files, argv[1], flags, argc - 2, argv + 2, &key, name);
     if (r != KW_OK || (flags & KW_MOD_DETACH) ||
-        kw_mod_wait(name, &code, KW_FOREVER) != KW_OK)              /* a driver module: there is nothing to wait for */
+        kw_mod_wait(name, &code, KW_FOREVER) != KW_OK)              /* a driver module: there is nothing to wait for
+             * 드라이버 모듈이라 기다릴 것이 없다 */
         return result(sh, r, key);
     kw_shell_printf(sh, "%s: exit code %d\n", name, code);
     return code;
@@ -226,7 +242,7 @@ static kw_shell_cmd_t cmds[] = {
 
 int kw_mod_shell_init(struct kw_fs *fs)
 {
-    static uint8_t have;                /* commands that earlier calls have registered */
+    static uint8_t have;                /* commands that earlier calls have registered / 이전 호출에서 등록한 명령 */
     uint32_t n = sizeof(cmds) / sizeof(cmds[0]);
     int r = KW_OK;
 
@@ -234,7 +250,7 @@ int kw_mod_shell_init(struct kw_fs *fs)
     if (fs)
         files = fs;
     else if (!files)
-        n -= 2u;                        /* no `load` and no `run` yet */
+        n -= 2u;                        /* no `load` and no `run` yet / 아직 `load`와 `run`이 없다 */
 #else
     (void)fs;
 #endif
@@ -242,4 +258,4 @@ int kw_mod_shell_init(struct kw_fs *fs)
         have++;
     return r;
 }
-#endif /* KW_CFG_SHELL */
+#endif /* KW_CFG_SHELL / KW_CFG_SHELL 조건 끝 */

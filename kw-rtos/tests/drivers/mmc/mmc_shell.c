@@ -1,17 +1,20 @@
-/* See mmc_shell.h. The bus calls a model with its lock held, so nothing here needs one. */
+/* See mmc_shell.h. The bus calls a model with its lock held, so nothing here needs one.
+ * mmc_shell.h를 참조한다. 버스가 잠금을 잡고 모델을 호출하므로 여기서는 따로 잠금이 필요 없다. */
 #include <stddef.h>
 #include "mmc_shell.h"
 
 static struct {
     struct kw_sim_region inner;
     int state;
-    uint32_t seen[0x400];               /* by offset / 4: the last value read there */
-    uint32_t delay, left;               /* of the interrupt line; accesses to go, 0: none is on its way */
+    uint32_t seen[0x400];               /* by offset / 4: the last value read there / 오프셋 / 4별로 마지막에 읽은 값 */
+    uint32_t delay, left;               /* of the interrupt line; accesses to go, 0: none is on its way
+                                         * 인터럽트 선의 상태와 남은 접근 횟수. 0이면 오는 중인 인터럽트가 없다. */
     uint32_t line;
-    int level;                          /* what the model says */
-    struct { uint32_t off, width, mask, left, bits; } reset[2];     /* bits read 1 for `left` more reads */
+    int level;                          /* what the model says / 모델이 알리는 값 */
+    struct { uint32_t off, width, mask, left, bits; } reset[2];     /* bits read 1 for `left` more reads
+         * 앞으로 `left`번 더 읽을 때까지 비트가 1로 읽힌다. */
     uint32_t slow, accesses;
-    uint64_t moved;                     /* the last step of time that reached the model */
+    uint64_t moved;                     /* the last step of time that reached the model / 모델에 전달된 마지막 시간 단계 */
     int (*on)(void);
     int quiet;
 } s;
@@ -19,7 +22,8 @@ static struct {
 static int clocked(void) { return s.on == NULL || s.on(); }
 static int frozen(void) { return s.state == SHELL_DEAD || s.state == SHELL_STUCK || !clocked(); }
 
-/* 1: the access goes nowhere, whatever the state. */
+/* 1: the access goes nowhere, whatever the state.
+ * 1이면 어떤 상태에서도 접근이 전달되지 않는다. */
 static int refused(uint32_t off)
 {
     s.accesses++;
@@ -29,7 +33,8 @@ static int refused(uint32_t off)
     return 1;
 }
 
-/* The reset bits among the `width` bytes at off, as they read now. */
+/* The reset bits among the `width` bytes at off, as they read now.
+ * off부터 `width`바이트 안의 리셋 비트가 지금 읽히는 값 */
 static uint32_t reset_bits(uint32_t off, uint32_t width)
 {
     uint32_t i, v = 0;
@@ -52,7 +57,7 @@ static void irq_set(void *host, uint32_t line, int level)
     (void)host;
     s.line = line;
     if (level != 0 && s.level != 0)
-        return;                         /* on its way, or there */
+        return;                         /* on its way, or there / 오는 중이거나 이미 도착했다. */
     s.level = level;
     s.left = level != 0 ? s.delay : 0u;
     if (s.left == 0u && s.state == SHELL_OPEN)
@@ -98,7 +103,8 @@ static void shell_write(void *model, uint32_t off, uint32_t width, uint32_t valu
     step();
 }
 
-/* With a fault that leaves the bus side alive: so slow that a transfer is still under way when its driver gives up. */
+/* With a fault that leaves the bus side alive: so slow that a transfer is still under way when its driver gives up.
+ * 버스 쪽은 동작하는 오류다. 너무 느려 드라이버가 포기할 때도 전송이 진행 중이다. */
 #define LIVE_US 1200000u
 
 static void shell_tick(void *model)
@@ -112,7 +118,8 @@ static void shell_tick(void *model)
     if (s.inner.ops->tick != NULL)
         s.inner.ops->tick(s.inner.model);
     if (s.left != 0u && s.state == SHELL_OPEN) {
-        s.left = 0;                     /* time passes: the processor waits, and nothing keeps the interrupt from it */
+        s.left = 0;                     /* time passes: the processor waits, and nothing keeps the interrupt from it
+                                         * 시간이 흐른다. 프로세서는 기다리고 인터럽트 전달을 막는 것은 없다. */
         irq_out(1);
     }
 }
@@ -142,7 +149,7 @@ static void set(void *arg)
     s.state = *(const int *)arg;
     s.moved = kw_sim_host_env.now_us(kw_sim_host_env.host);
     if (s.state == SHELL_OPEN && clocked() && s.inner.ops->tick != NULL)
-        s.inner.ops->tick(s.inner.model);       /* it learns that time has passed */
+        s.inner.ops->tick(s.inner.model);       /* it learns that time has passed / 시간이 지난 것을 알게 된다. */
     if (s.level != 0 && s.left == 0u)
         irq_out(s.state == SHELL_OPEN);
 }

@@ -1,3 +1,5 @@
 /* Host tests: more code RAM: the largest firmware a slot holds does not fit into the code RAM of the reference chip, so the
- * limit of the slot could not be told from the limit of the RAM. */
+ * limit of the slot could not be told from the limit of the RAM.
+ * 호스트 테스트에서 코드 RAM을 늘린다. slot에 들어가는 최대 펌웨어가 참조 칩의 코드 RAM에 들어가지 않아 slot의 한도와 RAM의
+ * 한도를 구분할 수 없기 때문이다. */
 &code_ram { reg = <0x10000000 0x100000>; };

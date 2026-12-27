@@ -5,7 +5,11 @@
  *
  * The console of this sample is memory, so that it needs no driver: whoever runs the image, a debugger or a simulator, writes
  * characters to console_in[] and reads shell_out[]. The emu_* functions are for a simulator that calls single functions of the
- * firmware and starts no scheduler. */
+ * firmware and starts no scheduler.
+ * modhost는 로드 가능한 모듈을 받는 펌웨어 이미지다. 모듈은 이미지 뒤의 코드 RAM에서 실행한다. 펌웨어에는 셸(insmod, rmmod,
+ * lsmod와 파일용 put, load, run 등)과 RAM 디스크의 파일 시스템이 있다. 시작할 때 /mod에 저장된 내용을 로드한다. 이 샘플은
+ * 드라이버 없이 쓰도록 메모리를 콘솔로 쓴다. 이미지를 실행하는 디버거나 시뮬레이터가 console_in[]에 문자를 쓰고
+ * shell_out[]에서 읽는다. emu_* 함수는 스케줄러를 시작하지 않고 펌웨어 함수를 하나씩 호출하는 시뮬레이터용이다. */
 #include <string.h>
 #include <kw/device.h>
 #include <kw/kw.h>
@@ -16,7 +20,8 @@
 #include <kw/linker.h>
 #include "modhost.h"
 
-/* ---- functions for modules ---------------------------------------------- */
+/* ---- functions for modules ----------------------------------------------
+ * 모듈용 함수 */
 KW_EXPORT_HEADER(app, "modhost.h");
 
 static const demo_ops_t *device;
@@ -41,9 +46,12 @@ KW_EXPORT(app, demo_dev_unregister);
 void demo_report(int value) { last_report = value; }
 KW_EXPORT(app, demo_report);
 
-/* ---- console ------------------------------------------------------------ */
+/* ---- console ------------------------------------------------------------
+ * 콘솔 */
 /* Input: write console_in[console_in_put % sizeof console_in], then add 1 to console_in_put; console_in_got follows. Output:
- * the first shell_out_len characters of shell_out; set the length to 0 to go on when it is full, what does not fit is lost. */
+ * the first shell_out_len characters of shell_out; set the length to 0 to go on when it is full, what does not fit is lost.
+ * 입력은 console_in[console_in_put % sizeof console_in]에 쓴 뒤 console_in_put에 1을 더한다. console_in_got이 뒤따라간다.
+ * 출력은 shell_out의 앞 shell_out_len자다. 가득 차면 길이를 0으로 설정해 계속한다. 들어가지 못한 부분은 사라진다. */
 uint8_t console_in[256];
 volatile uint32_t console_in_put, console_in_got;
 char shell_out[4096];
@@ -79,17 +87,21 @@ static void console_putc(void *ctx, char c)
 static kw_shell_t shell;
 static const kw_shell_io_t console = { console_getc, console_putc, NULL };
 
-/* ---- files -------------------------------------------------------------- */
+/* ---- files --------------------------------------------------------------
+ * 파일 */
 /* The disk is the data RAM that the image leaves free, at most 24 KiB. The start does not clear it, so it keeps its files over
- * a reset like the flash that a product would use here. */
+ * a reset like the flash that a product would use here.
+ * 이미지가 쓰고 남긴 데이터 RAM 중 최대 24 KiB를 디스크로 쓴다. 시작할 때 지우지 않으므로 실제 제품에서 여기에 쓸 플래시처럼
+ * 리셋해도 파일이 남는다. */
 #define DISK_BLOCK  512u
 #define DISK_BLOCKS 48u
-#define DISK_LEAST  8u              /* blocks: less is no use as a disk */
+#define DISK_LEAST  8u              /* blocks: less is no use as a disk / 블록 수다. 이보다 적으면 디스크로 쓸 수 없다. */
 
 static kw_ramdisk_t disk;
 static kw_fs_t fs;
 
-/* fresh != 0: start with a blank disk. */
+/* fresh != 0: start with a blank disk.
+ * fresh != 0이면 빈 디스크로 시작한다. */
 static int mount_disk(int fresh)
 {
     uint8_t *mem = (uint8_t *)(((uintptr_t)__kw_data_free_start + 7u) & ~(uintptr_t)7u);
@@ -104,12 +116,13 @@ static int mount_disk(int fresh)
     if (kw_ramdisk_init(&disk, mem, (uint32_t)((uintptr_t)__kw_data_free_end - (uintptr_t)mem), DISK_BLOCK, blocks) != KW_OK ||
         kw_fs_mount(&fs, &disk.dev, 1) != KW_OK)
         return KW_EIO;
-    kw_fs_set_root(&fs);                    /* what a module gets from kw_fs_root() */
+    kw_fs_set_root(&fs);                    /* what a module gets from kw_fs_root() / 모듈이 kw_fs_root()에서 받는 값 */
     (void)kw_fs_shell_init(&fs);
     return kw_mod_shell_init(&fs);
 }
 
-/* One line per stored module that this firmware refuses; the others are loaded all the same. */
+/* One line per stored module that this firmware refuses; the others are loaded all the same.
+ * 펌웨어가 거부한 저장 모듈마다 한 줄씩 출력한다. 나머지는 그대로 로드한다. */
 static void refused(void *ctx, const char *path, int error, uint32_t key)
 {
     kw_shell_printf((kw_shell_t *)ctx, "%s: %s", path, kw_err_text(error));
@@ -118,7 +131,8 @@ static void refused(void *ctx, const char *path, int error, uint32_t key)
     kw_shell_puts((kw_shell_t *)ctx, "\n");
 }
 
-/* ---- for a simulator without scheduler ---------------------------------- */
+/* ---- for a simulator without scheduler ----------------------------------
+ * 스케줄러 없는 시뮬레이터용 */
 static uint32_t boot(uint32_t arena_offset)
 {
     uint8_t *arena = __kw_code_free_start + arena_offset;
@@ -128,7 +142,8 @@ static uint32_t boot(uint32_t arena_offset)
     return kw_mod_free_bytes();
 }
 
-/* Starts the firmware again without the start code: whatever was loaded is gone. */
+/* Starts the firmware again without the start code: whatever was loaded is gone.
+ * 시작 코드 없이 펌웨어를 다시 시작한다. 로드한 것은 모두 사라진다. */
 uint32_t emu_boot(uint32_t arena_offset)
 {
     kw_mod_status_t st;
@@ -145,7 +160,8 @@ int emu_insmod(const void *file, uint32_t size, int argc, char *const argv[])
     return kw_mod_load(file, size, argc, argv);
 }
 
-/* The same with the file in pieces of `chunk` bytes. */
+/* The same with the file in pieces of `chunk` bytes.
+ * 파일을 `chunk`바이트씩 나눠 같은 작업을 한다. */
 int emu_insmod_chunked(const uint8_t *file, uint32_t size, uint32_t chunk)
 {
     kw_mod_loader_t ld;
@@ -166,7 +182,8 @@ int emu_dev_call(int op, int arg) { return device ? device->call(op, arg) : -999
 int emu_dev_name_char(int i) { return device ? device->name[i] : -999; }
 int emu_last_report(void) { return last_report; }
 
-/* Saved context of a thread, so that the simulator can run the thread of a program. */
+/* Saved context of a thread, so that the simulator can run the thread of a program.
+ * 시뮬레이터가 프로그램의 스레드를 실행할 수 있도록 저장한 스레드 문맥 */
 void *emu_thread_sp(const char *name)
 {
     static kw_thread_info_t list[8];
@@ -196,7 +213,8 @@ void emu_shell_feed(const char *data, uint32_t len)
         kw_shell_feed(&shell, *data++);
 }
 
-/* Nothing in the image calls them, so main() refers to this list: the linker would drop them. */
+/* Nothing in the image calls them, so main() refers to this list: the linker would drop them.
+ * 이미지 안에서 호출하는 곳이 없어 링커가 제거하지 않도록 main()에서 이 목록을 참조한다. */
 static void (*const emu_functions[])(void) = {
     (void (*)(void))emu_boot, (void (*)(void))emu_insmod, (void (*)(void))emu_insmod_chunked, (void (*)(void))emu_rmmod,
     (void (*)(void))emu_lsmod, (void (*)(void))emu_ref, (void (*)(void))emu_free_bytes, (void (*)(void))emu_dev_present,
@@ -205,13 +223,16 @@ static void (*const emu_functions[])(void) = {
     (void (*)(void))emu_fs_autoload, (void (*)(void))emu_shell_feed,
 };
 
-/* ---- start -------------------------------------------------------------- */
+/* ---- start --------------------------------------------------------------
+ * 시작 */
 static kw_thread_t startup;
 static uint32_t startup_stack[512];
 static uint32_t shell_stack[512];
 
 /* Devices, files and init() of a driver module may block, so a thread brings them up. The shell takes commands when all that is
- * stored in /mod has been loaded. */
+ * stored in /mod has been loaded.
+ * 장치, 파일과 드라이버 모듈의 init()이 대기할 수 있어 스레드에서 시작한다. /mod에 저장된 것을 모두 로드한 뒤 셸이 명령을
+ * 받는다. */
 static void startup_main(void *arg)
 {
     int r;
@@ -221,11 +242,13 @@ static void startup_main(void *arg)
     r = mount_disk(0);
     kw_shell_init(&shell, &console);
     if (r == KW_OK)
-        r = emu_fs_autoload();              /* negative: there is no /mod yet, so nothing to load */
+        r = emu_fs_autoload();              /* negative: there is no /mod yet, so nothing to load
+                                             * 음수면 아직 /mod가 없어 로드할 것이 없다. */
     else
         kw_shell_printf(&shell, "no disk: %s\n", kw_err_text(r));
     if (r > 0)
-        kw_shell_feed(&shell, '\r');        /* a prompt behind the list of refused files */
+        kw_shell_feed(&shell, '\r');        /* a prompt behind the list of refused files
+                                             * 거부한 파일 목록 뒤에 표시할 프롬프트 */
     if (kw_shell_start(&shell, shell_stack, sizeof shell_stack, KW_PRIO_LOWEST / 2) != KW_OK)
         kw_fatal_hook(2, &startup);
 }

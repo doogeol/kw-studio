@@ -1,8 +1,14 @@
-/* kw-rtos result codes: 0 = success, negative = error.
- * This header depends on nothing; kw/kw.h includes it.
- * A function that returns a result returns 0 or a count on success and one of these codes on failure, unless its
- * comment says otherwise.
- * New numbers are assigned here and only here, with a text in lib/utils/kw_err.c; the next free one is -21. */
+/**
+ * @file
+ * \~english @brief kw-rtos result codes: 0 = success, negative = error.
+ *           This header depends on nothing; kw/kw.h includes it. A function that returns a result returns 0 or a count on success
+ *           and one of these codes on failure, unless its comment says otherwise. New numbers are assigned here and only here,
+ *           with a text in lib/utils/kw_err.c; the next free one is -21.
+ * \~korean  @brief kw-rtos의 결과 코드다.
+ *           0은 성공이고 음수는 오류다. 이 헤더는 다른 헤더에 의존하지 않으며 kw/kw.h에서 포함한다. 별도 설명이 없으면 결과를
+ *           반환하는 함수는 성공 시 0이나 개수를, 실패 시 아래 코드 중 하나를 반환한다. 새 번호는 여기에서만 할당하고 설명은
+ *           lib/utils/kw_err.c에 추가한다. 다음 빈 번호는 -21이다.
+ */
 #ifndef KW_ERR_H
 #define KW_ERR_H
 
@@ -33,8 +39,13 @@
 extern "C" {
 #endif
 
-/* English text of a result code: "ok", "timeout", "no such device", ...; "failed" for a number that is no code. A constant
- * string, never NULL. Any context. Component err. */
+/**
+ * \~english @brief English text of a result code: "ok", "timeout", "no such device", ...; "failed" for a number that is no code.
+ *           A constant string, never NULL. Any context. Component err.
+ * \~korean  @brief 결과 코드의 영문 설명을 반환한다.
+ *           예를 들어 "ok", "timeout", "no such device"가 있으며 정의되지 않은 번호는 "failed"다. 항상 상수 문자열이며 NULL은
+ *           반환하지 않는다. 모든 환경에서 호출할 수 있다. err 구성 요소에 속한다.
+ */
 const char *kw_err_text(int code);
 
 #ifdef __cplusplus
@@ -42,4 +53,4 @@ const char *kw_err_text(int code);
 #endif
 #endif
 
-#endif /* KW_ERR_H */
+#endif /* KW_ERR_H / KW_ERR_H 끝 */

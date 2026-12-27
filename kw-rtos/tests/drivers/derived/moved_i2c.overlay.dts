@@ -1,5 +1,7 @@
 /* i2c.overlay.dts on a derived chip: the controller at another address, on another interrupt line, behind another clock. The devices
- * on its bus went with the old node and are written again. */
+ * on its bus went with the old node and are written again.
+ * 파생 칩에 적용한 i2c.overlay.dts다. 컨트롤러는 다른 주소와 인터럽트 선, 클록을 쓴다. 버스에 연결된 장치들은 옛 노드와 함께
+ * 사라져 다시 정의한다. */
 /delete-node/ &i2c0;
 
 &bus {
@@ -15,7 +17,7 @@
 			compatible = "kw,placeholder-pmic";
 			reg = <0x2d>;
 		};
-		absent: pmic@2f {			/* nobody is at this address */
+		absent: pmic@2f {			/* nobody is at this address / 이 주소에 장치가 없다. */
 			compatible = "kw,placeholder-pmic";
 			reg = <0x2f>;
 		};

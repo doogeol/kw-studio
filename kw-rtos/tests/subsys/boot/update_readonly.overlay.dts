@@ -1,4 +1,5 @@
-/* A board with one BL1 copy from the factory, and slots that may not be written, medium 1. An overlay of boards/sim/board.dts. */
+/* A board with one BL1 copy from the factory, and slots that may not be written, medium 1. An overlay of boards/sim/board.dts.
+ * 출고 시 BL1 사본이 하나이고 쓰기가 금지된 slot이 있는 매체 1 보드다. boards/sim/board.dts의 오버레이다. */
 / {
 	host0: host0 {
 		compatible = "kw,sim-mmcpart";

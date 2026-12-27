@@ -1,5 +1,7 @@
 /* Host test: a shell over the model UART (kw/serial_shell.h). The tests of tests/subsys/shell run here a second time with
- * their checks as they are: only the way of a character to the shell and back is replaced. */
+ * their checks as they are: only the way of a character to the shell and back is replaced.
+ * 모델 UART 위에서 셸을 호스트로 테스트한다(kw/serial_shell.h). tests/subsys/shell의 검사를 그대로 다시 실행한다. 문자 하나가
+ * 셸에 들어갔다가 돌아오는 경로만 바꾼다. */
 #include "serial_bench.h"
 #include <kw/kw_shell.h>
 #include <kw/serial_shell.h>
@@ -32,7 +34,8 @@ void kw_test_boot(void)
 {
     static struct kw_sim_region r;
 
-    uclk_hz[0] = 64000000u;                     /* 4 Mbaud: the tests above wait for eight ticks */
+    uclk_hz[0] = 64000000u;                     /* 4 Mbaud: the tests above wait for eight ticks
+                                                 * 4 Mbaud로 설정한다. 위 테스트는 여덟 틱을 기다린다. */
     kw_sim_bus_reset();
     place(&m0, &r, &kw_sim_host_env, KW_DT_UART0_REG_BASE,
           (struct kw_sim_model_cfg){ .irq = { KW_DT_UART0_IRQ }, .param = { 16, 0, 0, 64000000u }, .link = { &uclk_on } }, "uart0");
@@ -47,7 +50,7 @@ static void uart_type(const char *text, uint32_t len)
         n = room(&m0);
         n = feed(&m0, text, len < n ? len : n);
         if (n == 0u || len > 16u)
-            (void)kw_thread_sleep(1);           /* the shell reads */
+            (void)kw_thread_sleep(1);           /* the shell reads / 셸이 읽는다. */
     }
 }
 
@@ -55,7 +58,8 @@ static void uart_shell_init(kw_shell_t *sh, const kw_shell_io_t *io)
 {
     kw_shell_io_t serial;
 
-    if (io->getc == NULL) {                     /* a shell without input: test_shell_printf() */
+    if (io->getc == NULL) {                     /* a shell without input: test_shell_printf()
+                                                 * 입력이 없는 셸은 test_shell_printf()로 검사한다. */
         kw_shell_init(sh, io);
         return;
     }
@@ -63,7 +67,8 @@ static void uart_shell_init(kw_shell_t *sh, const kw_shell_io_t *io)
     kw_shell_init(sh, &serial);
 }
 
-/* Lets the time pass and collects the output until nothing has come for some ticks. */
+/* Lets the time pass and collects the output until nothing has come for some ticks.
+ * 시간을 진행하며 몇 틱 동안 아무것도 오지 않을 때까지 출력을 모은다. */
 static int uart_sleep(uint32_t ticks)
 {
     uint32_t n, quiet = 0;
@@ -78,7 +83,8 @@ static int uart_sleep(uint32_t ticks)
     return KW_OK;
 }
 
-/* The shell is more urgent than the thread that suspends the system, and there is one core. */
+/* The shell is more urgent than the thread that suspends the system, and there is one core.
+ * 셸은 시스템을 일시 중단하는 스레드보다 우선순위가 높고 코어는 하나다. */
 static void test_shell_suspend(void)
 {
     static kw_shell_t mine;
@@ -93,15 +99,17 @@ static void test_shell_suspend(void)
     for (i = 0; i < 5; i++) {
         t0 = kw_tick_get();
         CHECK(kw_pm_suspend() == KW_OK && kw_tick_get() - t0 < 1000u);
-        (void)kw_thread_sleep(250);             /* the shell asks a few times and gets KW_ENODEV */
+        (void)kw_thread_sleep(250);             /* the shell asks a few times and gets KW_ENODEV
+                                                 * 셸이 몇 번 요청하고 KW_ENODEV를 받는다. */
         CHECK(kw_pm_resume() == 0);
-        (void)kw_thread_sleep(150);             /* longer than the pause of the adapter */
+        (void)kw_thread_sleep(150);             /* longer than the pause of the adapter / 어댑터의 일시 정지 시간보다 길다. */
         CHECK(strstr(sh_type("echo back\r"), "\r\nback\r\n") != NULL);
     }
     CHECK(kw_thread_abort(&mine.thread) == KW_OK && kw_thread_join(&mine.thread, 2000) == KW_OK);
 }
 
-/* The characters of the shell do not fall into a line that another thread writes in one call. */
+/* The characters of the shell do not fall into a line that another thread writes in one call.
+ * 다른 스레드가 한 번의 호출로 쓰는 줄에 셸의 문자가 끼어들지 않는다. */
 static void other_lines(void *arg)
 {
     int i;

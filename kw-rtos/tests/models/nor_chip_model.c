@@ -1,11 +1,13 @@
-/* Behavioural model of SPI NOR flash chips (nor_chip_model.h). */
+/* Behavioural model of SPI NOR flash chips (nor_chip_model.h).
+ * SPI NOR 플래시 칩의 동작 모델이다(nor_chip_model.h). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <kw/dt-bindings/spi_nor.h>
 #include "nor_chip_model.h"
 
-/* ---- parts ----------------------------------------------------------------------------------------- */
+/* ---- parts -----------------------------------------------------------------------------------------
+ * 부품 */
 #define WINBOND .maker = 'W', .w31 = 1, .w11 = 1, .w01two = 1, .lb0 = 3, .nsec = 3, .sec0 = 1, .secsz = 256, .wps = 1, .vol = 1, \
                 .uid = 8, .mhz = 104, .mhz4 = 104, .sfdp = 1
 #define GIGA(perm_) .maker = 'G', .w31 = 1, .w11 = 1, .lb0 = 3, .nsec = 3, .sec0 = 1, .secsz = 1024, .perm = perm_, .vol = 1, \
@@ -13,7 +15,8 @@
 #define PUYA    .maker = 'P', .nsec = 3, .lb0 = 3, .sec0 = 1, .perm = 1, .vol = 1, .uid = 16, .mhz = 104, .mhz4 = 104, .sfdp = 1
 #define MXIC    .maker = 'M', .w01two = 1, .sfdp = 1
 
-/* Longest status write (ms), page program (us), 4 KiB and 64 KiB erase (ms). */
+/* Longest status write (ms), page program (us), 4 KiB and 64 KiB erase (ms).
+ * 상태 쓰기(ms), 페이지 프로그램(us), 4 KiB와 64 KiB 지우기(ms)의 최대 시간 */
 #define SHEET(w, pp, e4, e64) .max_w = w, .max_pp_us = pp, .max_4k = e4, .max_64k = e64
 
 const struct nor_chip_part nor_chip_parts[] = {
@@ -45,11 +48,13 @@ const struct nor_chip_part nor_chip_parts[] = {
     { "MX25L12833F", { 0xC2, 0x20, 0x18 }, KW_NOR_MX25L12833F, .shared = 1, MXIC, .otp = 2, .dpb = 1, .mhz = 104, .mhz4 = 84, SHEET(40, 1200, 120, 650) },
     { "MX25U6432F",  { 0xC2, 0x25, 0x37 }, KW_NOR_MX25U6432F,  MXIC, .otp = 2, .dpb = 1, .mhz = 104, .mhz4 = 84, .log2size = 23 },
     { "MX25R6435F",  { 0xC2, 0x28, 0x17 }, KW_NOR_MX25R6435F,  MXIC, .otp = 2, .cr2 = 1, .mhz = 33, .mhz4 = 8, SHEET(30, 10000, 240, 3500) },
-    /* Chips that the driver does not know. */
+    /* Chips that the driver does not know.
+     * 드라이버가 모르는 칩 */
     { "old-256K",    { 0xEF, 0x40, 0x12 }, 0, .mhz = 50 },
     { "odd-sfdp",    { 0x1F, 0x86, 0x01 }, 0, .mhz = 50, .sfdp = 1, .log2size = 22 },
     { "odd-mute",    { 0x1F, 0x86, 0x01 }, 0, .mhz = 50, .log2size = 22 },
-    { "big-32M",     { 0xEF, 0x40, 0x19 }, 0, .mhz = 50, .log2size = 24 },      /* its array is cut here */
+    { "big-32M",     { 0xEF, 0x40, 0x19 }, 0, .mhz = 50, .log2size = 24 },      /* its array is cut here
+         * 여기서 메모리 배열이 잘린다. */
 };
 const uint32_t nor_chip_nparts = sizeof nor_chip_parts / sizeof nor_chip_parts[0];
 
@@ -64,7 +69,8 @@ uint32_t nor_chip_find(const char *name)
     exit(2);
 }
 
-/* ---- helpers ---------------------------------------------------------------------------------------- */
+/* ---- helpers ----------------------------------------------------------------------------------------
+ * 도우미 */
 enum { PH_OP, PH_ADDR, PH_DUMMY, PH_OUT, PH_IN, PH_DONE, PH_IGNORE };
 
 static void bad(struct nor_chip *c, const char *what, uint32_t a)
@@ -98,7 +104,9 @@ static uint8_t *unit(struct nor_chip *c, uint32_t a)
 }
 
 /* The tables of the data sheets: Winbond, GigaDevice and Puya count sixty-fourths of the chip (at least 64 KiB) or 4 KiB
- * blocks, Macronix 64 KiB blocks. */
+ * blocks, Macronix 64 KiB blocks.
+ * 데이터시트의 표를 따른다. Winbond, GigaDevice, Puya는 칩 용량의 64분의 1(최소 64 KiB) 또는 4 KiB 블록 단위로 센다.
+ * Macronix는 64 KiB 블록 단위로 센다. */
 static void range_of(const struct nor_chip *c, const uint8_t s[3], uint32_t r[2])
 {
     uint32_t bp, len, bottom, all = c->size;
@@ -123,7 +131,7 @@ static void range_of(const struct nor_chip *c, const uint8_t s[3], uint32_t r[2]
         len = all;
     r[0] = bottom ? 0u : all - len;
     r[1] = bottom ? len : all;
-    if (c->p->maker != 'M' && (s[1] & 0x40u) != 0u) {   /* complement */
+    if (c->p->maker != 'M' && (s[1] & 0x40u) != 0u) {   /* complement / 보수 */
         if (r[0] == r[1]) {
             r[0] = 0u;
             r[1] = all;
@@ -156,7 +164,8 @@ void nor_chip_allow_sec(struct nor_chip *c, uint32_t registers)
     c->sec_allowed = (uint8_t)registers;
 }
 
-/* A command for [a, a + n) of the array: as the driver sent it, before the chip drops the bits that it does not need. */
+/* A command for [a, a + n) of the array: as the driver sent it, before the chip drops the bits that it does not need.
+ * 메모리 배열의 [a, a + n) 범위에 보내는 명령이다. 칩이 불필요한 비트를 버리기 전, 드라이버가 보낸 그대로의 값이다. */
 static void judge(struct nor_chip *c, uint32_t a, uint32_t n, int write)
 {
     if (a >= c->size || n > c->size - a)
@@ -197,11 +206,13 @@ static void work(struct nor_chip *c, uint32_t us, uint32_t addr, uint32_t len)
         c->dead = c->cut_busy = 1;
 }
 
-/* ---- reset and power -------------------------------------------------------------------------------- */
+/* ---- reset and power --------------------------------------------------------------------------------
+ * 리셋과 전원 */
 static void to_stored(struct nor_chip *c)
 {
     if (c->p->maker == 'G' && !c->p->perm)
-        c->nv[1] &= 0xFEu;                      /* GD25Q64H: the power lock ends with the reset pair, too */
+        c->nv[1] &= 0xFEu;                      /* GD25Q64H: the power lock ends with the reset pair, too
+                                                 * GD25Q64H의 전원 잠금은 리셋 명령 쌍으로도 풀린다. */
     memcpy(c->vv, c->nv, 3);
     if (c->p->maker == 'M') {
         c->vv[1] &= 0x08u;
@@ -218,7 +229,8 @@ void nor_chip_power_cycle(struct nor_chip *c)
 {
     uint32_t i;
 
-    /* Behind a cut the driver looks at a dead bus until its time is over: the clock says nothing about the chip then. */
+    /* Behind a cut the driver looks at a dead bus until its time is over: the clock says nothing about the chip then.
+     * 전원이 끊기면 드라이버는 제한 시간이 끝날 때까지 응답 없는 버스를 확인한다. 그때는 클록으로 칩 상태를 알 수 없다. */
     if ((c->dead ? c->cut_busy != 0 : nor_chip_busy(c)) && !c->dead_busy) {
         c->torn_sr += c->busy_op == 0x01 || c->busy_op == 0x31 || c->busy_op == 0x11;
         c->torn_array += c->busy_len != 0u;
@@ -229,7 +241,8 @@ void nor_chip_power_cycle(struct nor_chip *c)
             for (i = 0; i < 3; i++) {
                 if (c->tear == 1 || (c->tear == 2 && i == (rnd(c) & 1u)))
                     c->nv[i] = c->before[i];
-                else if (c->tear == 3 && now[i] != c->before[i])            /* any mixture of old and new bits */
+                else if (c->tear == 3 && now[i] != c->before[i])            /* any mixture of old and new bits
+                     * 이전 비트와 새 비트가 임의로 섞인 값 */
                     c->nv[i] = (uint8_t)(now[i] ^ ((now[i] ^ c->before[i]) & rnd(c)));
             }
             if ((c->nv[1] & once & ~c->before[1]) == 0u)
@@ -254,7 +267,8 @@ void nor_chip_reboot(struct nor_chip *c)
     c->cut = c->cut_work = 0;
 }
 
-/* ---- status registers ------------------------------------------------------------------------------- */
+/* ---- status registers -------------------------------------------------------------------------------
+ * 상태 레지스터 */
 static void sr_write(struct nor_chip *c, uint32_t i, uint8_t v)
 {
     uint8_t *t = c->vol_en ? c->vv : c->nv, old = t[i], once = 0, fixed = 0;
@@ -326,13 +340,14 @@ static void sr_command(struct nor_chip *c)
     c->wel = c->vol_en = 0;
 }
 
-/* ---- decoding --------------------------------------------------------------------------------------- */
+/* ---- decoding ---------------------------------------------------------------------------------------
+ * 디코딩 */
 static void form(struct nor_chip *c, uint32_t alen, uint32_t alines, uint32_t dummy, uint32_t dlines, uint32_t out)
 {
     c->alen = (uint8_t)alen;
     c->alines = (uint8_t)alines;
     c->dummy = (uint8_t)dummy;
-    c->dlines = (uint8_t)dlines;            /* 0: no data */
+    c->dlines = (uint8_t)dlines;            /* 0: no data / 0이면 데이터가 없다. */
     c->dout = (uint8_t)out;
 }
 
@@ -343,7 +358,8 @@ static uint32_t has(const struct nor_chip *c, uint32_t op)
 
     switch (op) {
     case 0x03: case 0x0B: case 0x02: case 0x20: case 0x05: case 0x06: case 0x9F: case 0x66: case 0x99: case 0xFF: case 0xAB: return 1;
-    case 0x5A: return 1;                                /* a chip without SFDP leaves the line high */
+    case 0x5A: return 1;                                /* a chip without SFDP leaves the line high
+                                                         * SFDP가 없는 칩은 라인을 High로 둔다. */
     }
     if (p->maker == 0)
         return 0;
@@ -419,13 +435,14 @@ static void decode(struct nor_chip *c)
     case 0xE1: form(c, 4, 1, 0, 1, 0); break;
     case 0x01: case 0x31: case 0x11: form(c, 0, 1, 0, 1, 0); break;
     case 0x05: case 0x35: case 0x15: case 0x2B: case 0x9F: form(c, 0, 1, 0, 1, 1); break;
-    case 0xFF: case 0xAB: return;                       /* whatever follows does not matter */
+    case 0xFF: case 0xAB: return;                       /* whatever follows does not matter / 뒤에 무엇이 오든 상관없다. */
     default:   form(c, 0, 1, 0, 0, 0); break;
     }
     c->phase = c->alen ? PH_ADDR : c->dlines == 0u ? PH_DONE : c->dout ? PH_OUT : PH_IN;
 }
 
-/* ---- data out --------------------------------------------------------------------------------------- */
+/* ---- data out ---------------------------------------------------------------------------------------
+ * 데이터 출력 */
 static uint8_t sfdp_byte(const struct nor_chip *c, uint32_t a)
 {
     static const uint8_t head[16] = { 'S', 'F', 'D', 'P', 6, 1, 0, 0xFF, 0x00, 6, 1, 16, 0x30, 0, 0, 0xFF };
@@ -438,9 +455,9 @@ static uint8_t sfdp_byte(const struct nor_chip *c, uint32_t a)
     if (a < 16u)
         return head[a];
     if (a == 0x30u)
-        return 0xE5;                                    /* 4 KiB erase: yes ... */
+        return 0xE5;                                    /* 4 KiB erase: yes ... / 4 KiB 지우기를 지원한다. */
     if (a == 0x31u)
-        return 0x20;                                    /* ... by 20h */
+        return 0x20;                                    /* ... by 20h / 20h 명령을 쓴다. */
     if (a >= 0x34u && a < 0x38u)
         return (uint8_t)(bits >> (8u * (a - 0x34u)));
     return 0xFF;
@@ -482,17 +499,19 @@ static uint8_t next_out(struct nor_chip *c)
             }
             return c->sec[(a + n) / 512u][(a + n) & 511u];
         }
-        if (n == 0u ? a >= c->size : a < c->size && n == c->size - a)      /* once in each command */
+        if (n == 0u ? a >= c->size : a < c->size && n == c->size - a)      /* once in each command / 명령마다 한 번 */
             judge(c, a, n + 1u, 0);
         return c->mem[(a + n) % c->size];
     }
-    v |= c->noise[c->op == 0x05 ? 0 : c->op == 0x35 || (p->maker == 'M' && (n & 1u) == 0u) ? 1 : 2];      /* the status registers */
+    v |= c->noise[c->op == 0x05 ? 0 : c->op == 0x35 || (p->maker == 'M' && (n & 1u) == 0u) ? 1 : 2];      /* the status registers
+         * 상태 레지스터 */
     if (c->misread != 0u && --c->misread == 0u)
         v = rnd(c) & 1u ? 0xFFu : (uint8_t)(v | (rnd(c) & 0xFEu));
     return v;
 }
 
-/* ---- the end of a command --------------------------------------------------------------------------- */
+/* ---- the end of a command ---------------------------------------------------------------------------
+ * 명령 종료 */
 static int enabled(struct nor_chip *c)
 {
     if (!c->wel) {
@@ -654,7 +673,8 @@ static void execute(struct nor_chip *c)
     }
 }
 
-/* ---- pins ------------------------------------------------------------------------------------------- */
+/* ---- pins -------------------------------------------------------------------------------------------
+ * 핀 */
 static void select_(struct spi_slave *s, int on, uint32_t mode, uint32_t hz)
 {
     struct nor_chip *c = (struct nor_chip *)s;
@@ -682,7 +702,7 @@ static void select_(struct spi_slave *s, int on, uint32_t mode, uint32_t hz)
         return;
     c->selected = 0;
     if (c->phase == PH_DONE || (c->phase == PH_IN && c->nbits == 0u && c->nin != 0u))
-        execute(c);                         /* only on a byte border */
+        execute(c);                         /* only on a byte border / 바이트 경계에서만 가능하다. */
     else if (c->phase == PH_IN || c->phase == PH_ADDR || c->phase == PH_OP || c->phase == PH_DUMMY)
         bad(c, "nor: chip select released in the middle of a command", c->clocks);
 }
@@ -757,7 +777,7 @@ static uint32_t clock_(struct spi_slave *s, uint32_t out, uint32_t driven)
         break;
     case PH_DONE:
         bad(c, "nor: a clock behind the end of the command", c->clocks);
-        c->phase = PH_IGNORE;                               /* not executed */
+        c->phase = PH_IGNORE;                               /* not executed / 실행되지 않았다. */
         break;
     default:
         break;
@@ -766,7 +786,8 @@ static uint32_t clock_(struct spi_slave *s, uint32_t out, uint32_t driven)
         if (!c->cut_low) {
             uint32_t was = c->violations;
 
-            /* Released in the middle: whatever is on a byte border is executed, as on the chip. */
+            /* Released in the middle: whatever is on a byte border is executed, as on the chip.
+             * 중간에 선택을 해제해도 실제 칩처럼 바이트 경계에 맞는 명령은 실행한다. */
             if (c->phase == PH_DONE || (c->phase == PH_IN && c->nbits == 0u && c->nin != 0u))
                 select_(s, 0, 0, 0);
             c->selected = 0;

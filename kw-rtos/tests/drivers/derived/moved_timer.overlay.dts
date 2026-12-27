@@ -1,5 +1,7 @@
 /* timer.overlay.dts on a derived chip: the timer at another address, on another interrupt line, with another clock number, whose
- * gate is another bit of another register. */
+ * gate is another bit of another register.
+ * 파생 칩에 적용한 timer.overlay.dts다. 타이머가 다른 주소, 인터럽트 선, 클록 번호를 쓴다. 클록 게이트도 다른 레지스터의 다른
+ * 비트다. */
 /delete-node/ &tm0;
 
 &clkc {

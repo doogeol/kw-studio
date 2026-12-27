@@ -20,11 +20,16 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import ratchet                                                                  # noqa: E402
 
 START, CLOCK, LINES, ECHO, BUS, FLASH, TIME, COPY, ASLEEP, AWAKE = range(10)            # enum of tests/target/drv/app.c
+    # tests/target/drv/app.c의 열거형
 LINES_EACH, ECHO_BYTES, PLACE, LENGTH, OTHERS = 12, 240, 0x30F5, 300, 0x8000
 OPEN = 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6                              # gates of the devices of devices.dtsi
+    # devices.dtsi에 있는 장치의 게이트
 OWN = 1 << 7                                                                            # clock 7, which the program enables
+    # 프로그램이 활성화하는 클록 7
 DATA = 0x100000                                                                         # partition nor-data
+    # nor-data 파티션
 SLICE, TICK = 256, 32                                                                   # steps of a turn, between two ticks
+    # 두 틱 사이 한 차례에 실행할 단계 수
 
 
 def pattern(n, seed):
@@ -39,6 +44,7 @@ class Run:
         self.follower = Follower(self.m, self.m.fw.symbol('kw_arch_hstack') + image.options['HANDLER_STACK_SIZE'])
         self.problems = []
         if self.m.run(100_000, until=self.m.fw.symbol('main')) != 'until':                # before it the variables hold anything
+            # 그전에는 변수에 아무 값이나 들어 있을 수 있다.
             raise EmuError('the firmware has not come to main()')
 
     def turn(self):
@@ -66,6 +72,7 @@ class Run:
             self.problems.append(text)
 
     # ---- tests/target/drv/app.c ---------------------------------------------------------------------------------------------
+    # ---- tests/target/drv/app.c 테스트
     def app(self):
         m, hw = self.m, self.hw
         stage = lambda: m.var('stage')                                                  # noqa: E731
@@ -86,12 +93,14 @@ class Run:
         def talk():
             nonlocal sent
             if self.a.fault != 'deaf' and sent - (len(hw.text()) - before) < 40:       # the ring of the port has 64 places
+                # 포트의 링에 자리가 64개 있다.
                 sent += hw.feed(data[sent:sent + 8])
             return stage() > ECHO
         self.until(talk, 'the end of the echo')
         self.expect(hw.text()[before:] == bytes(b ^ 0xFF for b in data), 'the echo differs')
         self.until(lambda: stage() == ASLEEP, 'the suspended devices', turns=200_000)
         # Clock 7 stays on, and all others are off, because every user has given back what it took.
+        # 사용자가 모두 빌려 간 것을 반납했으므로 클록 7만 켜져 있고 나머지는 모두 꺼져 있다.
         self.expect(hw.gates() == OWN, f'gates {hw.gates():#x} while all devices are suspended, expected {OWN:#x}')
         for chip in range(2):
             self.expect(hw.flash(chip, PLACE, LENGTH + 1) == pattern(LENGTH, 1 + chip) + b'\xff', f'chip {chip} holds other data')
@@ -104,11 +113,13 @@ class Run:
         self.expect(hw.text().endswith(b'end\n'), 'no output after kw_pm_resume()')
         self.expect(hw.gates() == OPEN | OWN, f'gates {hw.gates():#x} at the end')
         # Two copies of 16 words, and what the flash drivers have moved: all of it if the firmware has channels for them.
+        # 16워드씩 두 번 복사한 양과 플래시 드라이버가 옮긴 양이다. 펌웨어에 해당 채널들이 있으면 전부 센다.
         by_dma, units = 'drv_dma' in os.path.basename(self.image.path), hw.dma_units()
         self.expect(units >= 32 + 2 * 3 * 256 if by_dma else units == 32, f'{units} units by DMA, expected {"at least 1568" if by_dma else 32}')
         return f'{m.var("passes")} passes of the other thread, {units} units by DMA'
 
     # ---- samples/two_users/main.c -------------------------------------------------------------------------------------------
+    # ---- samples/two_users/main.c 예제
     def sample(self):
         m, hw = self.m, self.hw
         self.until(lambda: m.var('two_users_written') >= 1, 'the first record')
@@ -124,6 +135,7 @@ class Run:
         self.expect(len(numbers) > 2 and numbers == sorted(set(numbers)) and all(a == b for a, b in numbers),
                     f'the reported records: {numbers[:10]}')
         # The newest record is whole on the chip.
+        # 최신 레코드 전체가 칩에 온전히 기록돼 있다.
         number = m.var('two_users_written') - 1
         have = hw.flash(0, DATA + number * 32 % 8192, 4)
         self.expect(int.from_bytes(have, 'little') == number, f'record {number} on the chip: {have.hex()}')
@@ -154,7 +166,10 @@ def main():
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
     p.add_argument('--cc', default='arm-none-eabi-gcc', help='the compiler of the firmware: the limits measured with GCC 13.3 hold for that one')
     p.add_argument('--handler', type=int)                   # default: 176 with GCC 13.3, else the 184 bytes that a priority level has
+                                                            # 기본값은 GCC 13.3에서 176바이트이며 나머지는 우선순위 한 단계에
+                                                            # 할당된 184바이트다.
     p.add_argument('--stack', type=int, default=560)        # the figure of doc/drivers.md
+                                                            # doc/drivers.md의 수치
     p.add_argument('--records', type=int, default=12)
     p.add_argument('--fault', choices=('deaf', 'removed'))
     a = p.parse_args()

@@ -1,6 +1,6 @@
 /*
  * A chip derived from the one of pl080.overlay.dts, on which the peripherals are behind bus master 2.
- */
+ * pl080.overlay.dts의 칩에서 파생됐다. 주변 장치가 버스 마스터 2 뒤에 있다. */
 &dma0 {
 	kw,periph-bus-interface-ahb2;
 };

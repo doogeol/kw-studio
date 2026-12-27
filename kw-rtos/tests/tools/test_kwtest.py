@@ -53,6 +53,7 @@ class Wrapper(ToolTest):
                           r'waited 0\.\d s for the lock, load \d+\.\d -> \d+\.\d$')
         self.assertGreaterEqual(float(re.search(r'used (\S+) s', r.stdout).group(1)), 0.3)
         self.expect(self.go(self.fake('large', 'x' * 300000 + '\n' + GOOD)), 0)         # more than a pipe holds
+            # 파이프 용량보다 많다.
 
     BUSY = 'end = time.time() + 30\nwhile time.time() < end: pass\n'
 
@@ -75,6 +76,7 @@ class Wrapper(ToolTest):
                 (lambda pid: 7, 2.5, (1.0, 60.0), ''),
                 (lambda pid: next(ticks), 60, (1.0, 60.0), 'no end after 1 s (killed)'),
                 (lambda pid: None, 60, (1.0, 60.0), 'no end after 1 s (killed)'),               # not known: every step counts
+                    # 알 수 없으므로 모든 단계를 센다.
                 (lambda pid: 7, 60, (1.0, 2.0), 'no end after 2 s, of which it used CPU time in 0 s (killed at the hard limit)')):
             with self.subTest(limits=limits, killed=killed):
                 self.assertEqual(self.execute(self.fake('t', GOOD, seconds=seconds), *limits, clock=clock), killed)
@@ -99,6 +101,7 @@ class Wrapper(ToolTest):
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
         for _ in range(100):                                    # it stands still when the program has started
+                                                                # 프로그램이 시작되면 멈춰 있다.
             last = kwtest.cpu_clock(child.pid)
             time.sleep(0.2)
             if kwtest.cpu_clock(child.pid) == last:
@@ -125,6 +128,7 @@ class Wrapper(ToolTest):
 
     def test_expected_timeout(self):
         for more in (self.BUSY, 'time.sleep(60)\n'):                # the second one reaches the hard limit
+            # 두 번째는 절대 한도에 도달한다.
             self.expect(self.go(self.fake('t', GOOD, more=more), '--expect', 'timeout', '--timeout', '1'), 0,
                         r'PASS t \(expected: timeout\): no end after [14] s')
         self.expect(self.go(self.fake('t', '\nTIMEOUT: no end after 120 s\n', 1), '--expect', 'timeout'), 0, 'PASS t .*: TIMEOUT: no end after 120 s; ran')
@@ -138,6 +142,7 @@ class Wrapper(ToolTest):
         with open(self.path('pid')) as f:
             pid = int(f.read())
         for _ in range(100):                                    # init collects it
+                                                                # init이 회수한다.
             try:
                 os.kill(pid, 0)
             except ProcessLookupError:
@@ -162,6 +167,7 @@ class Wrapper(ToolTest):
     def test_stopped_longer_than_the_limit(self):
         """A supervisor stops one busy process, here the test: that time is not counted."""
         # the fake counts its own running time, at most 0.05 s per turn: it cannot finish while it is stopped
+        # 모의 프로그램은 한 번에 최대 0.05초씩 자신의 실행 시간을 센다. 정지된 동안에는 끝날 수 없다.
         more = (f'import os\nopen({self.path("pid")!r}, "w").write(str(os.getpid()))\ndone, before = 0.0, time.monotonic()\n'
                 'while done < 1.0:\n    time.sleep(0.01)\n    now = time.monotonic()\n    done += min(now - before, 0.05)\n    before = now\n')
         limit = 5.0
@@ -174,6 +180,7 @@ class Wrapper(ToolTest):
         while time.monotonic() < end and run.poll() is None:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGSTOP)        # again and again: a supervisor may continue what it did not stop
+                                                    # 감독 프로세스가 자신이 멈추지 않은 작업도 재개할 수 있어 여러 번 반복한다.
             time.sleep(0.05)
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGCONT)

@@ -1,19 +1,30 @@
 # kw_dts(): from the devicetree of a board to numbers, C and a list of sources. kw_sources(): the C files of a ROM.
+# kw_dts()는 보드의 devicetree에서 수치, C 코드와 소스 목록을 만든다. kw_sources()는 ROM의 C 파일을 구한다.
 #
 #   kw_dts(<out> <directory> [OVERLAYS <file>...] [BINDINGS <directory>...])
+# kw_dts(<out> <directory> [OVERLAYS <file>...] [BINDINGS <directory>...]) 호출 형식
 #
 # <out> is the first argument of the kw_chain() call before. The tree is board.dts of that chain, then the overlays, which may
 # change anything in it. The C preprocessor of CMAKE_C_COMPILER joins the files, scripts/kwdtgen.py checks the tree and writes
 # devicetree_facts.h, devicetree_generated.h, .c and .cmake into <directory>. BINDINGS: directories in addition to dts/bindings.
+# <out>은 앞서 호출한 kw_chain()의 첫 인자다. 해당 계층의 board.dts에 무엇이든 변경할 수 있는 오버레이를 순서대로 적용해 트리를
+# 만든다. CMAKE_C_COMPILER의 C 전처리기가 파일을 합치고 scripts/kwdtgen.py가 트리를 검사해 <directory>에 devicetree_facts.h와
+# devicetree_generated.h, .c, .cmake를 쓴다. BINDINGS에는 dts/bindings 외에 추가할 디렉터리를 지정한다.
 #
 # It runs when the build is configured, because the list of sources depends on the result. Every file that was read is a
 # dependency of the configuration: a build after a change configures again. commands.txt in <directory> holds the two commands.
+# 결과에 따라 소스 목록이 달라져 빌드 구성 시 실행한다. 읽은 모든 파일을 구성의 의존성으로 두므로 파일을 변경한 뒤 빌드하면 다시
+# 구성한다. 두 명령은 <directory>의 commands.txt에 저장된다.
 #
 # A derived SoC or board may also get a file later that it took from its base until then. No dependency of the compiler can
 # tell that: the new file only stands earlier on the include path than the one that was read. So every build looks for the
 # files of all levels, and kw_levels.h in <directory> lists them; include/kw/rom.h and the start code include it.
+# 파생 SoC나 보드에 전에는 기반 쪽에서 가져오던 파일이 나중에 추가될 수 있다. 새 파일은 기존 파일보다 포함 경로에서 앞설 뿐이므로
+# 컴파일러 의존성으로 감지할 수 없다. 따라서 빌드할 때마다 모든 단계의 파일을 찾고 <directory>의 kw_levels.h에 나열한다.
+# include/kw/rom.h와 시작 코드가 이 헤더를 포함한다.
 #
 # Sets in the scope of the caller <out>_GEN, the directory, and <out>_DT_<X> for each KW_DT_<X> of devicetree_generated.cmake.
+# 호출자 범위에 디렉터리를 <out>_GEN으로 설정하며 devicetree_generated.cmake의 KW_DT_<X>마다 <out>_DT_<X>를 설정한다.
 
 include_guard()
 
@@ -48,6 +59,7 @@ function(kw_dts out gen)
             list(GET ${out}_BOARD_LEVELS 0 board)
             string(REGEX REPLACE "\n+$" "" error "${error}")
             string(REPLACE "\n" "\n  " error "${error}")        # an indented line is printed as it is
+                                                                # 들여쓴 행은 그대로 출력한다
             message(FATAL_ERROR "kw-rom: the devicetree of board \"${board}\", SoC \"${${out}_SOC}\", is wrong:\n  ${error}")
         endif()
         list(JOIN ${command} "\" \"" line)
@@ -70,6 +82,7 @@ function(kw_dts out gen)
         endforeach()
     endforeach()
     file(CONFIGURE OUTPUT "${gen}/kw_levels.h" CONTENT "${text}" @ONLY)       # written only when it differs
+        # 내용이 다를 때만 쓴다
 
     set(${out}_GEN "${gen}" PARENT_SCOPE)
     include("${gen}/devicetree_generated.cmake")
@@ -91,10 +104,14 @@ endfunction()
 # kw_sources(<result> <out>): the C files of the ROM of that chain, after kw_chain() and kw_dts(). The order is the link order
 # and so part of what decides the bytes of a ROM: boot flow, library, what the devices need, SoC and board from the base to the
 # derived one, then the device objects. It is a fixed list with the devices in the order of the tree, never a glob.
+# kw_sources(<result> <out>)는 kw_chain()과 kw_dts() 뒤에 해당 계층의 ROM C 파일을 구한다. 이 순서가 링크 순서라 ROM 바이트를
+# 결정한다. 부팅 흐름, 라이브러리, 장치에 필요한 코드, 기반부터 파생까지 SoC와 보드, 장치 객체 순이다. 장치는 트리 순서로 두고
+# 항상 고정 목록을 쓰며 glob은 쓰지 않는다.
 function(kw_sources result out)
     set(files subsys/boot/rom_main.c subsys/boot/rom_image.c subsys/boot/rom_medium.c)
     if(${out}_DT_BOOT_STREAM)
         list(APPEND files subsys/stream/stream.c)       # it names the UART, so it cannot be built for a board without one
+                                                        # UART를 참조하므로 UART가 없는 보드용으로는 빌드할 수 없다
     endif()
     list(APPEND files lib/utils/kw_crc.c lib/utils/kw_delay.c lib/libc/string.c
         ${${out}_DT_CLASS_SOURCES} ${${out}_DT_DRIVER_SOURCES})

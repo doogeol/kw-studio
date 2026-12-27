@@ -308,13 +308,16 @@ def test_systick_model(group, out):
     """SYST_CVR and COUNTFLAG at many points in time, against a model that counts clock by clock."""
     lines, rng = [], 12345
     for i in range(150):                # reads of CVR and CSR with 0..15, sometimes 40, other instructions in between
+                                        # CVR과 CSR을 읽는 사이에 다른 명령을 0~15개, 때로는 40개 실행한다.
         rng = rng * 1103515245 + 12345 & 0x7FFFFFFF
         lines += ["    nop"] * (rng >> 16 & 15 if i % 9 else 40)
         lines.append("    ldr r1, [r0, #8]" if rng >> 8 & 1 else "    ldr r1, [r0]")
         if i % 37 == 36:
             lines.append("    str r1, [r0, #8]")
     for reload in (0, 1, 6, 23):        # with 0 the counter never starts
+                                        # 0이면 카운터가 시작되지 않는다.
         for csr in (5, 7):              # without and with TICKINT; PRIMASK keeps the handler away
+                                        # TICKINT를 끈 경우와 켠 경우다. PRIMASK가 핸들러 진입을 막는다.
             machine, elf, console = start(out, f"systick_{reload}_{csr}", f"""
 reset:
     cpsid i
@@ -335,15 +338,19 @@ enabled:
                 code = machine.read16(cpu.pc)
                 machine.step()
                 flag |= count == 1                              # one clock: count down, or reload
+                                                                # 한 클록에 값을 줄이거나 다시 로드한다.
                 count = count - 1 if count else reload
                 if code == 0x6881:                              # LDR r1, [r0, #8]: SYST_CVR
+                                                                # LDR r1, [r0, #8]로 SYST_CVR을 읽는다.
                     seen.append(cpu.regs[1])
                     expected.append(count)
                 elif code == 0x6801:                            # LDR r1, [r0]: SYST_CSR, which clears COUNTFLAG
+                                                                # LDR r1, [r0]으로 SYST_CSR을 읽으면 COUNTFLAG가 지워진다.
                     seen.append(cpu.regs[1])
                     expected.append(flag << 16 | csr)
                     flag = 0
                 elif code == 0x6081:                            # STR r1, [r0, #8] clears the counter and COUNTFLAG
+                                                                # STR r1, [r0, #8]로 카운터와 COUNTFLAG를 지운다.
                     count = flag = 0
             group.check(len(seen) == 150 and seen == expected,
                         f"systick model: reload {reload}, CSR {csr}: {len(seen)} reads, first differences "
@@ -651,6 +658,7 @@ systick:
     group.check(cpu.cycles - cycles > cpu.steps - steps + 40, "primask: the clock runs on while the core sleeps "
                 f"({cpu.cycles - cycles} clocks, {cpu.steps - steps} instructions)")
     cpu.set_pending(0)                      # IRQ0 is enabled: it wakes the core although PRIMASK is set
+                                            # IRQ0이 활성화돼 있어 PRIMASK가 설정돼 있어도 코어를 깨운다.
     finish(group, "primask", machine, console, "mwIetkWtE!")
 
 
@@ -1035,6 +1043,7 @@ nmi:
 """, "unstacking fault on the return from NMI to HardFault", report=("while unstacking",))
 
     # A fault while pushing the frame of an interrupt is a HardFault on the main stack, not a lockup.
+    # 인터럽트 프레임을 스택에 쌓다가 결함이 나면 잠기지 않고 메인 스택에서 HardFault가 발생한다.
     machine, elf, console = start(out, "derived", """
     .equ GOOD, 0x20001000
 reset:
@@ -1093,6 +1102,7 @@ count: .space 4
     group.check("unstacking" in machine.cores[0].fault_reason, f"derived fault: fault_reason: {machine.cores[0].fault_reason}")
 
     # The same for an NMI: it has the higher priority, so the HardFault waits until its handler returns.
+    # NMI도 같다. NMI의 우선순위가 더 높아 그 핸들러가 반환할 때까지 HardFault가 기다린다.
     machine, elf, console = start(out, "derived_nmi", """
     .equ GOOD, 0x20001000
 reset:
@@ -1129,6 +1139,7 @@ recovered:
                 "derived fault of an NMI: ICSR in its handler (VECTPENDING 3, VECTACTIVE 2); EXC_RETURN of the HardFault behind it")
 
     # Exception returns the architecture calls UNPREDICTABLE are simulator errors.
+    # 아키텍처가 UNPREDICTABLE로 규정한 예외 반환은 시뮬레이터 오류로 처리한다.
     for name, value, why in (("f1", 0xFFFFFFF1, "return to handler mode without a preempted handler"),
                              ("e9", 0xFFFFFFE9, "EXC_RETURN with bits 27:4 not all ones"),
                              ("f0", 0xF0000000, "the lowest EXC_RETURN value"),
@@ -1296,6 +1307,7 @@ systick:
     group.equal((console.text, cpu.sleeping, cpu.pc), ("tabtcdDef", 'wfe', elf.symbol("again") + 2),
                 "wfe: sleeps only when the event register is clear; SEVONPEND wakes it under PRIMASK")
     cpu.set_pending(0)                      # a disabled interrupt: with SEVONPEND it is an event all the same
+                                            # 비활성화한 인터럽트도 SEVONPEND가 설정돼 있으면 이벤트가 된다.
     machine.run(3000)
     group.equal((console.text, cpu.sleeping, cpu.pc, cpu.pending),
                 ("tabtcdDefg", 'wfe', elf.symbol("last") + 2, 1 << 15 | 1 << 16),
@@ -1495,6 +1507,7 @@ table: .space 8 * 16                @ address (bit 0 set), number of faults
     for i, base in enumerate(code + no_code):
         machine.map_ram(base, 0x100)
         machine.write16(base, 0x4770)       # BX lr
+                                            # BX lr 명령
         machine.write32(elf.symbol("table") + 8 * i, base + 1)
     finish(group, "execute never", machine, console)
     group.equal([machine.read32(elf.symbol("table") + 8 * i + 4) for i in range(12)], [0] * 4 + [2] * 8,

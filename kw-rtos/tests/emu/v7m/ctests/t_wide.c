@@ -1,4 +1,5 @@
-/* 64-bit arithmetic, long multiplication, division of every width and sign. */
+/* 64-bit arithmetic, long multiplication, division of every width and sign.
+ * 64비트 산술, 긴 곱셈, 모든 비트 폭과 부호의 나눗셈을 다룬다. */
 #include "out.h"
 
 static NOINLINE uint64_t multiply(uint64_t a, uint64_t b) { return a * b; }

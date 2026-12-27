@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', 'scripts'))
 import check_alone                                              # noqa: E402
 
 UP = '.' * 2                            # written apart, or the check would find the bad examples in this file
+                                        # 이 파일 안의 잘못된 예제까지 검사에 걸리지 않도록 나눠 쓴다.
 
 
 class Paths(unittest.TestCase):

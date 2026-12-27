@@ -2,7 +2,11 @@
  * DMA. FIFOTH is never written, so a later stage can still read the FIFO depth from its reset value; the FIFO is
  * emptied by its fill count, and when it is full the controller stops the card clock: nothing is lost.
  * After a reset of the SoC alone the device may hold DAT0 low until it gets clock edges, so nothing here waits for
- * "not busy" before a command got its answer. */
+ * "not busy" before a command got its answer.
+ * kw-rom의 eMMC 호스트 Synopsys DW MSHC다. 자체 레지스터를 쓰는 구형 IP로 폴링, 데이터 라인 하나, 단일 블록을 쓰며 DMA는 쓰지
+ * 않는다. 다음 단계에서 리셋값으로 FIFO 깊이를 읽을 수 있도록 FIFOTH에는 전혀 쓰지 않는다. 채워진 개수만큼 FIFO를 비우며
+ * FIFO가 가득 차면 컨트롤러가 카드 클럭을 멈추므로 데이터가 유실되지 않는다. SoC만 리셋되면 장치가 클럭 에지를 받을 때까지
+ * DAT0을 낮게 유지할 수 있다. 따라서 명령 응답을 받기 전에는 busy 해제를 기다리지 않는다. */
 #include <kw/rom.h>
 #include <kw/drivers/mmc.h>
 #include "dw_mshc.h"
@@ -15,12 +19,14 @@ enum { CTRL = 0x00, PWREN = 0x04, CLKDIV = 0x08, CLKSRC = 0x0C, CLKENA = 0x10, T
 #define CMD_DATA    0x00000200u
 #define INT_CD      0x0004u
 #define INT_DTO     0x0008u
-#define INT_CERR    0x1142u             /* HLE, RTO, RCRC, RE */
-#define INT_DERR    0xAA80u             /* EBE, SBE, FRUN, DRTO, DCRC */
+#define INT_CERR    0x1142u             /* HLE, RTO, RCRC, RE / HLE, RTO, RCRC, RE 플래그 */
+#define INT_DERR    0xAA80u             /* EBE, SBE, FRUN, DRTO, DCRC / EBE, SBE, FRUN, DRTO, DCRC 플래그 */
 #define ST_BUSY     0x0200u
 
 /* Always inline: otherwise the number of calls decides, and a chip with an erratum, which has one more, would get other code
- * in functions that have nothing to do with it. */
+ * in functions that have nothing to do with it.
+ * 항상 인라인으로 둔다. 그렇지 않으면 호출 횟수로 인라인 여부가 결정돼 정오표 처리로 호출이 하나 더 있는 칩에서는 무관한
+ * 함수의 코드까지 달라진다. */
 KW_INLINE int wait_clear(uint32_t reg, uint32_t mask, uint32_t n)
 {
     while (rd32(reg) & mask) {
@@ -45,7 +51,8 @@ static int wait_int(uint32_t base, uint32_t mask, uint32_t err)
 
 static int upd_clk(uint32_t base)
 {
-    wr32(base + CMD, CMD_START | CMD_UPD_CLK);          /* at once: it must be taken while a device holds DAT0 low */
+    wr32(base + CMD, CMD_START | CMD_UPD_CLK);          /* at once: it must be taken while a device holds DAT0 low
+                                                         * 장치가 DAT0을 낮게 유지하는 동안에도 받아야 하므로 즉시 처리한다 */
     return wait_clear(base + CMD, CMD_START, TMO(100));
 }
 
@@ -54,8 +61,10 @@ static int dw_mshc_set_clock(const struct kw_device *dev, uint32_t div)
     const struct dw_mshc_cfg *c = dev->cfg;
     uint32_t base = c->base;
 
-    wr32(base + CLKENA, 0);                             /* never a wait for "not busy" here: a device that was cut */
-    if (upd_clk(base))                                  /* off inside a block lets DAT0 go only when clocks come */
+    wr32(base + CLKENA, 0);                             /* never a wait for "not busy" here: a device that was cut
+                                                         * 여기서는 busy 해제를 기다리지 않는다. 블록 도중에 중단된 장치는 */
+    if (upd_clk(base))                                  /* off inside a block lets DAT0 go only when clocks come
+                                                         * 클럭이 들어와야 DAT0을 놓기 때문이다 */
         return -1;
     wr32(base + CLKDIV, div);
     wr32(base + CLKSRC, 0);
@@ -72,11 +81,12 @@ static int dw_mshc_init(const struct kw_device *dev)
 
     soc_emmc_clock_on();
     wr32(base + PWREN, 1);
-    if (KW_DT_DW_MSHC_ERRATUM_RESET_TWICE) {            /* the first reset does not count: how it ends does not matter */
+    if (KW_DT_DW_MSHC_ERRATUM_RESET_TWICE) {            /* the first reset does not count: how it ends does not matter
+                                                         * 첫 리셋은 결과가 중요하지 않아 횟수에 넣지 않는다 */
         wr32(base + CTRL, 7);
         wait_clear(base + CTRL, 7, TMO(100));
     }
-    wr32(base + CTRL, 7);                               /* controller, FIFO and DMA reset */
+    wr32(base + CTRL, 7);                               /* controller, FIFO and DMA reset / 컨트롤러, FIFO와 DMA 리셋 */
     if (wait_clear(base + CTRL, 7, TMO(100)))
         return -1;
     wr32(base + RINTSTS, 0xFFFFFFFFu);
@@ -102,7 +112,8 @@ static int dw_mshc_cmd(const struct kw_device *dev, uint32_t word, uint32_t arg,
         *resp = rd32(base + RESP0);
     if (word & CMD_DATA)
         return 0;
-    return wait_clear(base + STATUS, ST_BUSY, TMO(3000)); /* R1b: the IP does not signal the end of busy */
+    return wait_clear(base + STATUS, ST_BUSY, TMO(3000)); /* R1b: the IP does not signal the end of busy
+                                                           * R1b에서 이 IP는 busy 종료를 알리지 않는다 */
 }
 
 static int dw_mshc_read512(const struct kw_device *dev, uint8_t *dst)

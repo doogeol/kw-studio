@@ -1,4 +1,5 @@
 # New names of the cases in check-inventory.tsv: kind, old, new (tests/tools/test_inventory.py explains the columns).
+# check-inventory.tsv 케이스의 새 이름이다. 종류, 기존 이름, 새 이름 순이다. 열 설명은 tests/tools/test_inventory.py에 있다.
 ctest	host host.host_kwb1	host host.host_ref_m0
 ctest	host host.host_kwb1n	host host.host_ref_m0_s_n
 unittest	tests/tools/test_checks.py Chain.test_drivers	tests/tools/test_kwdtgen.py Notation.test_another_driver

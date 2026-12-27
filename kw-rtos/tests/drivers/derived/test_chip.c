@@ -1,6 +1,9 @@
 /* Host test: one application with the drivers of five classes, on a chip and on what is derived from it (chip.overlay.dts and
  * the overlays beside it). What a chip has is asked from the devicetree; what the driver sees of it comes from there, too:
- * the models are placed and wired by the generated numbers, so this file is the same for all of them. */
+ * the models are placed and wired by the generated numbers, so this file is the same for all of them.
+ * 한 칩과 파생 칩에서 다섯 클래스의 드라이버를 쓰는 애플리케이션 하나를 호스트 테스트한다(chip.overlay.dts와 같은 폴더의
+ * 오버레이). 칩의 구성은 devicetree에서 확인하며 드라이버가 보는 정보도 여기서 온다. 생성된 수치로 모델을 배치하고 연결하므로
+ * 모든 칩에 같은 파일을 쓴다. */
 #include "../serial/serial_bench.h"
 #include "clk_reg_model.h"
 #include "clock/clk_reg.h"
@@ -22,7 +25,7 @@
 const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }
 
-#define TARGET 0x2Du                            /* on the I2C bus */
+#define TARGET 0x2Du                            /* on the I2C bus / I2C 버스에 연결되어 있다. */
 
 static struct clk_reg_model clk;
 static struct xuart_model u0;
@@ -38,7 +41,8 @@ static struct xwdt_model wdt;
 static uint32_t alarms;
 static kw_sem_t rung;
 
-/* The row of a clock that a device names. */
+/* The row of a clock that a device names.
+ * 장치가 지정한 클록의 행 */
 static const struct clk_reg_clocks_row *gate_of(const struct kw_clk_ref *c)
 {
     CHECK(c->dev == &kw_dev_clkc);
@@ -90,7 +94,8 @@ void kw_test_boot(void)
     kw_console_puts("boot");
 }
 
-/* ---- the application: every device by its name ------------------------------------------------------ */
+/* ---- the application: every device by its name ------------------------------------------------------
+ * 애플리케이션은 모든 장치를 이름으로 찾는다. */
 static void use_port(const char *name, struct xuart_model *m)
 {
     const struct kw_device *dev = kw_dev_find_class(name, KW_CLASS_SERIAL);
@@ -118,7 +123,7 @@ static void use_all(void)
     use_port("uart0", &u0);
     CHECK(bus != NULL && kw_i2c_write(bus, TARGET, out, 3) == KW_OK);
     CHECK(kw_i2c_write_read(bus, TARGET, &reg, 1, in, 2) == KW_OK && in[0] == 0x55u && in[1] == 0xAAu);
-    CHECK(kw_i2c_write(bus, TARGET + 1u, out, 1) < 0);          /* nobody is there */
+    CHECK(kw_i2c_write(bus, TARGET + 1u, out, 1) < 0);          /* nobody is there / 아무도 없다. */
     CHECK(t != NULL && kw_hwtimer_get_freq(t) == 1000000u);
     begin = kw_hwtimer_read(t);
     CHECK(kw_hwtimer_set_alarm(t, begin + 500u, on_alarm, &rung) == KW_OK && kw_sem_take(&rung, 1000) == KW_OK);
@@ -141,7 +146,8 @@ static void use_all(void)
 #endif
 }
 
-/* Enables of clocks that somebody holds, without the bus clock, which the controller holds itself. */
+/* Enables of clocks that somebody holds, without the bus clock, which the controller holds itself.
+ * 컨트롤러가 직접 잡는 버스 클록을 빼고 사용자가 잡은 클록의 활성화 상태를 확인한다. */
 static uint32_t gates_open(void)
 {
     uint32_t reg, n = 0;
@@ -154,7 +160,8 @@ static uint32_t gates_open(void)
 static void test_chip(void)
 {
     const struct clk_reg_cfg *c = kw_dev_clkc.cfg;
-    uint32_t id, users = KW_DT_NUM_DEVICES - 1u;                /* every device but the controller has one clock */
+    uint32_t id, users = KW_DT_NUM_DEVICES - 1u;                /* every device but the controller has one clock
+                                                                 * 컨트롤러를 제외한 각 장치는 클록이 하나씩 있다. */
     uint8_t b[8];
 
     CHECK(kw_dev_init(1) == 0 && take_all(&u0, b, 4) == 4u && memcmp(b, "boot", 4) == 0);
@@ -162,7 +169,8 @@ static void test_chip(void)
     use_all();
     CHECK(kw_pm_suspend() == KW_OK && gates_open() == 0u && kw_pm_resume() == 0 && gates_open() == users);
     use_all();
-    /* The table of the clocks ends with the last one of the chip, and one that it does not have is refused. */
+    /* The table of the clocks ends with the last one of the chip, and one that it does not have is refused.
+     * 클록 표는 칩의 마지막 클록에서 끝나고 칩에 없는 클록은 거부된다. */
     CHECK(CLOCKS == CLK_REG_CLOCKS_MAX && c->num_clocks == CLOCKS);
     for (id = 0; id <= CLOCKS + 1u; id++) {
         uint32_t there = id < CLOCKS && c->clocks[id].used != 0u;

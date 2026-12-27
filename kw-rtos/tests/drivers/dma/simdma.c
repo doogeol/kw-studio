@@ -1,15 +1,17 @@
-/* See simdma.h. */
+/* See simdma.h.
+ * simdma.h 참고 */
 #include <kw/reg.h>
 #include <kw/dtcfg/simdma.h>
 #include "simdma.h"
-#include "simdma_model.h"               /* the registers */
+#include "simdma_model.h"               /* the registers / 레지스터 */
 
 static uintptr_t base_of(const struct kw_device *dev)
 {
     return ((const struct simdma_cfg *)dev->cfg)->res.base;
 }
 
-/* The channel is off when this returns KW_OK. Lock held. */
+/* The channel is off when this returns KW_OK. Lock held.
+ * KW_OK를 반환하면 채널이 꺼져 있다. 락을 잡은 상태다. */
 static int simdma_halt(uintptr_t base, uint32_t chan)
 {
     kw_reg_write32(base + SIMDMA_CH(chan) + SIMDMA_CH_CMD, SIMDMA_CMD_ABORT);
@@ -98,7 +100,7 @@ static int simdma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *lef
     if (simdma_halt(base, chan) != KW_OK)
         return KW_ETIMEOUT;
     *left = simdma_left(dev, chan);
-    r = (kw_reg_read32(base + SIMDMA_ERR) & KW_BIT(chan)) != 0u ? KW_EIO : KW_OK;     /* before it is cleared */
+    r = (kw_reg_read32(base + SIMDMA_ERR) & KW_BIT(chan)) != 0u ? KW_EIO : KW_OK;     /* before it is cleared / 지우기 전 */
     kw_reg_write32(base + SIMDMA_DONE, KW_BIT(chan));
     kw_reg_write32(base + SIMDMA_ERR, KW_BIT(chan));
     return r;
@@ -112,7 +114,8 @@ static int simdma_isr(const struct kw_device *dev)
     uint32_t done, err, active, i;
     int work = 0;
 
-    if ((d->ctlr.marks & KW_DMA_M_ON) == 0u) {              /* suspended since the caller looked: no clock */
+    if ((d->ctlr.marks & KW_DMA_M_ON) == 0u) {              /* suspended since the caller looked: no clock
+                                                             * 호출자가 확인한 뒤 절전 상태에 들어가 클록이 없다. */
         kw_drv_spin_unlock(&d->ctlr.lock, key);
         return 0;
     }
@@ -126,7 +129,8 @@ static int simdma_isr(const struct kw_device *dev)
     for (i = 0; i < d->ctlr.nchan; i++) {
         if (((done | err) & KW_BIT(i)) == 0u || d->ctlr.ch[i].state != KW_DMA_CH_BUSY)
             continue;
-        /* Only a ring goes on: a channel that still runs has not ended, whatever the status says, and owns its buffers. */
+        /* Only a ring goes on: a channel that still runs has not ended, whatever the status says, and owns its buffers.
+         * 링만 계속 동작한다. 아직 동작 중인 채널은 상태가 무엇을 나타내든 끝나지 않았으며 버퍼를 계속 소유한다. */
         if ((active & KW_BIT(i)) != 0u && (d->ctlr.ch[i].flags & KW_DMA_F_CYCLIC) == 0u)
             continue;
         kw_dma_complete(&d->ctlr, i, (err & KW_BIT(i)) != 0u ? KW_EIO : KW_OK);

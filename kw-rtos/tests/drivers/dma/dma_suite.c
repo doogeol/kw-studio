@@ -1,5 +1,7 @@
 /* What every DMA controller must do behind the interface of its class: the common cases, run unchanged on each of them. See
- * dma_bench.h. One host thread and virtual time: every run is the same. */
+ * dma_bench.h. One host thread and virtual time: every run is the same.
+ * 모든 DMA 컨트롤러가 클래스 인터페이스를 통해 지켜야 할 공통 동작이다. 각 컨트롤러에서 같은 테스트를 그대로
+ * 실행한다(dma_bench.h 참고). 호스트 스레드 하나와 가상 시간을 써서 실행 결과가 매번 같다. */
 #include <stdio.h>
 #include <string.h>
 #include <kw/drv_arch.h>
@@ -19,12 +21,14 @@ void suite_check(int ok, const char *file, int line, const char *what)
         printf("       last violation: %s\n", kw_sim_last_violation());
 }
 
-/* Aligned for the widest unit as well, which is more than kw_dma_map() asks for without a data cache. */
+/* Aligned for the widest unit as well, which is more than kw_dma_map() asks for without a data cache.
+ * 가장 넓은 단위에 맞춰 정렬한다. 데이터 캐시가 없을 때 kw_dma_map()이 요구하는 것보다 엄격하다. */
 uint8_t src[SUITE_BYTES + 128u] __attribute__((aligned(32)));
 uint8_t dst[SUITE_BYTES + 128u] __attribute__((aligned(32)));
 struct suite_cb cb;
-static uint32_t claimed;            /* channels of claim() */
-static uint32_t own_maps;           /* mappings that the driver of the controller keeps while it is bound */
+static uint32_t claimed;            /* channels of claim() / claim()에서 확보하는 채널 */
+static uint32_t own_maps;           /* mappings that the driver of the controller keeps while it is bound
+                                     * 컨트롤러 드라이버가 연결된 동안 유지하는 매핑 */
 
 #define MEM_CHAN ((uint32_t)dma_bench_caps.mem_chan)
 #define DEV_CHAN ((uint32_t)dma_bench_caps.dev_chan)
@@ -77,7 +81,8 @@ void claim(uint32_t chan, uint32_t req)
     claimed |= 1u << chan;
 }
 
-/* Of finish(): the test has given the channel back itself. */
+/* Of finish(): the test has given the channel back itself.
+ * finish()용. 테스트가 이미 직접 채널을 반납했다. */
 static void unclaim(uint32_t chan) { claimed &= ~(1u << chan); }
 
 struct suite_bus map_both(uint32_t len)
@@ -128,7 +133,9 @@ int launch(uint32_t chan, uint32_t dir, const struct suite_bus *b, uint32_t widt
 }
 
 /* 1: a stop has left `left` bytes of len, and `moved` have arrived. Never fewer than it says, and what may be more depends on
- * the controller. "Nothing is left" is no estimate. */
+ * the controller. "Nothing is left" is no estimate.
+ * 1이면 len 중 `left`바이트를 남기고 정지했으며 `moved`바이트가 도착했다. 보고한 양보다 적게 도착하지는 않는다. 얼마나 더
+ * 도착할 수 있는지는 컨트롤러마다 다르다. 남은 양이 없다는 결과는 정확해야 한다. */
 static int residue_ok(uint32_t dir, uint32_t len, uint32_t left, uint32_t moved)
 {
     uint32_t over = 4u * (dir == KW_DMA_MEM_TO_MEM ? dma_bench_caps.over_on_copy : dma_bench_caps.over_on_stop);
@@ -136,13 +143,15 @@ static int residue_ok(uint32_t dir, uint32_t len, uint32_t left, uint32_t moved)
     return left <= len && len - left <= moved && moved <= len - left + over && (left != 0u || moved == len);
 }
 
-/* The request for a direction. */
+/* The request for a direction.
+ * 해당 방향의 요청 */
 static uint32_t req_of(uint32_t dir)
 {
     return dir == KW_DMA_MEM_TO_DEV ? dma_bench_caps.dev_tx_req : dma_bench_caps.dev_req;
 }
 
-/* A whole transfer that nobody disturbs still works on the channel. */
+/* A whole transfer that nobody disturbs still works on the channel.
+ * 아무도 방해하지 않는 전체 전송은 여전히 이 채널에서 동작한다. */
 static void works(uint32_t chan, uint32_t dir)
 {
     uint32_t left = 1u, burst = kw_dma_burst(DMA, 4u, 4u);
@@ -160,14 +169,15 @@ static void works(uint32_t chan, uint32_t dir)
     cb_clear();
 }
 
-/* ---- C1: channels are claimed and given back ------------------------------------------------------------ */
+/* ---- C1: channels are claimed and given back ------------------------------------------------------------
+ * C1. 채널 확보와 반납 */
 static void test_claim(void)
 {
     static const struct kw_dma_xfer x = { .src = 0x80000000u, .dst = 0x81000000u, .len = 4u, .width = 4u };
     uint32_t left = 0x5A5Au, n, chan;
 
     fresh(0u, 0u);
-    dma_bench_fault(DMA_FAULT_NONE, 0u);            /* counts from here */
+    dma_bench_fault(DMA_FAULT_NONE, 0u);            /* counts from here / 여기부터 센다. */
     CHECK(kw_dma_start(DMA, MEM_CHAN, &x) == KW_EINVAL && kw_dma_status(DMA, MEM_CHAN, NULL) == KW_EINVAL);
     CHECK(kw_dma_stop(DMA, MEM_CHAN, &left) == KW_EINVAL && left == 0x5A5Au && kw_dma_release(DMA, MEM_CHAN) == KW_EINVAL);
     CHECK(DMA->state->refs == 0u);
@@ -186,7 +196,8 @@ static void test_claim(void)
     finish();
 }
 
-/* ---- C2, C3: copies ------------------------------------------------------------------------------------- */
+/* ---- C2, C3: copies -------------------------------------------------------------------------------------
+ * C2, C3. 복사 */
 static void test_copy(void)
 {
     struct suite_bus b;
@@ -205,7 +216,8 @@ static void test_copy(void)
     unmap_both(&b);
     CHECK(arrived(256u, 320u));
 
-    /* it has ended, but its handler has not run yet: the channel is still busy, also when the hardware is not */
+    /* it has ended, but its handler has not run yet: the channel is still busy, also when the hardware is not
+     * 전송은 끝났지만 핸들러가 아직 실행되지 않았다. 하드웨어가 쉬고 있어도 채널은 계속 사용 중이다. */
     b = map_both(64u);
     cb_clear();
     dma_bench_hold(1);
@@ -218,7 +230,8 @@ static void test_copy(void)
     CHECK(cb.calls == 1u && cb.status == KW_OK && kw_dma_status(DMA, MEM_CHAN, NULL) == KW_OK);
     unmap_both(&b);
 
-    /* a source or a destination that does not advance: the first unit everywhere, the last unit in one place */
+    /* a source or a destination that does not advance: the first unit everywhere, the last unit in one place
+     * 원본 주소 고정이면 모든 위치에 첫 단위를 쓴다. 목적지 주소 고정이면 한 위치에 마지막 단위가 남는다. */
     b = map_both(64u);
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, KW_DMA_F_SRC_FIXED) == KW_OK);
     dma_bench_run();
@@ -262,7 +275,8 @@ static void test_lengths(void)
     finish();
 }
 
-/* ---- C4: what a start refuses --------------------------------------------------------------------------- */
+/* ---- C4: what a start refuses ---------------------------------------------------------------------------
+ * C4. 시작할 때 거부하는 조건 */
 static void test_arguments(void)
 {
     struct suite_bus b;
@@ -301,7 +315,8 @@ static void test_arguments(void)
     finish();
 }
 
-/* ---- C5, C6, C7: transfers that a peripheral paces ------------------------------------------------------ */
+/* ---- C5, C6, C7: transfers that a peripheral paces ------------------------------------------------------
+ * C5, C6, C7. 주변 장치 요청에 맞춰 진행하는 전송 */
 #define PIECES 300u
 static void test_receive(void)
 {
@@ -316,11 +331,13 @@ static void test_receive(void)
             cb_clear();
             b = map_both(PIECES * width);
             CHECK(launch(DEV_CHAN, KW_DMA_DEV_TO_MEM, &b, width, burst, 0u) == KW_OK);
-            /* another FIFO than launch() makes, and data that come in pieces of 1 to 16 units */
+            /* another FIFO than launch() makes, and data that come in pieces of 1 to 16 units
+             * launch()가 만드는 것과 다른 FIFO를 쓰고 데이터를 1~16단위씩 나눠 받는다. */
             dmadev_shape(&dma_bench_dev, width, 16u, burst);
             for (fed = 0u, piece = 1u, more = 1u; fed < PIECES && more != 0u; piece = piece % 16u + 1u) {
                 more = dmadev_feed(&dma_bench_dev, src + fed * width, piece < PIECES - fed ? piece : PIECES - fed);
-                fed += more;                        /* 0: the FIFO is full, the controller takes nothing */
+                fed += more;                        /* 0: the FIFO is full, the controller takes nothing
+                                                     * 0이면 FIFO가 가득 차 컨트롤러가 아무것도 받지 않는다. */
                 dma_bench_run();
                 done_units = dma_bench_written() / width;
                 CHECK(done_units <= fed && fed - done_units < burst + 1u && cb.calls == (done_units == PIECES));
@@ -345,7 +362,8 @@ static void test_transmit(void)
             burst = k == 0u ? 1u : kw_dma_burst(DMA, width, 4u);
             cb_clear();
             b = map_both(PIECES * width);
-            unmap_both(&b);                         /* dst is free: the peripheral empties into it */
+            unmap_both(&b);                         /* dst is free: the peripheral empties into it
+                                                     * dst가 비어 있어 주변 장치가 데이터를 그곳에 비운다. */
             b.len = PIECES * width;
             CHECK(kw_dma_map(src, KW_DMA_SIZE(b.len), KW_DMA_TO_DEVICE, &b.src) == KW_OK);
             CHECK(launch(DEV_CHAN, KW_DMA_MEM_TO_DEV, &b, width, burst, k == 2u ? KW_DMA_F_SRC_FIXED : 0u) == KW_OK);
@@ -378,7 +396,8 @@ static void test_tail(void)
     unmap_both(&b);
     CHECK(arrived(b.len, b.len + 64u));
 
-    /* a peripheral without the request for one unit: the tail stays where it is */
+    /* a peripheral without the request for one unit: the tail stays where it is
+     * 한 단위 요청이 없는 주변 장치에서는 나머지가 그대로 남는다. */
     b = map_both(4u * 101u);
     dmadev_singles(&dma_bench_dev, 0);
     cb_clear();
@@ -390,7 +409,8 @@ static void test_tail(void)
     finish();
 }
 
-/* ---- C8: a stop at any place ---------------------------------------------------------------------------- */
+/* ---- C8: a stop at any place ----------------------------------------------------------------------------
+ * C8. 임의의 위치에서 정지 */
 static void test_stop(void)
 {
     static const uint32_t at[] = { 0u, 1u, 7u, 32u, 63u };
@@ -405,7 +425,8 @@ static void test_stop(void)
         burst = kw_dma_burst(DMA, 4u, 4u);
         for (i = 0; i < sizeof at / sizeof at[0]; i++) {
             b = map_both(len);
-            for (twice = 0; twice < 2u; twice++) {      /* the controller still has the addresses of the first time */
+            for (twice = 0; twice < 2u; twice++) {      /* the controller still has the addresses of the first time
+                                                         * 컨트롤러에 첫 전송의 주소가 아직 남아 있다. */
                 dma_bench_step(0u);
                 taken = dmadev_count(&dma_bench_dev, DMADEV_READS);
                 CHECK(launch(chan, dir, &b, 4u, burst, 0u) == KW_OK);
@@ -434,7 +455,8 @@ static void test_stop(void)
     }
 }
 
-/* ---- C9: the end of the transfer comes at every register access of the start and of the stop --------------- */
+/* ---- C9: the end of the transfer comes at every register access of the start and of the stop ---------------
+ * C9. 시작과 정지 중 레지스터에 접근하는 각 시점에 전송을 끝낸다. */
 static uint32_t fired;
 static void finish_now(void *arg)
 {
@@ -467,7 +489,8 @@ static void positions(uint32_t dir, int held)
         CHECK(r == KW_OK && calls <= 1u && residue_ok(dir, len, left, moved) && (calls == 0u || (left == 0u && cb.status == KW_OK)));
         by_call += calls;
         by_stop += calls == 0u && left == 0u;
-        CHECK(dma_bench_line() == 0);               /* the stop has cleared every cause of the channel */
+        CHECK(dma_bench_line() == 0);               /* the stop has cleared every cause of the channel
+                                                     * 정지하면서 채널의 모든 인터럽트 원인을 지웠다. */
         CHECK(kw_dma_status(DMA, chan, NULL) == KW_OK);
         kw_sim_at_access(1u, NULL, NULL);
         dma_bench_hold(0);
@@ -477,12 +500,14 @@ static void positions(uint32_t dir, int held)
         unmap_both(&b);
         CHECK(arrived(moved, len + 64u));
     }
-    CHECK(n > 4u && (held ? by_stop != 0u && by_call == 0u : by_call != 0u));      /* the way out that this run is for */
+    CHECK(n > 4u && (held ? by_stop != 0u && by_call == 0u : by_call != 0u));      /* the way out that this run is for
+         * 이번 실행이 확인하려는 종료 경로 */
     works(chan, dir);
     finish();
 }
 
-/* The same for kw_dma_wait() whose time is up: what has ended before the stop inside it is complete. */
+/* The same for kw_dma_wait() whose time is up: what has ended before the stop inside it is complete.
+ * kw_dma_wait() 시간이 다 됐을 때도 같다. 내부에서 정지하기 전에 이미 끝났으면 완료로 처리한다. */
 static void wait_positions(void)
 {
     const uint32_t len = 16u * 4u;
@@ -520,7 +545,8 @@ static void test_positions(void)
     positions(KW_DMA_DEV_TO_MEM, 1);
 }
 
-/* ---- C10: bus errors -------------------------------------------------------------------------------------- */
+/* ---- C10: bus errors --------------------------------------------------------------------------------------
+ * C10. 버스 오류 */
 static void test_bus_error(void)
 {
     const uint32_t len = 64u;
@@ -554,19 +580,22 @@ static void test_bus_error(void)
                 works(MEM_CHAN, KW_DMA_MEM_TO_MEM);
                 CHECK(kw_dma_status(DMA, MEM_CHAN, NULL) == KW_OK);
             }
-    /* a channel whose last transfer has failed is given back like any other */
+    /* a channel whose last transfer has failed is given back like any other
+     * 직전 전송이 실패한 채널도 다른 채널과 똑같이 반납한다. */
     b = map_both(len);
     dma_bench_fail(b.src, 4u);
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 1u, 0u) == KW_OK);
     dma_bench_run();
     unmap_both(&b);
     CHECK(cb.status == KW_EIO && kw_dma_release(DMA, MEM_CHAN) == KW_OK && DMA->state->refs == 0u);
-    claim(MEM_CHAN, 0u);                                    /* and the next owner does not see that failure */
+    claim(MEM_CHAN, 0u);                                    /* and the next owner does not see that failure
+                                                             * 다음 소유자에게 이전 실패가 보이지 않는다. */
     CHECK(kw_dma_status(DMA, MEM_CHAN, NULL) == KW_OK && kw_dma_stop(DMA, MEM_CHAN, NULL) == KW_OK);
     finish();
 }
 
-/* ---- C11: polling ------------------------------------------------------------------------------------------ */
+/* ---- C11: polling ------------------------------------------------------------------------------------------
+ * C11. 폴링 */
 static void test_polling(void)
 {
     struct suite_bus b;
@@ -583,20 +612,23 @@ static void test_polling(void)
     CHECK(cb.calls == 1u && cb.in_handler == 0u && dma_bench_written() == 256u);
     unmap_both(&b);
     CHECK(arrived(256u, 320u));
-    /* an error */
+    /* an error
+     * 오류 */
     b = map_both(256u);
     dma_bench_fail(b.dst + 128u, 4u);
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 1u, 0u) == KW_OK && kw_dma_wait(DMA, MEM_CHAN, 10000u) == KW_EIO);
     dma_bench_fail(0u, 0u);
     unmap_both(&b);
-    /* it had ended when the time was up already */
+    /* it had ended when the time was up already
+     * 시간이 다 됐을 때는 이미 끝났다. */
     b = map_both(256u);
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
     dma_bench_run();
     CHECK(kw_dma_wait(DMA, MEM_CHAN, 0u) == KW_OK);
     unmap_both(&b);
     CHECK(arrived(256u, 320u));
-    /* a peripheral that never asks */
+    /* a peripheral that never asks
+     * 요청을 한 번도 올리지 않는 주변 장치 */
     b = map_both(64u);
     cb_clear();
     CHECK(launch(DEV_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, 0u) == KW_OK);
@@ -607,7 +639,7 @@ static void test_polling(void)
     CHECK(dt >= 700u && dt <= 700u + KW_CFG_DMA_TIMEOUT_US && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_OK);
     dmadev_requests(&dma_bench_dev, 1, 0);
     dma_bench_run();
-    CHECK(cb.calls == 0u && dma_bench_written() == 0u);     /* the hardware is off, too */
+    CHECK(cb.calls == 0u && dma_bench_written() == 0u);     /* the hardware is off, too / 하드웨어도 꺼졌다. */
     unmap_both(&b);
     CHECK(kw_dma_release(DMA, MEM_CHAN) == KW_OK && kw_dma_wait(DMA, MEM_CHAN, 5u) == KW_EINVAL);
     unclaim(MEM_CHAN);
@@ -615,13 +647,15 @@ static void test_polling(void)
     finish();
 }
 
-/* ---- C12: a register interface that breaks at any access of the probe, the start and the stop ------------------ */
+/* ---- C12: a register interface that breaks at any access of the probe, the start and the stop ------------------
+ * C12. probe와 시작, 정지의 어느 접근에서든 레지스터 인터페이스가 고장 나는 경우 */
 static int answer_ok(int r)
 {
     return r == KW_OK || r == KW_ENODEV || r == KW_EIO || r == KW_EBUSY || r == KW_ETIMEOUT || r == KW_EINVAL;
 }
 
-/* One life of the controller with the fault. complete: the transfer has ended when the stop comes. Returns its accesses. */
+/* One life of the controller with the fault. complete: the transfer has ended when the stop comes. Returns its accesses.
+ * 장애가 있는 컨트롤러의 수명 주기 한 번. complete이면 정지를 호출할 때 전송이 끝난 상태다. 접근 횟수를 반환한다. */
 static uint32_t faulty_life(enum dma_bench_fault what, uint32_t n, int complete)
 {
     const uint32_t limit = KW_CFG_DMA_TIMEOUT_US + dma_bench_caps.extra_us;
@@ -641,12 +675,14 @@ static uint32_t faulty_life(enum dma_bench_fault what, uint32_t n, int complete)
         CHECK(answer_ok(kw_dev_error(DMA)));
         total = dma_bench_accesses();
     } else if ((r = kw_dma_request(DMA, MEM_CHAN, 0u, done, &cb)) != KW_OK) {
-        CHECK(r == KW_EINVAL && what != DMA_FAULT_NONE);    /* the probe saw a controller without this channel */
+        CHECK(r == KW_EINVAL && what != DMA_FAULT_NONE);    /* the probe saw a controller without this channel
+                                                             * probe가 확인한 컨트롤러에는 이 채널이 없었다. */
         total = dma_bench_accesses();
     } else {
         b = map_both(64u * 4u);
         dma_bench_step(0u);
-        dma_bench_hold(1);                                  /* the time of the call alone, without a handler behind it */
+        dma_bench_hold(1);                                  /* the time of the call alone, without a handler behind it
+                                                             * 뒤따르는 핸들러를 뺀 호출 자체의 시간 */
         t0 = kw_sim_time_us();
         r = launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 1u, 0u);
         CHECK(answer_ok(r) && kw_sim_time_us() - t0 <= limit);
@@ -655,7 +691,7 @@ static uint32_t faulty_life(enum dma_bench_fault what, uint32_t n, int complete)
         else
             dma_bench_step(8u);
         if (complete)
-            dma_bench_hold(0);                              /* the handler meets the fault */
+            dma_bench_hold(0);                              /* the handler meets the fault / 핸들러가 장애를 만난다. */
         s = KW_OK;
         if (r == KW_OK) {
             dma_bench_hold(1);
@@ -667,7 +703,9 @@ static uint32_t faulty_life(enum dma_bench_fault what, uint32_t n, int complete)
         dma_bench_hold(0);
         kw_sim_time_advance(10u);
         CHECK(kw_irq_spurious <= KW_DT_NUM_IRQS && strstr(kw_sim_last_violation(), "storm") == NULL);
-        dma_bench_fault(DMA_FAULT_NONE, 0u);                /* it works again: a stop that was not confirmed can be now */
+        dma_bench_fault(DMA_FAULT_NONE, 0u);                /* it works again: a stop that was not confirmed can be now
+                                                             * 다시 동작하므로 이전에 확인하지 못한 정지를 이제는 확인할 수
+                                                             * 있다. */
         if (s == KW_ETIMEOUT) {
             CHECK(kw_sim_dma_live() >= own_maps + 2u);
             s = kw_dma_stop(DMA, MEM_CHAN, &left);
@@ -679,7 +717,8 @@ static uint32_t faulty_life(enum dma_bench_fault what, uint32_t n, int complete)
         CHECK(kw_dma_release(DMA, MEM_CHAN) == KW_OK);
     }
     dma_bench_run();
-    CHECK(dma_bench_refused() == 0u);                       /* no access outside a live mapping, ever */
+    CHECK(dma_bench_refused() == 0u);                       /* no access outside a live mapping, ever
+                                                             * 유효한 매핑 밖에는 한 번도 접근하지 않는다. */
     dma_bench_fault(DMA_FAULT_NONE, 0u);
     return total;
 }
@@ -707,7 +746,8 @@ static void test_faults(void)
     CHECK(alive != 0u && dead != 0u);
 }
 
-/* ---- C13: suspend and resume -------------------------------------------------------------------------------- */
+/* ---- C13: suspend and resume --------------------------------------------------------------------------------
+ * C13. 절전 진입과 복귀 */
 static void test_suspend(void)
 {
     struct suite_bus b;
@@ -719,21 +759,24 @@ static void test_suspend(void)
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
     CHECK(kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(DMA) && kw_dma_status(DMA, MEM_CHAN, NULL) == KW_DMA_BUSY);
     dma_bench_run();
-    CHECK(cb.calls == 1u && cb.status == KW_OK);            /* the refusal did not disturb it */
+    CHECK(cb.calls == 1u && cb.status == KW_OK);            /* the refusal did not disturb it / 거부해도 영향이 없었다. */
     CHECK(kw_pm_suspend() == KW_OK && kw_dev_state(DMA) == KW_DEV_SUSPENDED);
     dma_bench_fault(DMA_FAULT_NONE, 0u);
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_ENODEV);
     CHECK(kw_dma_poll(DMA) == 0 && kw_dma_stop(DMA, MEM_CHAN, NULL) == KW_OK && kw_dma_status(DMA, MEM_CHAN, NULL) == KW_OK);
     CHECK(kw_dma_request(DMA, DEV_CHAN, 0u, done, &cb) == KW_ENODEV);
-    CHECK(DMA->drv->isr(DMA) == 0);                         /* a poll that has seen it ready just before */
-    CHECK(dma_bench_accesses() == 0u);                      /* its clock may be off */
+    CHECK(DMA->drv->isr(DMA) == 0);                         /* a poll that has seen it ready just before
+                                                             * 직전에 준비 상태를 확인한 폴링 */
+    CHECK(dma_bench_accesses() == 0u);                      /* its clock may be off / 클록이 꺼져 있을 수 있다. */
     CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(DMA));
     unmap_both(&b);
-    works(MEM_CHAN, KW_DMA_MEM_TO_MEM);                     /* the channel is still this consumer's */
+    works(MEM_CHAN, KW_DMA_MEM_TO_MEM);                     /* the channel is still this consumer's
+                                                             * 이 사용자가 여전히 채널을 소유한다. */
     finish();
 }
 
-/* A failed resume leaves the clock off. Unbind still has to release permanent mappings. */
+/* A failed resume leaves the clock off. Unbind still has to release permanent mappings.
+ * 복귀 실패 뒤에는 클록이 꺼진 채 남는다. 그래도 연결을 해제할 때 영구 매핑을 풀어야 한다. */
 void test_failed_resume_remove(void)
 {
     fresh(0u, 0u);
@@ -745,8 +788,10 @@ void test_failed_resume_remove(void)
     CHECK(dma_bench_accesses() == 0u);
 }
 
-/* ---- C22: the interrupt of a completion that a stop or a poll has consumed ---------------------------------------- */
-/* The interrupt controller has latched it, and the handler comes when there is nothing left to do. */
+/* ---- C22: the interrupt of a completion that a stop or a poll has consumed ----------------------------------------
+ * C22. 정지나 폴링이 이미 처리한 완료 인터럽트 */
+/* The interrupt controller has latched it, and the handler comes when there is nothing left to do.
+ * 인터럽트 컨트롤러가 이미 래치했으므로 할 일이 없어진 뒤에 핸들러가 실행된다. */
 static void latched(void)
 {
     uint32_t line;
@@ -763,7 +808,8 @@ static void test_latched(void)
     fresh(0u, 0u);
     claim(MEM_CHAN, 0u);
     b = map_both(64u);
-    for (i = 0u; i < 300u; i++) {                           /* the driver core masks a line after 100 runs for nothing */
+    for (i = 0u; i < 300u; i++) {                           /* the driver core masks a line after 100 runs for nothing
+                                                             * 할 일 없이 100번 실행되면 드라이버 코어가 선을 마스킹한다. */
         dma_bench_hold(1);
         cb_clear();
         CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
@@ -772,14 +818,15 @@ static void test_latched(void)
             CHECK(kw_dma_stop(DMA, MEM_CHAN, &left) == KW_OK && left == 0u && cb.calls == 0u);
         else
             CHECK(kw_dma_poll(DMA) == 1 && cb.calls == 1u);
-        CHECK(kw_dma_poll(DMA) == 0);                       /* says what it has done itself */
+        CHECK(kw_dma_poll(DMA) == 0);                       /* says what it has done itself / 자신이 직접 처리한 일만 보고한다. */
         latched();
         dma_bench_hold(0);
     }
     CHECK(kw_irq_spurious == 0u);
     unmap_both(&b);
     works(MEM_CHAN, KW_DMA_MEM_TO_MEM);
-    for (i = 0u; i < 100u; i++)                             /* a line that fires for nothing is masked as ever */
+    for (i = 0u; i < 100u; i++)                             /* a line that fires for nothing is masked as ever
+                                                             * 불필요하게 인터럽트가 발생하는 선은 이전처럼 마스킹한다. */
         latched();
     CHECK(kw_irq_spurious == 1u);
     dma_bench_hold(0);
@@ -787,7 +834,8 @@ static void test_latched(void)
     finish();
 }
 
-/* ---- C14: rings ----------------------------------------------------------------------------------------------- */
+/* ---- C14: rings -----------------------------------------------------------------------------------------------
+ * C14. 링 */
 #if KW_CFG_DMA_CYCLIC
 #define RING 64u
 static void ring_feed(uint32_t units)
@@ -801,7 +849,8 @@ static void ring_feed(uint32_t units)
         }
         dma_bench_run();
         if (dmadev_feed(&dma_bench_dev, data, 1u) == 0u)
-            break;                                          /* the controller takes nothing: the checks behind this fail */
+            break;                                          /* the controller takes nothing: the checks behind this fail
+                                                             * 컨트롤러가 아무것도 받지 않아 뒤의 검사가 실패한다. */
         units--;
     }
     dma_bench_run();
@@ -820,7 +869,8 @@ static void test_ring(void)
     claim(DEV_CHAN, dma_bench_caps.dev_req);
     b = map_both(RING * 4u);
     CHECK(launch(DEV_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, KW_DMA_F_CYCLIC) == KW_OK);
-    dmadev_shape(&dma_bench_dev, 4u, 16u, 1u);              /* without what launch() has put in */
+    dmadev_shape(&dma_bench_dev, 4u, 16u, 1u);              /* without what launch() has put in
+                                                             * launch()가 넣은 것은 제외한다. */
     ring_feed(200u);
     CHECK(cb.calls == 3u && cb.in_handler == 3u && cb.status == KW_OK && dma_bench_written() == 800u);
     CHECK(kw_dma_status(DMA, DEV_CHAN, &left) == KW_DMA_BUSY && left == (3u * RING + RING - 200u) * 4u);
@@ -841,7 +891,8 @@ static void test_ring(void)
     CHECK(cb.calls == 0u && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_OK);
     unmap_both(&b);
     works(DEV_CHAN, KW_DMA_DEV_TO_MEM);
-    /* an error ends a ring */
+    /* an error ends a ring
+     * 오류가 나면 링이 끝난다. */
     b = map_both(RING * 4u);
     dma_bench_fail(b.dst + 4u * 9u, 4u);
     CHECK(launch(DEV_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, KW_DMA_F_CYCLIC) == KW_OK);
@@ -854,8 +905,10 @@ static void test_ring(void)
 static void test_ring(void) { }
 #endif
 
-/* ---- C15: hardware that does not stop ---------------------------------------------------------------------------- */
-/* A receive that waits for data, on hardware that confirms no stop. */
+/* ---- C15: hardware that does not stop ----------------------------------------------------------------------------
+ * C15. 멈추지 않는 하드웨어 */
+/* A receive that waits for data, on hardware that confirms no stop.
+ * 어떤 정지도 확인해 주지 않는 하드웨어에서 데이터를 기다리는 수신 */
 static struct suite_bus hang(void)
 {
     struct suite_bus b;
@@ -879,7 +932,8 @@ static void test_stuck(void)
     CHECK(kw_sim_time_us() - t0 <= KW_CFG_DMA_TIMEOUT_US + dma_bench_caps.extra_us);
     CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_DMA_BUSY && kw_dma_request(DMA, DEV_CHAN, 0u, done, &cb) == KW_EBUSY);
 #if KW_CFG_MODULES
-    /* the unload of a module sees it, too, and has to come again: the channel stays this owner's */
+    /* the unload of a module sees it, too, and has to come again: the channel stays this owner's
+     * 모듈을 내리는 쪽에서도 이 상태가 보여 다시 시도해야 한다. 채널은 이 소유자에게 계속 속한다. */
     CHECK(kw_dma_purge((uintptr_t)&cb, (uintptr_t)&cb + sizeof cb) == 1u);
     CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_DMA_BUSY && DMA->state->refs == 1u);
 #endif
@@ -891,7 +945,9 @@ static void test_stuck(void)
 }
 
 /* A channel that is released while it does not stop belongs to nobody, and its old owner never hears of it again. The next
- * request takes it over as soon as the hardware has stopped. */
+ * request takes it over as soon as the hardware has stopped.
+ * 멈추지 않는 채널을 반납하면 소유자가 없어지며 이전 소유자는 그 뒤로 통지를 받지 않는다. 하드웨어가 멈추는 즉시 다음 요청이
+ * 채널을 인계받는다. */
 static uint32_t second_calls;
 static void second(void *arg, int status) { second_calls += arg == &second_calls && status == KW_OK; }
 
@@ -920,7 +976,8 @@ static void test_lost(void)
     for (data = 0u; data < 2u; data++) {
         b = hang();
         lose();
-        if (data != 0u) {                       /* the peripheral asks again, against the rule: whatever the channel makes of it */
+        if (data != 0u) {                       /* the peripheral asks again, against the rule: whatever the channel makes of it
+                                                 * 주변 장치가 규칙을 어기고 다시 요청한다. 채널이 어떻게 처리해도 된다. */
             dmadev_requests(&dma_bench_dev, 1, 0);
             dma_bench_run();
         }
@@ -931,7 +988,8 @@ static void test_lost(void)
         CHECK(cb.calls == 0u && DMA->state->refs == 1u);
         second_calls = 0u;
         CHECK(kw_dma_request(DMA, DEV_CHAN, dma_bench_caps.dev_req, second, &second_calls) == KW_OK && DMA->state->refs == 1u);
-        CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_OK);     /* and the new owner sees nothing of the last transfer */
+        CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_OK);     /* and the new owner sees nothing of the last transfer
+                                                                 * 새 소유자는 이전 전송의 영향을 받지 않는다. */
         unmap_both(&b);
         c = map_both(len);
         CHECK(launch(DEV_CHAN, KW_DMA_DEV_TO_MEM, &c, 4u, 1u, 0u) == KW_OK);
@@ -942,7 +1000,8 @@ static void test_lost(void)
         finish();
     }
 #if KW_CFG_MODULES
-    /* the unload of the module that was its owner: the channel counts as long as the hardware has not stopped */
+    /* the unload of the module that was its owner: the channel counts as long as the hardware has not stopped
+     * 이전 소유자였던 모듈을 내린다. 하드웨어가 멈출 때까지 이 채널도 센다. */
     b = hang();
     lose();
     CHECK(kw_dma_purge((uintptr_t)&cb, (uintptr_t)&cb + sizeof cb) == 1u && DMA->state->refs == 1u);
@@ -955,7 +1014,8 @@ static void test_lost(void)
 #endif
 }
 
-/* ---- C16, C17: another IP at the address; a derived chip with fewer channels ------------------------------------------ */
+/* ---- C16, C17: another IP at the address; a derived chip with fewer channels ------------------------------------------
+ * C16, C17. 같은 주소에 있는 다른 IP와 채널 수가 적은 파생 칩 */
 static void test_absent(void)
 {
     static const enum dma_bench_fault what[] = { DMA_FAULT_ZEROS, DMA_FAULT_ONES, DMA_FAULT_OTHER };
@@ -988,7 +1048,8 @@ static void test_fewer_channels(void)
         }
         works(DEV_CHAN, KW_DMA_DEV_TO_MEM);
         finish();
-        /* the consumer that names the missing channel fails, and leaves nothing claimed */
+        /* the consumer that names the missing channel fails, and leaves nothing claimed
+         * 없는 채널을 지정한 사용자는 실패하며 확보한 채널을 남기지 않는다. */
         fresh(1u, DMATEST_DEV | DMATEST_MEM);
         CHECK(kw_dev_state(&kw_dev_dmatest0) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dmatest0) == KW_EINVAL);
         CHECK(DMA->state->refs == 0u && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_EINVAL);
@@ -996,17 +1057,20 @@ static void test_fewer_channels(void)
     finish();
 }
 
-/* ---- C18, C19: the consumer as dma.h describes it ---------------------------------------------------------------------- */
+/* ---- C18, C19: the consumer as dma.h describes it ----------------------------------------------------------------------
+ * C18, C19. dma.h에서 설명한 사용자 */
 static struct dmatest_data *consumer(void) { return kw_dev_dmatest0.data; }
 
-/* A world with the consumer, and `units` units waiting for it. */
+/* A world with the consumer, and `units` units waiting for it.
+ * 사용자와 이를 기다리는 `units`개 단위가 있는 환경 */
 static void consumer_world(uint32_t variant, uint32_t units)
 {
     uint32_t i;
 
     fresh(variant, DMATEST_DEV);
     CHECK(kw_dev_is_ready(&kw_dev_dmatest0));
-    dmadev_shape(&dma_bench_dev, 4u, DMADEV_DEPTH_MAX, dma_bench_dev.threshold);  /* as the driver set it */
+    dmadev_shape(&dma_bench_dev, 4u, DMADEV_DEPTH_MAX, dma_bench_dev.threshold);  /* as the driver set it
+         * 드라이버가 설정한 대로 */
     for (i = 0; i < 1024u; i++)
         src[i] = (uint8_t)(i * 11u + (i >> 8) + 3u);
     memset(dst, EMPTY, 1024u);
@@ -1014,7 +1078,8 @@ static void consumer_world(uint32_t variant, uint32_t units)
 }
 
 static uint32_t fail_unit;
-static void fail_there(void *arg)           /* at the first register access of the start: the buffer is mapped */
+static void fail_there(void *arg)           /* at the first register access of the start: the buffer is mapped
+                                             * 시작 과정에서 첫 레지스터에 접근할 때 버퍼가 매핑돼 있다. */
 {
     (void)arg;
     dma_bench_fail(consumer()->bus + 4u * fail_unit, 4u);
@@ -1031,11 +1096,13 @@ static void consumer_error(uint32_t unit, int hold, int blind)
     kw_sim_at_access(1u, fail_there, NULL);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 20000u, &left) == KW_EIO && left == 256u);
     CHECK(consumer()->callbacks == !blind && kw_sim_dma_live() == own_maps);
-    /* the next operation starts from nothing */
+    /* the next operation starts from nothing
+     * 다음 동작은 빈 상태에서 시작한다. */
     dma_bench_fail(0u, 0u);
     dma_bench_hold(0);
     dmatest_blind = 0;
-    dmadev_shape(&dma_bench_dev, 4u, DMADEV_DEPTH_MAX, dma_bench_dev.threshold);  /* as the driver set it */
+    dmadev_shape(&dma_bench_dev, 4u, DMADEV_DEPTH_MAX, dma_bench_dev.threshold);  /* as the driver set it
+         * 드라이버가 설정한 대로 */
     CHECK(dmadev_feed(&dma_bench_dev, src, 64u) == 64u);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 20000u, &left) == KW_OK && left == 0u && arrived(256u, 320u));
     finish();
@@ -1057,14 +1124,16 @@ static void test_consumer(void)
     consumer_error(20u, 0, 0);
 
     /* the data stop halfway, in the middle of a burst: the controller waits for the units that are missing, because the
-     * threshold of the peripheral is the burst */
+     * threshold of the peripheral is the burst
+     * 데이터가 절반쯤에서 버스트 중간에 끊긴다. 주변 장치의 임계값이 버스트 크기라 컨트롤러는 모자란 단위를 기다린다. */
     consumer_world(0u, 35u);
     whole = 35u - 35u % consumer()->burst;
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 20000u, &left) == KW_ETIMEOUT && left == 4u * (64u - whole));
     CHECK(consumer()->callbacks == 0u && arrived(4u * whole, 320u) && kw_sim_dma_live() == own_maps);
     finish();
 
-    consumer_world(0u, 64u);                /* complete, but nobody has served the interrupt when the time is up */
+    consumer_world(0u, 64u);                /* complete, but nobody has served the interrupt when the time is up
+                                             * 완료됐지만 시간이 다 됐을 때까지 아무도 인터럽트를 처리하지 않았다. */
     dma_bench_hold(1);
     dmatest_blind = 1;
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 5000u, &left) == KW_OK && left == 0u);
@@ -1073,7 +1142,7 @@ static void test_consumer(void)
     CHECK(consumer()->callbacks == 0u && arrived(256u, 320u) && kw_sim_dma_live() == own_maps);
     finish();
 
-    consumer_world(0u, 0u);                 /* the peripheral ends the operation */
+    consumer_world(0u, 0u);                 /* the peripheral ends the operation / 주변 장치가 동작을 끝낸다. */
     kw_sim_at_access(1u, device_error, NULL);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 20000u, &left) == KW_EIO && left == 256u && consumer()->callbacks == 0u);
     CHECK(kw_sim_time_us() < 20000u);
@@ -1087,9 +1156,11 @@ static void test_consumer_stuck(void)
     consumer_world(0u, 0u);
     dma_bench_stuck(1);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 5000u, &left) == KW_EIO && left == 256u);
-    /* the buffer is the caller's again, and the channel is nobody's */
+    /* the buffer is the caller's again, and the channel is nobody's
+     * 버퍼는 다시 호출자 소유이고 채널은 소유자가 없다. */
     CHECK(kw_sim_dma_live() == own_maps && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_EINVAL && DMA->state->refs == 1u);
-    CHECK(dmadev_feed(&dma_bench_dev, src, 64u) == 64u);        /* the data comes too late: nobody asks for it */
+    CHECK(dmadev_feed(&dma_bench_dev, src, 64u) == 64u);        /* the data comes too late: nobody asks for it
+                                                                 * 데이터가 너무 늦게 와 아무도 요청하지 않는다. */
     dma_bench_run();
     CHECK(dma_bench_refused() == 0u && dma_bench_written() == 0u && kw_sim_violations == 0u);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst + 512, 64u, 5000u, &left) == KW_ENOTSUP && left == 256u);
@@ -1102,7 +1173,8 @@ static void test_consumer_stuck(void)
     finish();
 }
 
-/* ---- C20: the burst is what this build has --------------------------------------------------------------------------------- */
+/* ---- C20: the burst is what this build has ---------------------------------------------------------------------------------
+ * C20. 이 빌드가 지원하는 버스트 사용 */
 static void test_burst(void)
 {
     uint32_t variant, width, want, b, best, bad, left;
@@ -1117,14 +1189,16 @@ static void test_burst(void)
                 bad += kw_dma_burst(DMA, width, want) != best;
             }
         CHECK(bad == 0u);
-        /* the same consumer on both builds, with the threshold that fits */
+        /* the same consumer on both builds, with the threshold that fits
+         * 두 빌드에서 같은 사용자가 각각 맞는 임계값을 쓴다. */
         CHECK(consumer()->burst == kw_dma_burst(DMA, 4u, DMATEST_DEPTH / 2u));
         CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 20000u, &left) == KW_OK && left == 0u && arrived(256u, 320u));
         finish();
     }
 }
 
-/* ---- C21: a module that goes ------------------------------------------------------------------------------------------------ */
+/* ---- C21: a module that goes ------------------------------------------------------------------------------------------------
+ * C21. 모듈을 내릴 때 */
 #if KW_CFG_MODULES
 static void other_done(void *arg, int status) { (void)arg; (void)status; }
 
@@ -1139,14 +1213,15 @@ static void test_purge(void)
     b = map_both(256u);
     dma_bench_step(0u);
     CHECK(kw_dma_purge(lo, hi) == 0u);
-    /* its argument lies in the module; at the first and at the last byte of the block */
+    /* its argument lies in the module; at the first and at the last byte of the block
+     * 인자가 모듈 안에 있다. 블록의 첫 바이트와 마지막 바이트에서 검사한다. */
     CHECK(kw_dma_request(DMA, MEM_CHAN, 0u, other_done, module) == KW_OK);
     CHECK(kw_dma_request(DMA, DEV_CHAN, 0u, NULL, (char *)module + sizeof module - 1u) == KW_OK);
     if (third < dma_bench_caps.nchan && third != MEM_CHAN)
         claim(third, 0u);
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
     CHECK(kw_dma_purge(hi, hi + 4u) == 0u && kw_dma_status(DMA, MEM_CHAN, NULL) == KW_DMA_BUSY);
-    CHECK(kw_dev_cb_purge(lo, hi) == 2u);                   /* what the module loader calls */
+    CHECK(kw_dev_cb_purge(lo, hi) == 2u);                   /* what the module loader calls / 모듈 로더가 호출하는 함수 */
     CHECK(DMA->state->refs == (claimed != 0u) && kw_dma_status(DMA, MEM_CHAN, NULL) == KW_EINVAL);
     CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_EINVAL && kw_dma_purge(lo, hi) == 0u);
     unmap_both(&b);
@@ -1154,7 +1229,8 @@ static void test_purge(void)
     CHECK(dma_bench_written() == 0u && dma_bench_refused() == 0u);
     if (claimed != 0u)
         works(third, KW_DMA_MEM_TO_MEM);
-    /* its callback lies in the module; a free slot that still names it is nobody's */
+    /* its callback lies in the module; a free slot that still names it is nobody's
+     * 콜백이 모듈 안에 있다. 아직 해당 콜백을 가리켜도 빈 slot에는 소유자가 없다. */
     CHECK(kw_dma_request(DMA, MEM_CHAN, 0u, other_done, &other) == KW_OK);
     CHECK(kw_dma_purge((uintptr_t)other_done, (uintptr_t)other_done + 2u) == 1u);
     CHECK(kw_dma_purge((uintptr_t)other_done, (uintptr_t)other_done + 2u) == 0u && DMA->state->refs == (claimed != 0u));
@@ -1165,7 +1241,8 @@ static void test_purge(void)
 static void test_purge(void) { }
 #endif
 
-/* ---- a start, a stop and a release that meet each other ------------------------------------------------------------------------ */
+/* ---- a start, a stop and a release that meet each other ------------------------------------------------------------------------
+ * 시작, 정지, 반납이 겹칠 때 */
 static void test_release(void)
 {
     struct suite_bus b;
@@ -1176,17 +1253,20 @@ static void test_release(void)
     dma_bench_step(0u);
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
     dma_bench_step(3u);
-    CHECK(kw_dma_release(DMA, MEM_CHAN) == KW_OK && DMA->state->refs == 0u);    /* it runs: stopped first */
+    CHECK(kw_dma_release(DMA, MEM_CHAN) == KW_OK && DMA->state->refs == 0u);    /* it runs: stopped first
+         * 동작 중이라 먼저 멈춘다. */
     unclaim(MEM_CHAN);
     unmap_both(&b);
     dma_bench_run();
     CHECK(cb.calls == 0u && dma_bench_refused() == 0u);
-    /* the next owner sees nothing of the last one */
+    /* the next owner sees nothing of the last one
+     * 다음 소유자에게 이전 전송의 흔적이 보이지 않는다. */
     claim(MEM_CHAN, 0u);
     CHECK(kw_dma_status(DMA, MEM_CHAN, NULL) == KW_OK);
     works(MEM_CHAN, KW_DMA_MEM_TO_MEM);
     finish();
-    /* the same without a callback */
+    /* the same without a callback
+     * 콜백 없이도 같은 테스트를 한다. */
     fresh(0u, 0u);
     CHECK(kw_dma_request(DMA, MEM_CHAN, 0u, NULL, NULL) == KW_OK);
     b = map_both(256u);

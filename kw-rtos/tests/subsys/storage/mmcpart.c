@@ -1,4 +1,5 @@
-/* Driver of the test host "kw,sim-mmcpart": a device of class mmc that is ready and does nothing. */
+/* Driver of the test host "kw,sim-mmcpart": a device of class mmc that is ready and does nothing.
+ * 테스트 호스트 "kw,sim-mmcpart"의 드라이버다. 준비 상태이며 아무 동작도 하지 않는 mmc 클래스 장치다. */
 #include <kw/drivers/mmc.h>
 #include <kw/dtcfg/mmcpart.h>
 

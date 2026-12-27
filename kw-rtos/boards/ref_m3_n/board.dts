@@ -1,7 +1,8 @@
 /*
  * TEMPORARY example of a derived board (placeholder): ref_m3 without eMMC. The four boot slots lie in the SPI NOR, at the places
  * of the boot contract, in front of the partition of the application. Only the differences.
- */
+ * 임시 파생 보드 예제로 ref_m3에서 eMMC를 뺐다. 부팅 slot 4개는 부팅 계약에 정한 대로 SPI NOR의 애플리케이션 파티션 앞에 둔다.
+ * 차이점만 적는다. */
 #include <ref_m3/board.dts>
 
 &emmc_dw {
@@ -11,7 +12,8 @@
 
 &nor0 {
 	partitions {
-		/delete-node/ partition@100000;		/* written again behind the slots: partitions stand in their order */
+		/delete-node/ partition@100000;		/* written again behind the slots: partitions stand in their order
+                                                         * 파티션을 순서대로 두기 위해 slot 뒤에 다시 쓴다. */
 
 		partition@0 {
 			label = "bl1-a";

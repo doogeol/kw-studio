@@ -6,6 +6,7 @@ rule is easy to get wrong.  Nothing here may import the simulator.
 
 M32 = 0xFFFFFFFF
 DATA, DATA_SIZE = 0x20001000, 0x400                 # the window of RAM an instruction case may touch
+                                                    # 명령 테스트 사례가 접근할 수 있는 RAM 구간
 CONDITIONS = ('eq', 'ne', 'cs', 'cc', 'mi', 'pl', 'vs', 'vc', 'hi', 'ls', 'ge', 'lt', 'gt', 'le')
 
 

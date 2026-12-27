@@ -3,7 +3,11 @@
  *
  * One host mutex guards all bus state and is held while a model callback runs, so models need no locking. The hooks of
  * kw_sim_at_access() and kw_sim_watch() and the platform's interrupt poll run after the access, without the mutex: they
- * may use the bus. */
+ * may use the bus.
+ * 호스트 시뮬레이션용 레지스터 버스다. 접근 검사, 레벨 인터럽트 라인, 가상 시간, 섀도 버퍼를 쓰는 DMA 매핑을 제공한다.
+ * kw_sim_bus.h를 참고한다. 시뮬레이션의 arch 컴포넌트이며 커널 함수를 호출하지 않는다. 호스트 mutex 하나가 버스 상태 전체를
+ * 보호하고 모델 콜백 실행 중에도 유지되므로 모델에는 잠금이 필요 없다. kw_sim_at_access()와 kw_sim_watch()의 훅 및 플랫폼의
+ * 인터럽트 폴링은 접근 후 mutex 없이 실행하므로 버스를 쓸 수 있다. */
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
@@ -19,7 +23,8 @@
 #define MAX_LINES   64
 #define MAX_REQS    64
 #define MAX_MAPS    16
-#define MAP_BASE    0x80000000u     /* bus addresses of mapped DMA buffers: 16 windows of 16 MiB */
+#define MAP_BASE    0x80000000u     /* bus addresses of mapped DMA buffers: 16 windows of 16 MiB
+                                     * 매핑된 DMA 버퍼용 버스 주소다. 16 MiB 구간 16개다. */
 #define MAP_SPAN    0x01000000u
 #define STORM_LIMIT 1000u
 #define TRACE_LEN   64u
@@ -29,20 +34,25 @@ static const struct kw_sim_region *regions[MAX_REGIONS];
 static uint32_t nregions;
 static uint64_t now_us, naccess;
 static uint8_t level[MAX_LINES], latched[MAX_LINES], enabled[MAX_LINES], req_level[MAX_REQS];
-static uint32_t storm_count[MAX_LINES];         /* deliveries since the level was low or the line was raised last */
-static int running = -1;                        /* line that kw_sim_irq_next() returned last: its handler may be running */
+static uint32_t storm_count[MAX_LINES];         /* deliveries since the level was low or the line was raised last
+                                                 * 마지막으로 레벨이 낮았거나 라인을 올린 뒤부터 전달한 횟수다. */
+static int running = -1;                        /* line that kw_sim_irq_next() returned last: its handler may be running
+                                                 * kw_sim_irq_next()가 마지막으로 반환한 라인이다. 핸들러가 실행 중일 수 있다. */
 uint32_t kw_sim_violations;
 static char last[200];
 
-static struct map { uint8_t *buf, *shadow; uint32_t len; int dir; int live, cpu; } maps[MAX_MAPS];     /* cpu: a part is synced for it */
+static struct map { uint8_t *buf, *shadow; uint32_t len; int dir; int live, cpu; } maps[MAX_MAPS];     /* cpu: a part is synced for it
+     * cpu를 위해 일부 구간을 동기화했다. */
 static uint32_t next_map;
-static const struct kw_sim_ram *rams;           /* what a device reaches; nrams 0: everything */
+static const struct kw_sim_ram *rams;           /* what a device reaches; nrams 0: everything
+                                                 * 장치가 접근할 수 있는 영역이다. nrams가 0이면 전체다. */
 static uint32_t nrams;
-static uintptr_t code_start, code_end;          /* what no device writes */
-static int any_ram;                             /* kw_sim_dma_any() */
+static uintptr_t code_start, code_end;          /* what no device writes / 어떤 장치도 쓰지 않는 영역 */
+static int any_ram;                             /* kw_sim_dma_any() / kw_sim_dma_any()용 */
 
-static const struct kw_sim_region *ticking;     /* region whose tick() runs now: the only one that may master the bus */
-static int mastering;                           /* a bus master access is in progress */
+static const struct kw_sim_region *ticking;     /* region whose tick() runs now: the only one that may master the bus
+                                                 * 지금 tick()이 실행 중인 영역이다. 이 영역만 버스 마스터가 될 수 있다. */
+static int mastering;                           /* a bus master access is in progress / 버스 마스터 접근이 진행 중이다. */
 
 static void (*irq_poll)(void);
 static uint64_t hook_at;
@@ -52,7 +62,7 @@ static void (*watch_fn)(void *arg, uintptr_t addr, uint32_t width, uint32_t valu
 static void *watch_arg;
 static struct { uintptr_t addr; uint32_t value; uint8_t width, is_write; } trace[TRACE_LEN];
 
-static void violation(const char *what, uintptr_t a, uint32_t b)       /* mutex held */
+static void violation(const char *what, uintptr_t a, uint32_t b)       /* mutex held / mutex를 잡은 상태다. */
 {
     kw_sim_violations++;
     snprintf(last, sizeof last, "%s (0x%lx, %u) at access %llu, time %llu us", what, (unsigned long)a, b,
@@ -68,7 +78,8 @@ void kw_sim_violation(const char *what, uintptr_t a, uint32_t b)
 
 const char *kw_sim_last_violation(void) { return last; }
 
-/* "Interrupts may be pending now": the platform decides whether to take them. Without the mutex. */
+/* "Interrupts may be pending now": the platform decides whether to take them. Without the mutex.
+ * 인터럽트가 대기 중일 수 있음을 알린다. 처리 여부는 플랫폼이 정한다. mutex 없이 호출한다. */
 static void poll_irqs(void)
 {
     void (*poll)(void);
@@ -178,8 +189,10 @@ void kw_sim_trace_dump(void)
                 trace[i % TRACE_LEN].value);
 }
 
-/* ---- register accesses ------------------------------------------------------- */
-static const struct kw_sim_region *route(uintptr_t addr, uint32_t width, const char *what)     /* mutex held */
+/* ---- register accesses -------------------------------------------------------
+ * 레지스터 접근 */
+static const struct kw_sim_region *route(uintptr_t addr, uint32_t width, const char *what)     /* mutex held
+     * mutex를 잡은 상태다. */
 {
     uint32_t i;
 
@@ -194,7 +207,8 @@ static const struct kw_sim_region *route(uintptr_t addr, uint32_t width, const c
     return NULL;
 }
 
-/* After an access, without the mutex: the hooks, then pending interrupts. */
+/* After an access, without the mutex: the hooks, then pending interrupts.
+ * 접근 후 mutex를 풀고 훅을 먼저 실행한 뒤 대기 중인 인터럽트를 처리한다. */
 static void after_access(uintptr_t addr, uint32_t width, uint32_t value, int is_write, uint64_t n)
 {
     void (*fn)(void *arg) = NULL;
@@ -252,8 +266,10 @@ void kw_sim_bus_write(uintptr_t addr, uint32_t width, uint32_t value)
     after_access(addr, width, value, 1, n);
 }
 
-/* ---- interrupt lines ----------------------------------------------------------- */
-static void env_irq_set(void *host, uint32_t line, int lvl)     /* called by a model: mutex held */
+/* ---- interrupt lines -----------------------------------------------------------
+ * 인터럽트 라인 */
+static void env_irq_set(void *host, uint32_t line, int lvl)     /* called by a model: mutex held
+                                                                 * 모델이 mutex를 잡은 상태에서 호출한다. */
 {
     (void)host;
     if (line >= MAX_LINES) {
@@ -280,7 +296,8 @@ void kw_sim_irq_raise(uint32_t line)
     pthread_mutex_lock(&bus_mu);
     if (line < MAX_LINES) {
         latched[line] = 1;
-        storm_count[line] = 0;      /* a new cause: its delivery is not one more of the old one */
+        storm_count[line] = 0;      /* a new cause: its delivery is not one more of the old one
+                                     * 새 원인에 대한 전달이다. 이전 원인의 추가 전달로 세지 않는다. */
     } else {
         violation("kw_sim_irq_raise: no such interrupt line", line, 0);
     }
@@ -300,18 +317,21 @@ int kw_sim_irq_next(void)
         if (storm_count[line] < STORM_LIMIT) {
             storm_count[line]++;
             found = (int)line;
-        } else {                    /* shut this line; the ones behind it still get their turn */
+        } else {                    /* shut this line; the ones behind it still get their turn
+                                     * 이 라인을 끈다. 뒤의 라인은 여전히 차례가 온다. */
             violation("interrupt storm: the handler does not clear the cause of the interrupt, line", line, 0);
             enabled[line] = 0;
             storm_count[line] = 0;
         }
     }
-    running = found;                /* the handler of the line returned before this one has ended */
+    running = found;                /* the handler of the line returned before this one has ended
+                                     * 직전 호출에서 반환한 라인의 핸들러가 끝났다. */
     pthread_mutex_unlock(&bus_mu);
     return found;
 }
 
-/* The architecture functions of kw/drv_arch.h: here the bus is the interrupt controller and the timer. */
+/* The architecture functions of kw/drv_arch.h: here the bus is the interrupt controller and the timer.
+ * kw/drv_arch.h의 아키텍처 함수다. 여기서는 버스가 인터럽트 컨트롤러와 타이머 역할을 한다. */
 int kw_arch_irq_enable(uint32_t line, uint32_t prio)
 {
     (void)prio;
@@ -320,7 +340,7 @@ int kw_arch_irq_enable(uint32_t line, uint32_t prio)
     pthread_mutex_lock(&bus_mu);
     enabled[line] = 1;
     pthread_mutex_unlock(&bus_mu);
-    poll_irqs();                    /* the line may be pending already */
+    poll_irqs();                    /* the line may be pending already / 라인이 이미 대기 중일 수 있다. */
     return KW_OK;
 }
 
@@ -340,7 +360,8 @@ void kw_arch_irq_pend(uint32_t line)
     poll_irqs();
 }
 
-/* The platform calls kw_sim_irq_next() again when a handler has returned: until then it may be running. */
+/* The platform calls kw_sim_irq_next() again when a handler has returned: until then it may be running.
+ * 핸들러가 반환하면 플랫폼이 kw_sim_irq_next()를 다시 호출한다. 그전까지는 핸들러가 실행 중일 수 있다. */
 void kw_arch_irq_sync(uint32_t line)
 {
     int busy;
@@ -354,8 +375,10 @@ void kw_arch_irq_sync(uint32_t line)
     } while (busy);
 }
 
-/* ---- virtual time ---------------------------------------------------------------- */
-static uint64_t env_now(void *host) { (void)host; return now_us; }      /* called by a model: mutex held */
+/* ---- virtual time ----------------------------------------------------------------
+ * 가상 시간 */
+static uint64_t env_now(void *host) { (void)host; return now_us; }      /* called by a model: mutex held
+     * 모델이 mutex를 잡은 상태에서 호출한다. */
 
 uint64_t kw_sim_time_us(void) { return locked_u64(&now_us); }
 
@@ -377,7 +400,8 @@ void kw_sim_time_advance(uint32_t us)
 
 void kw_arch_busy_wait(uint32_t us) { kw_sim_time_advance(us); }
 
-/* ---- DMA: 32-bit bus addresses for host buffers, with shadow copies ---------------- */
+/* ---- DMA: 32-bit bus addresses for host buffers, with shadow copies ----------------
+ * DMA는 호스트 버퍼에 32비트 버스 주소와 섀도 사본을 쓴다. */
 uint32_t kw_sim_dma_live(void)
 {
     uint32_t i, n = 0;
@@ -408,7 +432,8 @@ void kw_sim_dma_any(int on)
     pthread_mutex_unlock(&bus_mu);
 }
 
-/* The rule of drivers/core/kw_dma_map.c for host memory. Mutex held. */
+/* The rule of drivers/core/kw_dma_map.c for host memory. Mutex held.
+ * 호스트 메모리에 drivers/core/kw_dma_map.c 규칙을 적용한다. mutex를 잡은 상태다. */
 static int ram_ok(const void *buf, uint32_t len, enum kw_dma_dir dir)
 {
     uintptr_t at = (uintptr_t)buf;
@@ -426,7 +451,7 @@ static int ram_ok(const void *buf, uint32_t len, enum kw_dma_dir dir)
 
 int kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus)
 {
-    uint8_t *p = (uint8_t *)(uintptr_t)buf;     /* written only if the device may write it */
+    uint8_t *p = (uint8_t *)(uintptr_t)buf;     /* written only if the device may write it / 장치가 쓸 수 있을 때만 기록한다. */
     struct map *m;
     uint32_t i;
     int r = KW_OK;
@@ -434,9 +459,11 @@ int kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus
     kw_barrier();
     kw_arch_mb();
     if ((((uintptr_t)buf | len) & (KW_DMA_ALIGN - 1u)) != 0u || len == 0u)
-        return KW_EINVAL;           /* an ordinary answer, not a violation: the driver uses its bounce buffer */
+        return KW_EINVAL;           /* an ordinary answer, not a violation: the driver uses its bounce buffer
+                                     * 정상적인 응답이며 규칙 위반이 아니다. 드라이버가 바운스 버퍼를 쓴다. */
     pthread_mutex_lock(&bus_mu);
-    if (buf != NULL && !ram_ok(buf, len, dir) && ((KW_GUARD_MUT) >> KW_GUARD_DMA_M2 & 1u) == 0u) {      /* the same */
+    if (buf != NULL && !ram_ok(buf, len, dir) && ((KW_GUARD_MUT) >> KW_GUARD_DMA_M2 & 1u) == 0u) {      /* the same
+         * 위와 같다. */
         pthread_mutex_unlock(&bus_mu);
         return KW_EINVAL;
     }
@@ -450,26 +477,31 @@ int kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus
             violation("kw_dma_map: the buffer overlaps a buffer that is still mapped", (uintptr_t)buf, len);
             r = KW_EINVAL;
         }
-    for (i = 0; i < MAX_MAPS && r == KW_OK && m->live; i++)     /* memory that a driver keeps mapped keeps its window */
+    for (i = 0; i < MAX_MAPS && r == KW_OK && m->live; i++)     /* memory that a driver keeps mapped keeps its window
+                                                                 * 드라이버가 매핑을 유지하는 메모리는 주소 구간도 유지한다. */
         m = &maps[++next_map % MAX_MAPS];
     if (r == KW_OK && m->live)
-        r = KW_ENOMEM;              /* 16 live mappings: a leak in the driver, or a test that needs a larger table */
+        r = KW_ENOMEM;              /* 16 live mappings: a leak in the driver, or a test that needs a larger table
+                                     * 유효한 매핑이 16개다. 드라이버에 누수가 있거나 테스트에 더 큰 테이블이 필요하다. */
     if (r == KW_OK) {
         m->buf = p; m->len = len; m->dir = (int)dir; m->live = 1; m->cpu = 0;
         m->shadow = malloc(len);
         if (m->shadow == NULL)
             abort();
-        memcpy(m->shadow, p, len);              /* the device sees the content at map time */
+        memcpy(m->shadow, p, len);              /* the device sees the content at map time
+                                                 * 장치에는 매핑 시점의 내용이 보인다. */
         if (dir != KW_DMA_TO_DEVICE)
-            memset(p, 0xDD, len);               /* the CPU must not look before unmap: it would see this */
+            memset(p, 0xDD, len);               /* the CPU must not look before unmap: it would see this
+                                                 * 매핑을 해제하기 전에 CPU가 읽으면 이 값이 보이므로 읽으면 안 된다. */
         *bus = MAP_BASE + (next_map % MAX_MAPS) * MAP_SPAN + (uint32_t)((uintptr_t)buf & 0xFFFu);
-        next_map++;                             /* windows are used in turn: a stale address stays invalid for long */
+        next_map++;                             /* windows are used in turn: a stale address stays invalid for long
+                                                 * 주소 구간을 번갈아 써서 오래된 주소가 오래도록 무효 상태를 유지하게 한다. */
     }
     pthread_mutex_unlock(&bus_mu);
     return r;
 }
 
-static struct map *find(uint32_t bus, uint32_t len, uint32_t *off)      /* mutex held */
+static struct map *find(uint32_t bus, uint32_t len, uint32_t *off)      /* mutex held / mutex를 잡은 상태다. */
 {
     struct map *m;
     uint32_t o;
@@ -508,7 +540,8 @@ void kw_dma_unmap(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t b
         violation("kw_dma_unmap does not match a live mapping, bus address", bus, len);
     } else {
         if (dir != KW_DMA_TO_DEVICE)
-            memcpy(m->buf, m->shadow, len);     /* now the CPU sees what the device wrote */
+            memcpy(m->buf, m->shadow, len);     /* now the CPU sees what the device wrote
+                                                 * 이제 CPU가 장치에서 쓴 내용을 볼 수 있다. */
         free(m->shadow);
         m->shadow = NULL;
         m->live = 0;
@@ -519,7 +552,9 @@ void kw_dma_unmap(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t b
 }
 
 /* Part of a buffer that stays mapped changes hands. What the CPU has written into a buffer that only the device reads must lie
- * between the two calls: on hardware the device may have read a mixture. */
+ * between the two calls: on hardware the device may have read a mixture.
+ * 계속 매핑된 버퍼의 일부에 대한 소유권을 넘긴다. 장치가 읽기만 하는 버퍼에 CPU가 쓰는 작업은 두 호출 사이에 이뤄져야 한다.
+ * 실제 하드웨어에서는 장치가 이전 값과 새 값이 섞인 데이터를 읽을 수 있다. */
 static void sync_part(uint32_t bus, uint32_t len, enum kw_dma_dir dir, int to_device)
 {
     struct map *m;
@@ -557,7 +592,8 @@ void kw_dma_sync_for_cpu(uint32_t bus, uint32_t len, enum kw_dma_dir dir)
     kw_barrier();
 }
 
-static int env_mem_read(void *host, uint32_t bus, void *buf, uint32_t len)      /* called by a model: mutex held */
+static int env_mem_read(void *host, uint32_t bus, void *buf, uint32_t len)      /* called by a model: mutex held
+     * 모델이 mutex를 잡은 상태에서 호출한다. */
 {
     uint32_t off = 0;
     struct map *m = find(bus, len, &off);
@@ -599,7 +635,8 @@ static void env_violation(void *host, const char *what, uint32_t a, uint32_t b)
     violation(what, a, b);
 }
 
-/* ---- bus masters (called by a model: mutex held) --------------------------------------- */
+/* ---- bus masters (called by a model: mutex held) ---------------------------------------
+ * 버스 마스터용이다. 모델이 mutex를 잡은 상태에서 호출한다. */
 static int master_access(uint32_t addr, uint32_t width, uint32_t *value, int is_write)
 {
     const struct kw_sim_region *r;

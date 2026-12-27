@@ -1,4 +1,5 @@
-/* Driver of the test device (port_irq.h). */
+/* Driver of the test device (port_irq.h).
+ * 테스트 장치의 드라이버다(port_irq.h). */
 #include "port_irq.h"
 #include <kw/dtcfg/port_irq.h>
 #include <kw/kw_err.h>

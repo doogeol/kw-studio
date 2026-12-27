@@ -1,7 +1,8 @@
 /*
  * A PL080 for the DMA tests. All three interrupt lines are listed: the bench wires the combined one, or the other two. Its bus
  * clock has a gate, so that the bench sees an access while the clock is off.
- */
+ * DMA 테스트용 PL080이다. 인터럽트 선 세 개를 모두 나열하며 테스트 환경은 통합 선 또는 나머지 두 선을 연결한다. 버스 클록에
+ * 게이트가 있어 클록이 꺼진 상태의 접근을 감지할 수 있다. */
 / {
 	osc48: clock-48000000 {
 		compatible = "fixed-clock";
@@ -29,10 +30,10 @@
 	dma0: dma@20000 {
 		compatible = "arm,pl080", "arm,primecell";
 		reg = <0x20000 0x1000>;
-		interrupts = <41 2>, <42 2>, <43 2>;	/* combined, terminal count, error */
+		interrupts = <41 2>, <42 2>, <43 2>;	/* combined, terminal count, error / 통합, 전송 수 완료, 오류 */
 		clocks = <&clk0 0>;
 		clock-names = "apb_pclk";
-		#dma-cells = <2>;			/* channel, request line */
+		#dma-cells = <2>;			/* channel, request line / 채널과 요청 라인 */
 		kw,sync = <0x00f0>;
 	};
 };

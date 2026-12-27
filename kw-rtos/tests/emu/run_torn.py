@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(HERE, 'kernel'))
 from kwrun import Board, Image, verdict                                         # noqa: E402
 
 LEAST = 50              # places at least; the firmware itself checks that frames started before and after the second decision
+                        # 최소 위치 수다. 두 번째 결정 전후에 프레임이 시작됐는지는 펌웨어 자체가 확인한다.
 STEPS = 60_000_000
 
 
@@ -25,7 +26,9 @@ class Raiser:
         self.low = m.fw.symbol('fn_long') & ~1
         self.high = self.low + m.fw.sizes['fn_long']
         self.behind = False                     # fn_long() has run in this round
+                                                # 이번 차례에 fn_long()이 실행됐다.
         self.passed = 0                         # instructions since then
+                                                # 이후의 명령 수
         self.places, self.ran = [], 0
 
     def hook(self, _core, pc, _text):
@@ -53,6 +56,7 @@ def main(args):
     m = Board(args[0], image, schedule='cycles')
     raiser = Raiser(m, image.facts['KW_DT_SOURCE_IRQ'])
     while m.var('failed_at') != 0:              # until the image has cleared its .bss: `ran` means nothing before
+                                                # 이미지가 .bss를 지울 때까지 기다린다. 그전에는 ran에 의미가 없다.
         m.run(1000)
     m.trace = raiser.hook
     why = m.run(STEPS)

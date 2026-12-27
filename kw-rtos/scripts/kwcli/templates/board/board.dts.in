@@ -10,7 +10,9 @@
 	 *
 	 * aliases { uart0 = &uart0; };
 	 * chosen { stdout-path = &uart0; };
-	 */
+	 * soc.dtsi에 uart0 레이블의 직렬 장치가 있으면 콘솔은 aliases { uart0 = &uart0; }; chosen { stdout-path = &uart0; };로
+	 * 지정한다. */
 };
 
-/* A device that this board uses: &uart0 { status = "okay"; }; */
+/* A device that this board uses: &uart0 { status = "okay"; };
+ * 이 보드가 쓰는 장치는 &uart0 { status = "okay"; };처럼 지정한다. */

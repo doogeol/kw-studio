@@ -1,11 +1,12 @@
-/* The simulated bus of the tests of class spmi, see spmi_world.h. */
+/* The simulated bus of the tests of class spmi, see spmi_world.h.
+ * spmi 클래스 테스트의 시뮬레이션 버스다. spmi_world.h를 참조한다. */
 #include "spmi_world.h"
 
 struct xspmi_model hw;
 struct spmi_bus_model wires;
 struct spmi_slave *s3, *s5, *s6, *s7;
 uint32_t clockless;
-static uint32_t seen;                           /* sequences that world_trace() has returned */
+static uint32_t seen;                           /* sequences that world_trace() has returned / world_trace()가 반환한 시퀀스 */
 
 static void watch(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
 {

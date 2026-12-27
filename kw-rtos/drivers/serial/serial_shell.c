@@ -1,12 +1,15 @@
 /* A shell over a serial device (kw/serial_shell.h). It is a source of the class, not of the component `shell`: a set
- * without a serial device then has no reference to the class. */
+ * without a serial device then has no reference to the class.
+ * 직렬 장치를 이용하는 셸(kw/serial_shell.h). 직렬 장치가 없는 구성에서 이 클래스를 참조하지 않도록 `shell` 구성 요소가 아닌
+ * 클래스의 소스로 둔다. */
 #include <kw/kw_config.h>
 
 #if KW_CFG_SHELL
 #include <kw/drivers/serial.h>
 #include <kw/serial_shell.h>
 
-/* Pause after an answer that is no time-out: at least one tick. */
+/* Pause after an answer that is no time-out: at least one tick.
+ * 시간 초과 이외의 응답 뒤 최소 한 틱을 쉰다. */
 #define RETRY_TICKS KW_MS(100)
 
 static int serial_read(void *ctx, void *buf, uint32_t len, uint32_t timeout)
@@ -42,7 +45,7 @@ int kw_shell_serial_io(kw_shell_io_t *io, const struct kw_device *dev)
 {
     io->getc = serial_getc;
     io->putc = serial_putc;
-    io->ctx = (void *)(uintptr_t)dev;   /* the functions above take it as const again */
+    io->ctx = (void *)(uintptr_t)dev;   /* the functions above take it as const again / 위 함수들이 다시 const로 받는다. */
 #if KW_SHELL_WRITE
     io->write = serial_write;
 #endif

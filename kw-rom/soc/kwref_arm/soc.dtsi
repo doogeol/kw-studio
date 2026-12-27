@@ -7,10 +7,13 @@
 
 / {
     kw,chip-id = <0x4B01>;
-    kw,rom-version = <1>;               /* counted in one register across all chips: contract 9.2 */
-    kw,cpu-accept = <0x00000002>;       /* bit n: images of CPU kind n run here (1 = Cortex-M0): contract 9.1 */
+    kw,rom-version = <1>;               /* counted in one register across all chips: contract 9.2
+                                         * 모든 칩을 하나의 등록부에서 센다(규약 9.2) */
+    kw,cpu-accept = <0x00000002>;       /* bit n: images of CPU kind n run here (1 = Cortex-M0): contract 9.1
+                                         * 비트 n은 CPU 종류 n의 이미지를 실행할 수 있다는 뜻이다(1은 Cortex-M0, 규약 9.1) */
 
-    /* Memory map (contract 9.3). The ROM may load to all of code RAM; it uses the last 4 KiB of data RAM itself. */
+    /* Memory map (contract 9.3). The ROM may load to all of code RAM; it uses the last 4 KiB of data RAM itself.
+     * 메모리 맵이다(규약 9.3). ROM은 코드 RAM 전체에 로드할 수 있으며 데이터 RAM의 마지막 4 KiB는 직접 쓴다. */
     chosen {
         kw,rom = &rom;
         kw,code-ram = &code_ram;
@@ -22,38 +25,47 @@
 
     /* Time. The two cycle counts turn milliseconds into polls and loop turns. Both are the FEWEST cycles one turn can take
      * on this CPU with this memory: a number that is too small only makes the waits longer, one that is too large makes
-     * them too short. Measured for a Cortex-M0 without wait states; tests/emu/test_time.py measures every wait again. */
+     * them too short. Measured for a Cortex-M0 without wait states; tests/emu/test_time.py measures every wait again.
+     * 시간 설정이다. 두 사이클 수로 밀리초를 폴링 횟수와 루프 반복 횟수로 변환한다. 둘 다 이 CPU와 메모리에서 한 번 반복할 때
+     * 걸리는 최소 사이클 수다. 너무 작게 잡으면 대기가 길어질 뿐이지만 너무 크면 대기가 짧아진다. 대기 상태가 없는
+     * Cortex-M0에서 측정했으며 tests/emu/test_time.py가 모든 대기 시간을 다시 측정한다. */
     cpus: cpus {
         kw,reset-hz = <8000000>;
-        kw,poll-cycles = <9>;           /* one turn of the fastest poll loop of this ROM */
-        kw,loop-cycles = <14>;          /* one turn of the loop in kw_delay_ms() */
-        kw,coreid-reg = <0x40000000>;   /* read by the invented macro of kw_soc_asm.inc only */
+        kw,poll-cycles = <9>;           /* one turn of the fastest poll loop of this ROM / 이 ROM에서 가장 빠른 폴링 루프 한 번 */
+        kw,loop-cycles = <14>;          /* one turn of the loop in kw_delay_ms() / kw_delay_ms() 내부 루프 한 번 */
+        kw,coreid-reg = <0x40000000>;   /* read by the invented macro of kw_soc_asm.inc only
+                                         * kw_soc_asm.inc의 가상 매크로에서만 읽는다 */
         cpu0: cpu@0 { compatible = "arm,cortex-m0"; reg = <0>; };
         cpu1: cpu@1 { compatible = "arm,cortex-m0"; reg = <1>; };
     };
 
     soc: soc {
-        /* The dividers are in the encoding of the host IP: both hosts divide by 2 x n, 0 = not at all. */
+        /* The dividers are in the encoding of the host IP: both hosts divide by 2 x n, 0 = not at all.
+         * 분주기 값은 호스트 IP의 인코딩을 따른다. 두 호스트 모두 2 x n으로 나누며 0이면 나누지 않는다. */
         emmc0: mmc@40010000 {
             compatible = "snps,dw-mshc";
             reg = <0x40010000 0x1000>;
-            kw,fifo-offset = <0x200>;   /* 0x100 before version 2.40a of the IP */
-            kw,div-id = <10>;           /* 400 kHz, the most a device takes until CMD7 */
-            kw,div-xfer = <0>;          /* 8 MHz; at most 20 MHz */
+            kw,fifo-offset = <0x200>;   /* 0x100 before version 2.40a of the IP / IP 버전 2.40a 전에는 0x100 */
+            kw,div-id = <10>;           /* 400 kHz, the most a device takes until CMD7 / CMD7까지 장치가 허용하는 최대 400 kHz */
+            kw,div-xfer = <0>;          /* 8 MHz; at most 20 MHz / 8 MHz로 설정하며 최대 20 MHz */
             kw,power-ms = <36>;         /* "supply on" to the first command: ramp of up to 35 ms + 1. 1 where the supply
-                                         * is up before the SoC leaves reset */
+                                         * is up before the SoC leaves reset
+                                         * 전원을 켠 뒤 첫 명령까지 전압 상승 시간 최대 35 ms에 1을 더한다. SoC 리셋이 풀리기
+                                         * 전에 전원이 안정되면 1이다. */
             status = "disabled";
         };
         spi0: spi@40020000 {
             compatible = "kw,placeholder-spi";
             reg = <0x40020000 0x1000>;
-            kw,divider = <0>;           /* register value n: input clock / (2 x (n + 1)) = 4 MHz */
+            kw,divider = <0>;           /* register value n: input clock / (2 x (n + 1)) = 4 MHz
+                                         * 레지스터 값 n에서 입력 클럭 / (2 x (n + 1)) = 4 MHz */
             status = "disabled";
         };
         uart0: serial@40030000 {
             compatible = "kw,placeholder-uart";
             reg = <0x40030000 0x1000>;
-            kw,divider = <69>;          /* input clock / baud: 115200 baud, 8N1 */
+            kw,divider = <69>;          /* input clock / baud: 115200 baud, 8N1
+                                         * 입력 클럭 / baud로 계산한다. 115200 baud, 8N1이다. */
             status = "disabled";
         };
     };

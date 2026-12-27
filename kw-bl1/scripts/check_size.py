@@ -25,6 +25,7 @@ def read_map(text):
     region = int(m.group(2), 16) if m else None
     text = text[text.index('Linker script and memory map'):]
     text = re.sub(r'\n (\S+)\n\s+0x', r'\n \1 0x', text)         # a long section name stands on a line of its own
+        # 긴 섹션 이름은 별도 줄에 나온다.
 
     def symbol(name):
         s = re.search(r'^\s+0x([0-9a-f]+)\s+%s\b' % name, text, re.M)

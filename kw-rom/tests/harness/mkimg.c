@@ -1,5 +1,7 @@
 /* Host tests: image files, written byte by byte from the tables of contract 2.1 and 2.2. Nothing of the ROM's own
- * structures is used: a field at a wrong offset in rom.h must show up as an image that does not start. */
+ * structures is used: a field at a wrong offset in rom.h must show up as an image that does not start.
+ * 호스트 테스트의 이미지 파일을 규약 2.1과 2.2의 표에서 한 바이트씩 작성한다. ROM 자체 구조체를 전혀 쓰지 않는다. rom.h에
+ * 잘못된 오프셋이 있으면 이미지가 시작되지 않는 것으로 드러나야 하기 때문이다. */
 #include "harness.h"
 #include "mkimg.h"
 
@@ -38,16 +40,18 @@ static uint32_t round512(uint32_t n)
 
 void img_init(struct img *i, uint32_t slot, uint32_t version)
 {
-    static const uint32_t place[5] = { 0x4000, 0x8000, 0x8C00, 0x1000, 0x2C00 };    /* from the base of code RAM */
+    static const uint32_t place[5] = { 0x4000, 0x8000, 0x8C00, 0x1000, 0x2C00 };    /* from the base of code RAM
+         * 코드 RAM 시작 주소 기준 */
 
     memset(i, 0, sizeof(*i));
     i->magic = 0x474D494Bu;
     i->hdr_version = 1;
     i->type = slot - 1u < 2u ? 1 : 2;
-    while (!(KW_DT_CPU_ACCEPT >> i->cpu & 1u))        /* the first CPU kind the chip accepts */
+    while (!(KW_DT_CPU_ACCEPT >> i->cpu & 1u))        /* the first CPU kind the chip accepts / 칩이 허용하는 첫 CPU 종류 */
         i->cpu++;
     i->n_ids = 1;
-    i->size = 1500 + 4 * slot;                          /* three blocks, the last one not full */
+    i->size = 1500 + 4 * slot;                          /* three blocks, the last one not full
+                                                         * 블록 3개이며 마지막은 가득 차지 않는다 */
     i->load = i->entry = KW_DT_CODE_RAM_BASE + place[slot];
     i->version = version;
     i->ids[0] = KW_DT_CHIP_ID;
@@ -68,7 +72,8 @@ uint32_t img_build(uint8_t *f, const struct img *i)
     for (n = 0; n < i->size; n++)
         p[n] = (uint8_t)(n * 7u + (n >> 8) + i->version + i->load / 256u + i->type);
     if (i->size >= 8) {
-        put32(p, KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - 4096u);        /* stack pointer, first instruction */
+        put32(p, KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - 4096u);        /* stack pointer, first instruction
+             * 스택 포인터와 첫 명령 */
         put32(p + 4, (i->load + 8u) | 1u);
     }
     for (n = 0; n < round512(i->sig_size); n++)

@@ -1,6 +1,8 @@
 /* TEST drivers: the two kinds of controllers that lack one of the two operations of class "spi", made of the model
  * controller. "spiplain" has transfer only; "spimemonly" runs whole memory commands only. Their configuration has the
- * members of struct xspi_cfg, so the operations of xspi run on their devices. */
+ * members of struct xspi_cfg, so the operations of xspi run on their devices.
+ * 모델 컨트롤러로 만든 테스트 드라이버 두 종류다. 각각 spi 클래스의 두 연산 중 하나가 없다. spiplain은 전송만 지원하고
+ * spimemonly는 메모리 명령 전체만 실행한다. 설정에 struct xspi_cfg와 같은 멤버가 있으므로 이 장치에서도 xspi 연산이 동작한다. */
 #include <kw/dtcfg/spimemonly.h>
 #include <kw/dtcfg/spiplain.h>
 #include <kw/dtcfg/xspi.h>

@@ -43,6 +43,7 @@ def random_ram(rng):
     words = []
     for i in range(RAM_SIZE // 4):
         if rng.random() < 0.3:                    # plausible xPSR values
+                                                  # 가능한 xPSR 값
             words.append(rng.getrandbits(4) << 28 | (rng.random() < 0.9) << 24 | rng.getrandbits(1) << 9 |
                          rng.choice((0, 0, 0, 0, 11, 2)))
         elif rng.random() < 0.3:
@@ -101,6 +102,7 @@ def run_encodings(report, codes, states, seed, modes=MODES):
             world.load(world.core)
             if not one_step(world, report, ' '.join(f"{hw:04x}" for hw in code)) or rng.random() < 0.02:
                 world.fill(random_ram(rng))                               # also makes both sides equal again
+                    # 양쪽을 다시 같게 만들기도 한다.
 
 
 def run(out, quick, seed=1):

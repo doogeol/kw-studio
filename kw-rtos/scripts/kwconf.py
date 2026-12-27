@@ -33,6 +33,7 @@ class Option:
         self.name, self.type, self.low, self.high, self.symbols, self.where = name, kind, low, high, symbols, where
         self.help, self.block = '', []
         self.address = False                            # its range is written in hex
+                                                        # 범위를 16진수로 적는다.
 
     @property
     def spec(self):
@@ -89,6 +90,7 @@ def parse_header(path):
         o.help = ' '.join(t.strip().lstrip('*').strip() for t in text).strip()
         i += 1
         # the block: from "#ifndef NAME" on the next line to its matching #endif
+        # 블록은 다음 줄의 "#ifndef NAME"부터 짝이 맞는 #endif까지다.
         if i >= len(lines) or lines[i] != f'#ifndef {name}':
             raise ConfError(f'{where}: {name}: "#ifndef {name}" must follow the comment')
         depth = 0
@@ -157,6 +159,7 @@ def apply_layers(options, layers, set_name):
     value, given, notices = {}, {}, []
     for layer in layers:
         origin, colon, rest = layer.rpartition(':')         # the origin may hold a path
+                                                            # 출처에 경로가 들어갈 수 있다.
         kind = origin.split(' ')[0]
         if not colon or kind not in ORIGINS:
             raise ConfError(f'--layer {layer}: expected ORIGIN:NAME=VALUE,... with ORIGIN one of {", ".join(ORIGINS)}')
@@ -189,6 +192,7 @@ def probe(a, header):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         rules = re.findall(r'error: (?:#error )?"(.+)"$', r.stderr, re.M)       # else: a flag or the header is wrong
+            # 그 외에는 플래그나 헤더가 잘못됐다.
         raise ConfError('illegal configuration:\n' + '\n'.join('  ' + t for t in rules or [r.stderr.strip()]))
     return dict(re.findall(r'^#define (\w+) ?(.*)$', r.stdout, re.M))
 
@@ -203,6 +207,7 @@ def identity(a, kinds):
         if not where or key not in ('chip', 'board'):
             raise ConfError(f'--boot-id {item}: expected ORIGIN:chip=N or ORIGIN:board=N')
         low, high = (1, 0xFFFE) if key == 'chip' else (0, 0xFFFF)       # board 0: every board of the chip
+            # 보드 0은 해당 칩의 모든 보드를 뜻한다.
         n = integer(text)
         if n is None or not low <= n <= high:
             raise ConfError(f'{where}: a {key} id is {low}..0x{high:X}, not {text}')
@@ -243,6 +248,7 @@ def cmd_resolve(a, options):
     text += [f'#define {n} {value[n][0]} /* {value[n][1]} */' for n in options if n in value]
     text = '\n'.join(text + ['#include <kw/kw_config.h>', '#endif', ''])
     # the compiler must accept a header before it becomes the one the build uses
+    # 컴파일러가 헤더를 받아들여야 빌드에 쓸 수 있다.
     trial = a.output + '.new'
     write_if_changed(trial, text)
     try:

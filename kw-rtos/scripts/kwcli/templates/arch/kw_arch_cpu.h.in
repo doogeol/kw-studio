@@ -3,12 +3,12 @@
 #ifndef KW_ARCH_CPU_H
 #define KW_ARCH_CPU_H
 
-#ifndef KW_MODULE_BUILD                 /* a module sees the CPU, not the SoC */
+#ifndef KW_MODULE_BUILD                 /* a module sees the CPU, not the SoC / 모듈에서는 CPU만 보이고 SoC는 보이지 않는다. */
 #include <kw_soc.h>
 #endif
 
 @NUMBERS@#ifndef __ASSEMBLER__
 #include <kw/port.h>
 
-@CALLS@#endif /* !__ASSEMBLER__ */
-#endif /* KW_ARCH_CPU_H */
+@CALLS@#endif /* !__ASSEMBLER__ / __ASSEMBLER__가 아닌 경우 */
+#endif /* KW_ARCH_CPU_H / KW_ARCH_CPU_H 끝 */

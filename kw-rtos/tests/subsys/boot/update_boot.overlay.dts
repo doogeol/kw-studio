@@ -1,7 +1,8 @@
 /*
  * The four boot slots in the boot areas of an eMMC, medium 1 of the boot contract. An overlay of boards/sim/board.dts; the
  * eMMC calls are those of the test.
- */
+ * 부트 규약의 매체 1인 eMMC의 부트 영역에 부트 slot 4개를 둔다. boards/sim/board.dts의 오버레이다. eMMC 함수는 테스트가
+ * 제공한다. */
 / {
 	host0: host0 {
 		compatible = "kw,sim-mmcpart";

@@ -1,4 +1,5 @@
-/* What both engines share here; ENGINE_NAME, ENGINE and engine_lists() come from the file that includes this. */
+/* What both engines share here; ENGINE_NAME, ENGINE and engine_lists() come from the file that includes this.
+ * 두 구현이 공유하는 부분이다. ENGINE_NAME, ENGINE, engine_lists()는 이 파일을 포함하는 쪽에서 제공한다. */
 static void add(kw_heap_t *h, void *mem, uint32_t size)
 {
     uintptr_t lo = ((uintptr_t)mem + 7u) & ~(uintptr_t)7u, hi = ((uintptr_t)mem + size) & ~(uintptr_t)7u;

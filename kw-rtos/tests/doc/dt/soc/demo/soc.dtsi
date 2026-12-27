@@ -1,9 +1,11 @@
-/* TEMPORARY: a made-up chip. Every number is invented. */
+/* TEMPORARY: a made-up chip. Every number is invented.
+ * 임시로 만든 칩이다. 모든 수치는 임의로 정했다. */
 #include "armv7-m.dtsi"
 
 /* doc:begin nvic */
 &nvic {
-	arm,num-irq-priority-bits = <4>;	/* a fact of the chip: 3 to 8 on ARMv7-M */
+	arm,num-irq-priority-bits = <4>;	/* a fact of the chip: 3 to 8 on ARMv7-M
+                                                 * 칩에서 정해지는 값으로 ARMv7-M에서는 3~8이다. */
 };
 /* doc:end nvic */
 
@@ -11,7 +13,8 @@
 / {
 	#address-cells = <1>;
 	#size-cells = <1>;
-	kw,placeholder;				/* invented numbers; a real chip does not say this */
+	kw,placeholder;				/* invented numbers; a real chip does not say this
+                                                 * 임의로 정한 숫자다. 실제 칩은 이렇게 명시하지 않는다. */
 
 	chosen {
 		kw,code-ram = &code_ram;
@@ -59,18 +62,21 @@
 		clkc: clock-controller@40000000 {
 			compatible = "kw,reg-clocks";
 			reg = <0x40000000 0x100>;
-			clocks = <&osc>;			/* input 0; a second entry would be input 1 */
+			clocks = <&osc>;			/* input 0; a second entry would be input 1
+                                                                 * 입력 0이다. 두 번째 항목이 있다면 입력 1이다. */
 			#clock-cells = <1>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 
-			clock@0 {				/* bus clock: divides the input, never switched off */
+			clock@0 {				/* bus clock: divides the input, never switched off
+                                                                 * 버스 클록은 입력을 분주하며 항상 켜져 있다. */
 				reg = <0>;
 				kw,div-reg = <0x04>;
 				kw,div-width = <4>;
 				kw,critical;
 			};
-			clock@1 {				/* chooses the bus clock or the input, divides it, has a gate */
+			clock@1 {				/* chooses the bus clock or the input, divides it, has a gate
+                                                                 * 버스 클록과 입력 중 하나를 골라 분주한다. 게이트가 있다. */
 				reg = <1>;
 				kw,parent = <0>;
 				kw,parent1 = <255>;
@@ -90,9 +96,11 @@
 		com0: serial@40001000 {
 			compatible = "acme,uart";
 			reg = <0x40001000 0x100>;
-			interrupts = <5 3>;		/* line 5, priority 3; 0 is the most urgent */
+			interrupts = <5 3>;		/* line 5, priority 3; 0 is the most urgent
+                                                         * 라인 5, 우선순위 3이다. 0이 가장 높다. */
 			clocks = <&osc>;
-			status = "disabled";		/* the chip has it, a board switches it on */
+			status = "disabled";		/* the chip has it, a board switches it on
+                                                         * 칩에 있고 보드가 활성화한다. */
 		};
 		/* doc:end uart */
 

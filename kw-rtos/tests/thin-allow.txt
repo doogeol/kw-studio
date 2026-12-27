@@ -1,92 +1,151 @@
 # Functions of at most 12 bytes that contain a call and must exist all the same (scripts/kwlint.py --thin): one name per
 # line, the reason behind it. One list for every image: a name that an image does not have is no mistake.
+# 호출을 포함하고 크기가 12바이트 이하여도 꼭 있어야 하는 함수 목록이다(scripts/kwlint.py --thin). 줄마다 이름 하나와 그 뒤에
+# 이유를 쓴다. 모든 이미지가 목록 하나를 공유하므로 이미지에 없는 이름이 있어도 오류가 아니다.
 #
 # Entry points: hardware, start code or the kernel's first switch to a thread goes there, no C call.
+# 진입점이다. 하드웨어나 시작 코드에서, 또는 커널이 스레드로 처음 전환할 때 진입하며 C에서 호출하지 않는다.
 SysTick_Handler         # exception of the tick timer: calls kw_tick_isr()
+                        # 틱 타이머 예외로 kw_tick_isr()을 호출한다.
 kw_idle_loop            # the idle thread of a core: calls kw_arch_idle() for ever
+                        # 코어의 유휴 스레드로 kw_arch_idle()을 계속 호출한다.
 kw_thread_trampoline    # first instructions of every thread: calls its function, then ends the thread
+                        # 각 스레드의 첫 명령이다. 스레드 함수를 호출한 뒤 스레드를 끝낸다.
 thread_return_trap      # where a thread arrives that returns from what never returns
+                        # 반환하지 않아야 할 곳에서 스레드가 반환하면 도달하는 지점
 
 # Real copies of KW_THIN functions, for loadable modules; built-in code has the body in place.
+# 로드 가능한 모듈용 KW_THIN 함수의 실제 구현이다. 내장 코드에는 본문이 인라인으로 들어간다.
 kw_path_set             # tests/target/paths
+                        # tests/target/paths 참조
 
 # A type and a size in place of three arguments.
+# 인수 세 개를 타입과 크기로 대신한다.
 kw_mod_load_begin       # memset() of a kw_mod_loader_t
+                        # kw_mod_loader_t에 memset()을 수행한다.
 
 # Calls that share one function and tell it which of them it is, by one argument more.
+# 함수 하나를 공유하며 인수 하나를 추가해 어느 호출인지 알린다.
 kw_queue_append
 kw_queue_append_keep
 kw_trig_post
 
 # Test code.
+# 테스트 코드다.
 path_call               # tests/target/paths: where the runner finds the measured call
+                        # tests/target/paths에서 실행기가 측정할 호출을 찾는 위치
 run_irq_lock            # the measured calls of the same program, on several cores
+                        # 같은 프로그램에서 여러 코어에 걸쳐 측정하는 호출
 run_self
 run_nothing             # the same for a frame of a trigger: one call that pends its line
+                        # 트리거 프레임도 같다. 호출 한 번으로 라인을 대기 상태로 만든다.
 run_frame
 before_last             # prepare the same: one call that fills the line; the next two likewise
+                        # 준비 과정도 같다. 라인을 채우는 호출 한 번이다. 다음 두 개도 같다.
 before_64
 before_255
 path_wait_serial        # the same program: prepares a measurement, for its module, too
+                        # 같은 프로그램에서 측정을 준비한다. 모듈의 측정도 준비한다.
 
 # Callbacks: reached through a pointer to a function of another type.
+# 콜백은 다른 타입의 함수 포인터를 통해 호출된다.
 dwork_expired           # timer callback of a delayed work item
+                        # 지연 작업의 타이머 콜백
 flush_fn                # work item of kw_work_flush()
+                        # kw_work_flush()의 작업 항목
 insmod_write            # receives the bytes of a module file from the shell
+                        # 셸에서 모듈 파일의 바이트를 받는다.
 serve_here              # body of a cross-core call
+                        # 코어 간 호출의 본문
 
 # Class i2c: names of the class that end in one kernel call on Cortex-M0.
+# i2c 클래스다. Cortex-M0에서 커널 호출 한 번으로 끝나는 클래스 함수 이름이다.
 kw_i2c_unlock           # a consumer does not see the lock of the bus: it is in the data of a driver
+                        # 버스 잠금이 드라이버 데이터에 있어 사용자가 볼 수 없다.
 kw_i2c_bus_unlock       # the same for a driver, which may be a module
+                        # 모듈일 수도 있는 드라이버에서도 마찬가지다.
 kw_i2c_driver_register  # a function of its own: its export key covers the table and the class part
+                        # 독립된 함수다. 내보내기 키에 테이블과 클래스 부분이 포함된다.
 xi2c_remove             # callback: remove() is suspend() without a result
+                        # 콜백 remove()는 결과를 반환하지 않는 suspend()다.
 
 # Class spmi.
+# spmi 클래스
 kw_spmi_bus_unlock      # as in class i2c
+                        # i2c 클래스와 같다.
 kw_spmi_driver_register # as in class i2c
+                        # i2c 클래스와 같다.
 xspmi_remove            # as in class i2c
+                        # i2c 클래스와 같다.
 
 # Class block and the partition layer.
+# block 클래스와 파티션 계층
 kw_block_read           # real copy for modules of a call that built-in code has in place; the next two likewise
+                        # 내장 코드에 인라인으로 들어가는 호출의 모듈용 실제 구현이다. 다음 두 개도 같다.
 kw_block_write
 kw_block_geometry
 kw_block_driver_register # as in class i2c
+                         # i2c 클래스와 같다.
 pb_sync                 # callback of a block device: another type
+                        # 블록 장치의 콜백으로 타입이 다르다.
 
 # Class timer.
+# timer 클래스
 tick_cb                 # callback of the timer device that makes the tick: calls kw_tick_isr()
+                        # 틱을 만드는 타이머 장치의 콜백이다. kw_tick_isr()을 호출한다.
 kw_timer_driver_register    # as in class i2c
+                            # i2c 클래스와 같다.
 kw_hwtimer_read         # real copy for modules, as kw_block_read; the next two likewise
+                        # kw_block_read처럼 모듈용 실제 구현이다. 다음 두 개도 같다.
 kw_hwtimer_get_freq
 kw_hwtimer_cancel_alarm
 
 # Class watchdog.
+# watchdog 클래스
 kw_watchdog_driver_register # as in class i2c
+                            # i2c 클래스와 같다.
 kw_wdt_start            # real copy for modules, as kw_block_read; the next two likewise
+                        # kw_block_read처럼 모듈용 실제 구현이다. 다음 두 개도 같다.
 kw_wdt_feed
 kw_wdt_set_timeout
 xwdt_time_left          # operation of the driver: names the register for the function that all queries share
+                        # 드라이버 연산이다. 모든 조회가 공유하는 함수에 레지스터를 지정해 준다.
 
 # Class serial.
+# serial 클래스
 kw_serial_rx_avail      # the ring is in the data of a driver, which a consumer does not see
+                        # 링은 사용자가 볼 수 없는 드라이버 데이터 안에 있다.
 kw_serial_set_rx_callback   # the change itself is shared with the unload, which also reaches ports that are not ready
+                            # 변경 동작 자체는 언로드와 공유한다. 언로드는 준비되지 않은 포트에도 접근한다.
 xuart_remove            # as in class i2c
+                        # i2c 클래스와 같다.
 
 # Class spi and its controllers.
+# spi 클래스와 해당 컨트롤러
 kw_spi_unlock           # as kw_i2c_unlock, and the next one as kw_i2c_bus_unlock
+                        # kw_i2c_unlock과 같고 다음 항목은 kw_i2c_bus_unlock과 같다.
 kw_spi_bus_unlock
 xspi_remove             # as in class i2c; the next one likewise
+                        # i2c 클래스와 같다. 다음 항목도 마찬가지다.
 xqspi_remove
 
 # Class flash.
+# flash 클래스
 kw_flash_read           # real copy for modules, as kw_block_read; the next two likewise
+                        # kw_block_read처럼 모듈용 실제 구현이다. 다음 두 개도 같다.
 kw_flash_geometry
 kw_flash_info
 spi_nor_remove          # as in class i2c
+                        # i2c 클래스와 같다.
 nor_cmd                 # a command without data, sent from eight places: two arguments less at each
+                        # 여덟 곳에서 보내는 데이터 없는 명령이다. 각 호출의 인수가 두 개씩 줄어든다.
 
 # Class mmc.
+# mmc 클래스
 kw_mmc_host_unlock      # the pair of kw_mmc_host_lock(), called from a dozen places of drivers/mmc and subsys/emmc
+                        # kw_mmc_host_lock()과 짝을 이루며 drivers/mmc와 subsys/emmc의 열두 곳에서 호출한다.
 
 # Partitions.
+# 파티션
 kw_storage_attach       # a loop over the partitions: an image with one of them has one call left of it
+                        # 파티션 순회 루프다. 파티션이 하나인 이미지에는 호출 한 번만 남는다.

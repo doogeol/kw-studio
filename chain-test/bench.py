@@ -21,12 +21,17 @@ from media import Emmc, Nor, Sender
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_PORT = 0x4FFF0000                                   # not part of any chip: how the stand-in firmware reaches a state word
+                                                         # 어떤 칩에도 속하지 않는다. 대체 펌웨어가 상태 워드에 접근하는 방법이다.
 #        CPU         cycles of a step, steps one stage may take: more than twice the longest way through a ROM (on the Cortex-M3
 #                    that is an image of 50 KiB at 115200 baud, about 37 million clocks), steps a firmware gets to do what is asked
+# 한 단계의 CPU 사이클 수, 부팅 단계별 최대 스텝 수(ROM 최장 경로의 두 배 초과, Cortex-M3에서는 115200 baud로 50 KiB 이미지에 약
+# 3,700만 클록), 요청을 처리할 펌웨어의 허용 스텝 수
 TIMES = {"cortex-m0": (2, 6_000_000, 1_000_000),
          "cortex-m3": (1, 90_000_000, 24_000_000)}
 HANG_LIMIT = 20_000                                      # steps the runner waits before it plays the watchdog for a hanging stub
+                                                         # 멈춘 스텁에 대해 실행기가 watchdog 역할을 하기 전까지 기다리는 스텝 수
 VTOR, MPU_CTRL = 0xE000ED08, 0xE000ED94                  # [7] registers of the system control space
+                                                         # [7] 시스템 제어 공간의 레지스터
 NVIC_ENABLED, SYSTICK = 0xE000E100, 0xE000E010
 
 
@@ -83,6 +88,7 @@ class TestPort:
         else:
             store, at = self.bench.emmc.areas[area], base + offset
             if at // c.BLOCK in store.lost:                # nothing to read and change: the block is written anew [2.5]
+                                                           # 읽어서 수정할 내용이 없으므로 블록을 새로 쓴다 [2.5].
                 store.write(at // c.BLOCK * c.BLOCK, (b"\xFF" * (at % c.BLOCK) + value.to_bytes(4, "little")).ljust(c.BLOCK, b"\xFF"))
             else:
                 store.write(at, value.to_bytes(4, "little"))
@@ -140,9 +146,13 @@ class Run:
     def __init__(self):
         self.entries, self.end = [], None
         self.resets = []                                 # the 12 request bytes at every reset that a loader asked for
+                                                         # 로더가 요청한 리셋마다 기록한 요청 12바이트
         self.transfers = []                              # (number of `?`, answers) of the ROM between two resets
+                                                         # 두 리셋 사이 ROM의 `?` 개수와 응답
         self.first_request = None                        # the 12 request bytes when the ROM first touched a medium
+                                                         # ROM이 처음 매체에 접근할 때의 요청 12바이트
         self.info = None                                 # the information block at the end
+                                                         # 마지막 정보 블록
 
     def __str__(self):
         return " -> ".join(["rom"] + [str(e) for e in self.entries] + ([] if self.end == "fw" else [self.end or "?"]))
@@ -154,13 +164,17 @@ class Bench:
         self.chip, self.rom, self.medium, self.verbose, self.board = chip, rom, medium, verbose, board
         self.cycles_per_step, self.limit, self.patience = TIMES[chip.cpu]
         self.arrivals = {}                               # core -> did it enter the firmware as contract 5.4 says?
+                                                         # 각 코어가 계약 5.4대로 펌웨어에 진입했는지 여부
         self.trial_asked = None                          # the slot whose trial word the firmware was told to set
+                                                         # 펌웨어가 trial 워드를 설정하도록 지시받은 slot
         self.installing, self.cuts = None, []            # the slot that the firmware was told to write; the media at each write
+                                                         # 펌웨어가 쓰도록 지시받은 slot과 쓸 때마다 사용한 매체
         self.cpu_hz, self.stage, self.machine = chip.clock_hz, "tool", None
         self.faults, self.state_writes, self.cut_after, self.typed = [], [], None, 0
         self.now_base = 0
         layout = c.EMMC_USER if medium == c.EMMC_USER else c.EMMC_BOOT
         self.rom_media = (layout, c.NOR)                 # the order of the reference board: eMMC, SPI NOR, then the stream
+                                                         # 기준 보드의 순서는 eMMC, SPI NOR, 스트림이다.
         if board:
             self.emmc = Emmc(self, sector=sector, user_size=board["emmc_bytes"])
             self.emmc.present = self.fitted = bool(board["emmc_bytes"])
@@ -174,6 +188,7 @@ class Bench:
         self._build()
 
     # -- the world of the models
+    # 모델 환경
 
     @property
     def now(self):
@@ -204,6 +219,8 @@ class Bench:
         end = max(i for i in range(len(old)) if old[i] != new[i]) + 1
         anew = offset // c.BLOCK in self._stores()[area].lost
         if anew:                                         # nobody can read what was there: all of the block is new, its words first
+                                                         # 기존 내용을 읽을 수 없으므로 첫 워드부터 블록 전체를 새로 쓴 것으로
+                                                         # 본다.
             at, end = 0, len(new)
         slot, inside = self._where(area, offset + at)
         value = int.from_bytes(new[at:at + 4], "little")
@@ -225,6 +242,7 @@ class Bench:
             if slot and slot == self.trial_asked:
                 allowed.append((c.TRIAL_AT, c.TRIAL_XOR))
             if anew:                                     # [2.5] the confirm word and 0xFF, whole, and only there
+                                                         # [2.5] 이 위치에만 confirm 워드와 0xFF로 블록 전체를 채운다.
                 good = slot and inside == c.STATE_AT and new == (crc ^ c.CONFIRM_XOR).to_bytes(4, "little").ljust(c.BLOCK, b"\xFF")
             else:
                 good = end - at <= 4 and (inside, value ^ crc) in allowed
@@ -260,6 +278,7 @@ class Bench:
         return None, None
 
     # -- the machine
+    # 머신
 
     def _build(self):
         chip, dev = self.chip, self.chip.devices
@@ -297,6 +316,7 @@ class Bench:
     def _map(self, name, device):
         base, gates = self.chip.devices[name]["base"], self.chip.devices[name].get("gates", ())
         device.irq = self.chip.devices[name].get("irq") if device.LINE else None      # None: the line goes nowhere
+            # None이면 연결된 곳이 없는 라인이다.
         device.level, device.wake = False, None
 
         def clocked(addr):
@@ -334,6 +354,7 @@ class Bench:
 
     def _wake(self, device, step):
         if device.wake == step:                          # else it is an event of before a reset, or one that came too late
+                                                         # 그렇지 않으면 리셋 전 이벤트이거나 너무 늦게 온 이벤트다.
             device.wake = None
             device._sync()
             self._line(device)
@@ -347,6 +368,7 @@ class Bench:
         return self.machine.read_bytes(self.chip.data_ram[0], c.GATES_AT + 12 * (max(2, self.chip.cores) - 1))
 
     # -- media
+    # 매체
 
     def place(self, slot, image, medium=None, **state):
         """Put an image (or ready bytes) into a slot. state: confirm=, trial=, tried= [2.5]."""
@@ -397,6 +419,7 @@ class Bench:
         return [(code, lambda slot, code=code: self.content(slot, code)) for code in self.rom_media]
 
     # -- running
+    # 실행
 
     def write_request(self, cmd):
         """A firmware asks for something and resets [5.3]."""
@@ -518,6 +541,7 @@ class Bench:
             self.violation(f"core 0 jumps to {core.pc:08X}, but no image of the media is loaded there completely")
             return None
         if len(here) > 1 or here[0].place is None:       # equal payloads: the one that was read last
+                                                         # 페이로드가 같으면 마지막에 읽은 것을 쓴다.
             last = self._last_read()
             if "K" in self.sender.answers and self.stage == "rom":
                 here = [i for i in here if i.place is None][-1:] or here
@@ -628,6 +652,7 @@ class Bench:
             self.violation("SPI NOR: not the sequence of contract 3.2: " + " ".join(f"{f[1]:02X}" for f in frames[:6]))
 
     # -- the running firmware, seen from outside
+    # 외부에서 본 실행 중인 펌웨어
 
     def _until(self, good, steps=0):
         """Let the firmware run until good() is true. True, or False when its time is over; or the reason of an early end."""
@@ -683,6 +708,7 @@ class Bench:
 
         def heard(*ends):
             self._line_of_uart()                         # the last byte leaves the transmitter without an access of the firmware
+                                                         # 펌웨어가 접근하지 않아도 마지막 바이트는 송신기에서 나간다.
             return out.endswith(ends) or b"error:" in out[seen:]
         self.settle()
         self.installing, self.cuts, seen = slot, [], len(out)

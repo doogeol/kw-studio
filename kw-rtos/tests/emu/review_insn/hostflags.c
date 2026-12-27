@@ -1,7 +1,10 @@
 /* The host CPU as a reference: this program executes 32-bit AArch64 instructions whose results and NZCV flags are
  * defined exactly like those of the ARMv6-M instructions (both use AddWithCarry()).  It reads records of three words
  * (a, b, carry in) and writes for every operation two words: the result and NZCV.  A last block of 14 * 16 words
- * tells for every condition and every NZCV value whether the condition holds. */
+ * tells for every condition and every NZCV value whether the condition holds.
+ * 호스트 CPU를 기준으로 삼는다. 이 프로그램은 결과와 NZCV 플래그 정의가 ARMv6-M 명령과 같은 AArch64의 32비트 명령을
+ * 실행한다(둘 다 AddWithCarry() 사용). 3워드 레코드(a, b, 입력 캐리)를 읽어 연산마다 결과와 NZCV 두 워드를 쓴다. 마지막 14 *
+ * 16워드 블록은 각 조건과 NZCV 값의 조합에서 조건이 성립하는지 알려 준다. */
 #include <stdint.h>
 #include <stdio.h>
 
@@ -31,7 +34,8 @@ int main(void)
         RUN("eor %w0, %w2, %w4");
         RUN("bic %w0, %w2, %w4");
         RUN("mvn %w0, %w4");
-        RUN("lsl %w0, %w2, %w4");       /* shifts: only the result, and only for counts below 32 */
+        RUN("lsl %w0, %w2, %w4");       /* shifts: only the result, and only for counts below 32
+                                         * 시프트는 이동량이 32 미만일 때 결과만 확인한다. */
         RUN("lsr %w0, %w2, %w4");
         RUN("asr %w0, %w2, %w4");
         RUN("ror %w0, %w2, %w4");

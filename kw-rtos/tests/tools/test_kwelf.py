@@ -36,12 +36,14 @@ class ElfFile(ToolTest):
         load = lambda d: self.load(build([('.text', 1, 6, 0, 0, bytes(4)), ('.ARM.attributes', 0x70000003, 0, 0, 0, d)]))
         self.assertEqual(load(whole).attributes(), {6: 10})
         for at, value in ((1, 0), (1, 4), (1, 200), (12, 0), (12, 4), (12, 9), (12, 200)):      # lengths of part and scope
+            # 부분과 범위의 길이
             damaged = bytearray(whole)
             struct.pack_into('<I', damaged, at, value)
             self.assertRaisesRegex(ElfError, 'damaged ELF file', load(bytes(damaged)).attributes)
         self.assertRaisesRegex(ElfError, 'damaged ELF file', load(whole[:-1] + b'\x86').attributes)
         good = bytearray(build([('.text', 1, 6, 0, 0, bytes(4))], [('f', 1, 4, 0x12, '.text')]))
         struct.pack_into('<H', good, 50, 99)                # index of the section names
+                                                            # 섹션 이름의 인덱스
         self.assertRaisesRegex(ElfError, 'damaged ELF file', self.load, bytes(good))
 
     def member(self, name, body):
@@ -60,6 +62,7 @@ class ElfFile(ToolTest):
             data = bytearray(build([('.text', 1, 6, 0, 0, bytes(12)), ('.rel.text', 9, 0, 0, 0, rel), ('.rela.text', 4, 0, 0, 0, rela)], symbols))
             table = struct.unpack_from('<I', data, 32)[0]
             for i in range(struct.unpack_from('<H', data, 48)[0]):          # sh_info: the section to change
+                # sh_info는 변경할 섹션이다.
                 if struct.unpack_from('<I', data, table + 40 * i + 4)[0] in (4, 9):
                     struct.pack_into('<I', data, table + 40 * i + 28, 1)
             return Elf('x.o', bytes(data))
@@ -80,6 +83,7 @@ class ElfFile(ToolTest):
         size = len(head) + 48
         for data, text in ((b'', 'not an archive'), (a, 'not an archive'), (good[:-3], 'damaged archive'), (good + b'x', 'damaged archive'),
                            (good[:size] + b'-60       ' + good[size + 10:], 'damaged archive'),         # would never end
+                               # 끝나지 않게 된다.
                            (good[:size] + b'x         ' + good[size + 10:], 'damaged archive'),
                            (head + self.member('a.o/', a[:60]), r'lib.a\(a.o\): truncated')):
             with self.subTest(text):

@@ -16,8 +16,10 @@ from tooltest import ROOT, SCRIPTS
 GENERATED = ('doc/SIZES.md', 'doc/OPTIONS.md', 'doc/COMMANDS.md', 'doc/generated')
 TEXT = ('.c', '.h', '.S', '.py', '.cmake', '.txt', '.in', '.ld', '.dts', '.dtsi', '.json', '.yaml', '.conf', '')
 # Made-up names of the examples that are not written down as code in the same document.
+# 같은 문서에 코드로 적지 않은 예제용 가상 이름이다.
 CC = 'arm-none-eabi-gcc'
 # What the C examples of README.md leave to their reader, in front of all of them.
+# README.md의 모든 C 예제 앞에 붙일 내용이다. 독자가 직접 준비하도록 남긴 부분이다.
 AROUND = '''#include <string.h>
 #include <kw/device.h>
 #include <kw/kw.h>
@@ -30,6 +32,7 @@ AROUND = '''#include <string.h>
 #include "modhost.h"
 '''
 # Names that one example uses and does not declare: {a name in the example: declarations}.
+# 예제가 선언하지 않고 쓰는 이름을 {예제의 이름: 선언}으로 둔다.
 MISSING = {
     'rx_queue': 'extern kw_msgq_t rx_queue; extern kw_sem_t stop_sem; extern int msg;',
     'ctrl_main': 'extern void ctrl_main(void *arg);',
@@ -43,8 +46,10 @@ MISSING = {
     'kw_fault_hook': 'extern void uart_putc(void *ctx, char c);',
 }
 INCLUDED = {'my_init': 'kw/kw_module.h', 'arena': 'kw/kw_module.h'}       # headers that the text around the example names
+    # 예제 주변 설명에서 언급한 헤더
 ONLY_SHOWN = ('doc/trigger.md',)
 EXAMPLES = r'KW_CLASS_DIGEST|KW_DRIVERS_DIGEST_H|kw_digest_\w+|KW_DTCFG_\w+|KW_DT_\w+'         # KW_DT_: made by the generator
+    # KW_DT_는 생성기가 만든다.
 
 
 def files():
@@ -87,6 +92,7 @@ class Documents(unittest.TestCase):
                 if name.endswith(('CMakeLists.txt', '.cmake')):
                     cls.build.append(text)
         # every "kw_mutex_" of kw_mutex_lock: a document may name a family of functions by what they share
+        # kw_mutex_lock의 "kw_mutex_"처럼 문서에서는 공통 부분으로 함수 계열을 가리킬 수 있다.
         cls.starts = {w[:m.end()] for w in cls.words if w[:3].lower() == 'kw_' for m in re.finditer('_', w)}
         cls.build = '\n'.join(cls.build)
 
@@ -111,13 +117,16 @@ class Documents(unittest.TestCase):
         for place, m in self.each(r'(?<![\w<>./-])(?:(?:kw|KW)_\w+|\w+_(?:IRQ)?Handler\b)'):
             word = m.group()
             if word.startswith('KW_CFG_') and word not in options:                  # a test may name one that does not exist
+                # 테스트에서는 존재하지 않는 이름을 쓸 수도 있다.
                 bad.append(place)
                 continue
             if word in self.words or word in self.starts or word + '_' in self.starts or re.fullmatch(EXAMPLES, word):
                 continue
             if word.startswith('KW_SOC_') and re.search(rf'#define {word}\b', m.string):          # the header of an example
+                # 예제의 헤더
                 continue
             if any(w.startswith(word) for w in self.words) and m.string[m.end():m.end() + 1] == '*':           # kw_reg_poll*()
+                # kw_reg_poll*() 계열 함수
                 continue
             bad.append(place)
         self.check(bad)
@@ -125,6 +134,7 @@ class Documents(unittest.TestCase):
     def test_targets_and_presets(self):
         targets = set(re.findall(r'add_custom_target\((\w[\w-]*)', self.build)) | {'all', 'clean', 'test'}
         words = '\n'.join((self.build, *self.docs.values()))          # an example may build what it has shown how to add
+            # 예제에서 추가 방법을 보여 준 대상을 직접 빌드할 수 있다.
         images = set(re.findall(r'(?:kw_add_image|kw_add_module)\((\w+)', words))
         areas = set(re.findall(r'kw_add_host_test\((\w+)', self.build))
         presets = {p['name'] for p in json.loads(read(os.path.join(ROOT, 'CMakePresets.json')))['configurePresets']}
@@ -209,6 +219,7 @@ class Documents(unittest.TestCase):
             module = 'KW_MODULE(' in block
             headers = AROUND + ''.join(f'#include "{h}"\n' for name, h in INCLUDED.items() if name in block)
             if '#include' in block:                             # it says itself what it needs
+                                                                # 필요한 내용을 자체적으로 명시한다.
                 headers = ''
             outside, inside = [], []
             for piece in pieces(block):

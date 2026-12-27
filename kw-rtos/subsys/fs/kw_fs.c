@@ -2,29 +2,39 @@
  *
  * Locks: every call takes the mutex of its file system once, here and not inside littlefs. Under it stand littlefs'
  * state, `mounted`, the lists of open objects and their flag `open`. mounts_lock protects the list of mounted file
- * systems; who needs both takes mounts_lock first. */
+ * systems; who needs both takes mounts_lock first.
+ * kw-rtos 파일 시스템의 littlefs 래퍼다. 호출할 때마다 littlefs 내부가 아니라 여기서 해당 파일 시스템의 mutex를 한 번 잡는다.
+ * 이 mutex가 littlefs 상태, `mounted`, 열린 객체 목록과 각 객체의 `open` 플래그를 보호한다. mounts_lock은 마운트된 파일 시스템
+ * 목록을 보호한다. 둘 다 필요하면 mounts_lock을 먼저 잡는다. */
 #include <string.h>
 #include <kw/guard.h>
 #include <kw/kw_fs.h>
 #include <kw/kw_export.h>
 
-/* Not exported: mounting, formatting, kw_fs_set_root() and kw_fs_bad_requests(). A module works on kw_fs_root(). */
+/* Not exported: mounting, formatting, kw_fs_set_root() and kw_fs_bad_requests(). A module works on kw_fs_root().
+ * 마운트, 포맷, kw_fs_set_root()와 kw_fs_bad_requests()는 내보내지 않는다. 모듈은 kw_fs_root()에서 작업한다. */
 KW_EXPORT_HEADER(fs, "kw/kw_fs.h");
-KW_EXPORT_RULE(fs, "opaque kw_fs");                 /* modules hand the pointer on */
-KW_EXPORT_RULE(fs, "nofollow lfs_file_config lfs_attr");       /* pointers of littlefs inside an open file */
+KW_EXPORT_RULE(fs, "opaque kw_fs");                 /* modules hand the pointer on / 모듈은 포인터를 전달한다 */
+KW_EXPORT_RULE(fs, "nofollow lfs_file_config lfs_attr");       /* pointers of littlefs inside an open file
+                                                                * 열린 파일 안의 littlefs 포인터 */
 KW_EXPORT_RULE(fs, "const " KW_EXPORT_CODES
                " KW_FS_O_RDONLY KW_FS_O_WRONLY KW_FS_O_RDWR KW_FS_O_CREAT KW_FS_O_EXCL KW_FS_O_TRUNC KW_FS_O_APPEND");
 KW_EXPORT_RULE(fs, "const KW_FS_SEEK_SET KW_FS_SEEK_CUR KW_FS_SEEK_END");
 
-static kw_fs_t *mounts;                     /* linked by kw_fs_t.next */
-/* Initialised here, because kw_fs_mount() may be the first call of all: an empty wait queue points to itself. */
+static kw_fs_t *mounts;                     /* linked by kw_fs_t.next / kw_fs_t.next로 연결한다 */
+/* Initialised here, because kw_fs_mount() may be the first call of all: an empty wait queue points to itself.
+ * kw_fs_mount()가 첫 호출일 수 있어 여기서 초기화한다. 빈 대기 큐는 자신을 가리킨다. */
 static kw_mutex_t mounts_lock = { .waitq = { &mounts_lock.waitq, &mounts_lock.waitq } };
-static kw_fs_t *volatile root;              /* one aligned word */
+static kw_fs_t *volatile root;              /* one aligned word / 정렬된 한 워드 */
 
-/* ---- littlefs <-> block device ----------------------------------------- */
+/* ---- littlefs <-> block device -----------------------------------------
+ * littlefs와 블록 장치 사이의 연결 */
 /* 1: the piece lies in a block of the device and is made of whole units. littlefs asks for something else only when its own
  * state or what it has read from the medium is damaged; that must not reach a driver. Checked against the configuration that
- * littlefs works with; the driver has a geometry of its own. */
+ * littlefs works with; the driver has a geometry of its own.
+ * 조각이 장치의 한 블록 안에 있고 온전한 단위로 구성되면 1이다. littlefs가 다른 형태를 요청하는 경우는 자체 상태나 매체에서
+ * 읽은 내용이 손상됐을 때뿐이므로 드라이버까지 보내면 안 된다. littlefs가 사용하는 설정과 대조한다. 드라이버에는 자체 장치
+ * 구조 정보가 있다. */
 static __attribute__((noinline)) int bd_ok(const struct lfs_config *c, lfs_block_t block, lfs_off_t off, lfs_size_t size,
                                            lfs_size_t unit)
 {
@@ -69,7 +79,8 @@ static int bd_sync(const struct lfs_config *c)
     return (d->sync && d->sync(d->ctx)) ? LFS_ERR_IO : 0;
 }
 
-/* littlefs result -> kw result. Non-negative values pass through. */
+/* littlefs result -> kw result. Non-negative values pass through.
+ * littlefs 결과를 kw 결과로 변환한다. 음수가 아니면 그대로 넘긴다. */
 static int map(int r)
 {
     if (r >= 0)
@@ -90,9 +101,12 @@ static int map(int r)
     return KW_EIO;
 }
 
-/* ---- locks ------------------------------------------------------------- */
+/* ---- locks -------------------------------------------------------------
+ * 잠금 */
 /* KW_OK: `fs` is mounted and its mutex is held. The first test keeps the call away from the mutex of an object that was
- * never mounted, the second one sees an unmount that this call has waited for. */
+ * never mounted, the second one sees an unmount that this call has waited for.
+ * KW_OK이면 `fs`가 마운트돼 있고 해당 mutex를 잡은 상태다. 첫 검사는 한 번도 마운트하지 않은 객체의 mutex에 접근하지 않도록
+ * 하고 두 번째 검사는 이 호출이 기다린 사이의 마운트 해제를 감지한다. */
 static int lock_fs(kw_fs_t *fs)
 {
     int r;
@@ -107,14 +121,16 @@ static int lock_fs(kw_fs_t *fs)
     return r;
 }
 
-/* The end of a call that holds the mutex: gives it back and translates littlefs' result. */
+/* The end of a call that holds the mutex: gives it back and translates littlefs' result.
+ * mutex를 잡은 호출을 마치며 잠금을 돌려주고 littlefs 결과를 변환한다. */
 static int leave(kw_fs_t *fs, int r)
 {
     (void)kw_mutex_unlock(&fs->lock);
     return map(r);
 }
 
-/* lock_fs() for a call on an open object, whose flag is `open`. */
+/* lock_fs() for a call on an open object, whose flag is `open`.
+ * 열린 객체를 다루는 호출용 lock_fs()다. 해당 객체의 플래그는 `open`이다. */
 static int lock_open(kw_fs_t *fs, const uint8_t *open)
 {
     int r = lock_fs(fs);
@@ -124,9 +140,11 @@ static int lock_open(kw_fs_t *fs, const uint8_t *open)
     return r;
 }
 
-/* ---- mount ------------------------------------------------------------- */
+/* ---- mount -------------------------------------------------------------
+ * 마운트 */
 /* Takes `fs` out of the list of mounted file systems, if it is in it. What is open on it ends here, and nothing is
- * written. mounts_lock is held. */
+ * written. mounts_lock is held.
+ * `fs`가 마운트된 파일 시스템 목록에 있으면 제거한다. 열린 객체는 여기서 닫고 아무것도 쓰지 않는다. mounts_lock을 잡은 상태다. */
 static void forget(kw_fs_t *fs)
 {
     kw_fs_t **link = &mounts;
@@ -145,7 +163,9 @@ static void forget(kw_fs_t *fs)
         d->open = 0;
 }
 
-/* Checks `dev` and fills in `fs`, which may be mounted still: a second mount without an unmount. mounts_lock is held. */
+/* Checks `dev` and fills in `fs`, which may be mounted still: a second mount without an unmount. mounts_lock is held.
+ * `dev`를 검사하고 `fs`를 채운다. 마운트 해제 없이 다시 마운트하면 `fs`는 여전히 마운트돼 있을 수 있다. mounts_lock을 잡은
+ * 상태다. */
 static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
 {
     struct lfs_config *c = &fs->cfg;
@@ -156,7 +176,8 @@ static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
         dev->block_count < 4 ||
         KW_CFG_FS_CACHE % dev->read_size || KW_CFG_FS_CACHE % dev->prog_size ||
         dev->block_size % KW_CFG_FS_CACHE || (KW_CFG_FS_LOOKAHEAD & 7) ||
-        !kw_span_mul(dev->block_size / dev->read_size, dev->block_count, &units))   /* a driver counts in these, with 32 bits */
+        !kw_span_mul(dev->block_size / dev->read_size, dev->block_count, &units))   /* a driver counts in these, with 32 bits
+             * 드라이버는 이 단위로 32비트에서 센다 */
         return KW_EINVAL;
     forget(fs);
     memset(fs, 0, sizeof(*fs));
@@ -181,7 +202,9 @@ static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
 }
 
 /* Mounts what is on the medium. A file system that was made for another size of device is damage, not a wrong argument: littlefs
- * refuses it, and so does the comparison behind it, by the number that littlefs then works with. */
+ * refuses it, and so does the comparison behind it, by the number that littlefs then works with.
+ * 매체의 파일 시스템을 마운트한다. 크기가 다른 장치용으로 만든 파일 시스템은 인자 오류가 아니라 손상으로 판단한다. littlefs가
+ * 거부하며 뒤이어 littlefs가 실제 사용하는 수치를 비교할 때도 거부한다. */
 static __attribute__((noinline)) int mount_medium(kw_fs_t *fs)
 {
     int r = lfs_mount(&fs->lfs, &fs->cfg);
@@ -252,7 +275,8 @@ void kw_fs_set_root(kw_fs_t *fs) { root = fs; }
 kw_fs_t *kw_fs_root(void) { return root; }
 KW_EXPORT(fs, kw_fs_root);
 
-/* ---- files ------------------------------------------------------------- */
+/* ---- files -------------------------------------------------------------
+ * 파일 */
 int kw_fs_open(kw_fs_t *fs, kw_file_t *file, const char *path, int flags)
 {
     kw_file_t *f;
@@ -260,12 +284,14 @@ int kw_fs_open(kw_fs_t *fs, kw_file_t *file, const char *path, int flags)
 
     if (!file || !path || !(flags & KW_FS_O_RDWR))
         return KW_EINVAL;
-    file->fs = fs;                  /* before the mutex, and never cleared: a call on the object finds the right mutex */
+    file->fs = fs;                  /* before the mutex, and never cleared: a call on the object finds the right mutex
+                                     * mutex를 잡기 전에 설정하고 절대 지우지 않아 객체에 대한 호출이 올바른 mutex를 찾는다 */
     r = lock_fs(fs);
     if (r)
         return r;
     for (f = fs->files; f; f = f->next)
-        if (f == file) {            /* a second link would close the lists of this file and of littlefs to a circle */
+        if (f == file) {            /* a second link would close the lists of this file and of littlefs to a circle
+                                     * 두 번 연결하면 이 파일과 littlefs의 목록 모두 원형이 된다 */
             (void)kw_mutex_unlock(&fs->lock);
             return KW_EBUSY;
         }
@@ -281,7 +307,8 @@ int kw_fs_open(kw_fs_t *fs, kw_file_t *file, const char *path, int flags)
 }
 KW_EXPORT(fs, kw_fs_open);
 
-/* The mutex is held and the file is open. littlefs lets go of the file also when its last write fails. */
+/* The mutex is held and the file is open. littlefs lets go of the file also when its last write fails.
+ * mutex를 잡고 파일을 연 상태다. littlefs는 마지막 쓰기가 실패해도 파일을 놓아준다. */
 static int close_file(kw_fs_t *fs, kw_file_t *file)
 {
     kw_file_t **link = &fs->files;
@@ -334,11 +361,13 @@ int kw_fs_size(kw_file_t *f)
 KW_EXPORT(fs, kw_fs_size);
 
 /* littlefs only asserts on access-mode misuse, and asserts are compiled
- * out here, so the mode is enforced in this layer. */
+ * out here, so the mode is enforced in this layer.
+ * littlefs는 접근 모드를 잘못 쓰면 단언문만 검사한다. 여기서는 단언문을 빌드에서 빼므로 이 계층에서 모드를 확인한다. */
 int kw_fs_read(kw_file_t *f, void *buf, uint32_t size)
 {
     kw_fs_t *fs = f->fs;
-    /* Here, because a small piece comes from the cache of littlefs: no driver would see where it goes. */
+    /* Here, because a small piece comes from the cache of littlefs: no driver would see where it goes.
+     * 작은 조각은 littlefs 캐시에서 나와 드라이버가 목적지를 확인할 수 없으므로 여기서 검사한다. */
     int r = size == 0u || KW_GUARD_CHECK(MEM_M1, kw_guard_dest(buf, size)) ? lock_open(fs, &f->open) : KW_EINVAL;
 
     if (r)
@@ -351,7 +380,8 @@ int kw_fs_read(kw_file_t *f, void *buf, uint32_t size)
 }
 KW_EXPORT(fs, kw_fs_read);
 
-/* More bytes than a file can have. littlefs adds them to the position, which could go round in 32 bits. */
+/* More bytes than a file can have. littlefs adds them to the position, which could go round in 32 bits.
+ * 파일이 가질 수 있는 최대 바이트 수를 넘는다. littlefs가 이를 현재 위치에 더하면 32비트에서 오버플로가 날 수 있다. */
 static int too_long(uint32_t size) { return size > (uint32_t)LFS_FILE_MAX; }
 
 int kw_fs_write(kw_file_t *f, const void *buf, uint32_t size)
@@ -378,7 +408,8 @@ int kw_fs_seek(kw_file_t *f, int32_t off, int whence)
 }
 KW_EXPORT(fs, kw_fs_seek);
 
-/* ---- names ------------------------------------------------------------- */
+/* ---- names -------------------------------------------------------------
+ * 이름 */
 int kw_fs_remove(kw_fs_t *fs, const char *path)
 {
     int r = lock_fs(fs);
@@ -430,7 +461,7 @@ int kw_fs_opendir(kw_fs_t *fs, kw_dir_t *dir, const char *path)
     kw_dir_t *d;
     int r;
 
-    dir->fs = fs;                   /* as in kw_fs_open() */
+    dir->fs = fs;                   /* as in kw_fs_open() / kw_fs_open()과 같다 */
     r = lock_fs(fs);
     if (r)
         return r;
@@ -506,7 +537,8 @@ uint32_t kw_fs_bad_requests(kw_fs_t *fs)
     return n;
 }
 
-/* ---- the end of a module ----------------------------------------------- */
+/* ---- the end of a module -----------------------------------------------
+ * 모듈 종료 */
 uint32_t kw_fs_purge(uintptr_t lo, uintptr_t hi)
 {
     kw_fs_t *fs;
@@ -523,7 +555,8 @@ uint32_t kw_fs_purge(uintptr_t lo, uintptr_t hi)
         for (f = fs->files; f; f = next_file) {
             next_file = f->next;
             if ((uintptr_t)f >= lo && (uintptr_t)f < hi) {
-                (void)close_file(fs, f);    /* an error of the device: the file is closed all the same */
+                (void)close_file(fs, f);    /* an error of the device: the file is closed all the same
+                                             * 장치에 오류가 나도 파일은 닫힌다 */
                 count++;
             }
         }
@@ -540,7 +573,8 @@ uint32_t kw_fs_purge(uintptr_t lo, uintptr_t hi)
     return count;
 }
 
-/* ---- whole-file helpers ------------------------------------------------ */
+/* ---- whole-file helpers ------------------------------------------------
+ * 파일 전체를 다루는 보조 함수 */
 int kw_fs_read_file(kw_fs_t *fs, const char *path, void *buf, uint32_t max)
 {
     kw_file_t f;
@@ -556,12 +590,12 @@ KW_EXPORT(fs, kw_fs_read_file);
 int kw_fs_write_file(kw_fs_t *fs, const char *path, const void *buf, uint32_t size)
 {
     kw_file_t f;
-    int r = too_long(size) ? KW_EINVAL :        /* before the old content is given up */
+    int r = too_long(size) ? KW_EINVAL :        /* before the old content is given up / 기존 내용을 버리기 전에 처리한다 */
                              kw_fs_open(fs, &f, path, KW_FS_O_WRONLY | KW_FS_O_CREAT | KW_FS_O_TRUNC), c;
     if (r)
         return r;
     r = kw_fs_write(&f, buf, size);
-    c = kw_fs_close(&f);            /* the new content becomes visible here */
+    c = kw_fs_close(&f);            /* the new content becomes visible here / 여기서 새 내용이 보이기 시작한다 */
     return r < 0 ? r : (c ? c : KW_OK);
 }
 KW_EXPORT(fs, kw_fs_write_file);

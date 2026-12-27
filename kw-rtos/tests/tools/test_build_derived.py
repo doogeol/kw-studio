@@ -31,6 +31,7 @@ FLASH = '''#include <ref_m3/board.dts>
 };
 '''
 # A chip whose clocks nobody can switch, with a UART and nothing else, and its board.
+# 클록을 전환할 수 없고 UART만 있는 칩과 그 보드다.
 GONE = 'clkc uart1 i2c0 spi0 qspi0 emmc_dw emmc_sdhci dma0 wdt0 spmi0 timer0'.split()
 PLAIN = {
     'soc/plain/soc.cmake': 'set(KW_SOC_BASE kwref_arm)\n',
@@ -92,6 +93,7 @@ class Derived(BuildSystem):
         self.expect(self.build(self.at('flash'), 'two_users'), 0)
         made = self.read('flash/images/two_users/gen/devicetree_generated.c')
         self.assertRegex(made, r'\.start = 0x00080000u, \.count = 0x00040000u,')        # start and length of nor-data
+            # nor-data의 시작 위치와 길이
         self.assertRegex(made, r'\.size = 0x00200000u')
         self.assertEqual(tree_hash(self.src), before, 'a build changed the source tree')
 

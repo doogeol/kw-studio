@@ -8,6 +8,13 @@
 # The RAM of log: 876 bytes, and 208 for the idle stack of each core (KW_IDLE_STACK_LOG in kw/kw_config.h). The number is that of the
 # four cores of ref_m3_r2; emu_m0 has two and takes 416 less.
 # part      base          on                                        load_m3 load_m0 ram
+# diag 구성 요소의 옵션별 허용 비용이다. zero_cost.c의 호출이 있는 이미지에서 base에 on을 더할 때 로드 이미지와 데이터 RAM이
+# 늘어나는 바이트 수다. tests/tools/test_zero_cost.py가 3% 여유를 두고 검사한다. 실측값이므로 해당 부분을 바꾸면 다시 잰다.
+# Cortex-M0에서 crash는 C 라이브러리 180바이트를, supervise는 나눗셈에 270바이트를 쓴다. shell 중 380바이트는 log도 쓰는
+# mline이다. log 중 908바이트는 kw_log.c이며 나머지는 이미지가 따로 쓰지 않던 mline, 작업 큐, 콘솔 쓰기 경로다. xfer 중
+# 640바이트는 kw_xfer.c이며 나머지는 다른 부분과 공유하는 mline, CRC, 셸 지원 코드다. log의 RAM은 876바이트에 코어별 유휴 스택
+# 208바이트를 더한다(kw/kw_config.h의 KW_IDLE_STACK_LOG). 표는 ref_m3_r2의 코어 4개 기준이다. emu_m0는 코어가 2개라 416바이트
+# 적다. 열은 part, base, on, load_m3, load_m0, ram 순이다.
 info        -             KW_CFG_IMAGE_INFO=1                            64      64    0
 counters    -             KW_CFG_COUNTERS=1                              24      24    8
 log         info          KW_CFG_LOG_LEVEL=4                           2116    2008 1708

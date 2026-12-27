@@ -1,4 +1,5 @@
-/* 1024 counts per tick: a shift. */
+/* 1024 counts per tick: a shift.
+ * 틱당 1024카운트이므로 비트 시프트를 쓴다. */
 &osc_sys {
 	clock-frequency = <1024000>;
 };

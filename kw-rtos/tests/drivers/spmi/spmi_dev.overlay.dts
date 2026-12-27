@@ -1,6 +1,6 @@
 /*
  * Devices on the bus: <number of the slave, 0>.
- */
+ * 버스에 연결된 장치는 <슬레이브 번호, 0>으로 표시한다. */
 &spmi0 {
 	new: slave@3 {
 		compatible = "kw,sim-spmi-dev";
@@ -11,7 +11,8 @@
 		reg = <5 0>;
 		kw,spmi-v1;
 	};
-	mistaken: slave@6 {				/* a slave of version 1.0 whose node does not say so */
+	mistaken: slave@6 {				/* a slave of version 1.0 whose node does not say so
+                                                         * 노드에서 버전을 명시하지 않은 버전 1.0의 슬레이브 */
 		compatible = "kw,sim-spmi-dev";
 		reg = <6 0>;
 	};

@@ -1,4 +1,5 @@
-/* No multiple of KW_CFG_TICK_HZ = 1000. */
+/* No multiple of KW_CFG_TICK_HZ = 1000.
+ * KW_CFG_TICK_HZ = 1000의 배수가 아니다. */
 &osc_sys {
 	clock-frequency = <1000500>;
 };

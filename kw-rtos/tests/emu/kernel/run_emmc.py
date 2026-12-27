@@ -25,7 +25,10 @@ import ratchet                                                                  
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 CPU_MHZ = 6                                                 # KW_CFG_CPU_HZ of the image
+                                                            # 이미지의 KW_CFG_CPU_HZ
 RD_CRC_BLOCK = 5                                            # struct emmc_card_fault, in words: the n-th block is corrupted; -1: off
+                                                            # struct emmc_card_fault를 워드 단위로 본다. n번째 블록을 손상시키고
+                                                            # -1이면 끈다.
 
 
 def models(out):
@@ -69,6 +72,7 @@ def run(a, image, library):
         f = {n: int(v, 0) for n, v in re.findall(r'^#define KW_DT_EMMC0_(\w+)\s+(0x[0-9a-fA-F]+|\d+)', text.read(), re.M)}
     m = Board(a.stub, image, schedule=a.schedule)
     m.map_ram(0x40010000, 0x20)                             # the clock controller
+                                                            # 클록 컨트롤러
     sim = Levels(m, library, cycles_per_us=CPU_MHZ)
     card = Card(sim)
     line = f['IRQ']
@@ -76,6 +80,7 @@ def run(a, image, library):
     params = [104_000_000, 0, 0, 32] if dw else [5, 0, 50_000_000, 0x500, 0, 5, 104_000_000]
     if not dw:
         params[1] = 1 << 18 | 1 << 19                       # 8 lines, ADMA2
+                                                            # 라인 8개와 ADMA2
     sim.attach('dw_mshc' if dw else 'dwcmshc', f['REG_BASE'], f['REG_SIZE'], irqs=[line],
                params=params, link=[card.model])
     follower = Follower(m, m.fw.symbol('kw_arch_hstack') + image.options['HANDLER_STACK_SIZE'])
@@ -87,6 +92,7 @@ def run(a, image, library):
                 return
             if disturbed and card.fault[RD_CRC_BLOCK] == -1:
                 card.fault[RD_CRC_BLOCK] = 1                # the second block of the next read
+                                                            # 다음 읽기의 두 번째 블록
                 disturbed -= 1
             why = sim.run(256, 32)
             if why == 'exit':
@@ -128,7 +134,9 @@ def main():
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
     p.add_argument('--disturbed', type=int, help='reads that go wrong in a row; default: one more than the repeats of a chunk')
     p.add_argument('--handler', type=int, default=176)      # of the 184 bytes that a priority level has
+                                                            # 우선순위 한 단계에 할당된 184바이트 중
     # Defaults: 930 and 475 with GCC 13.3, else the figures of include/kw/emmc.h and of doc/drivers/mmc.md, 950 and 510.
+    # 기본값은 GCC 13.3에서 930과 475다. 다른 컴파일러에서는 include/kw/emmc.h와 doc/drivers/mmc.md의 수치인 950과 510을 쓴다.
     p.add_argument('--attach', type=int)
     p.add_argument('--transfer', type=int)
     p.add_argument('--cc', default='arm-none-eabi-gcc', help='the compiler of the firmware: the limits measured with GCC 13.3 hold for that one')

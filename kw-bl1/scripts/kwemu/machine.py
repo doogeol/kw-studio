@@ -14,6 +14,7 @@ from .thumb import REG, make_decoder
 M = 0xFFFFFFFF
 HARDFAULT, ENTRY_CYCLES = 3, 16
 CALL_RETURN = 0xDEADBEEE                        # where a function started by call() returns to; no memory is there
+                                                # call()이 시작한 함수가 돌아올 위치다. 그곳에는 메모리가 없다.
 
 
 class _Arrived(Exception):
@@ -23,14 +24,20 @@ class _Arrived(Exception):
 class Machine:
     def __init__(self, vtor=None):
         self.vtor = vtor                        # None: no such register
+                                                # None이면 해당 레지스터가 없다.
         self.bus = Bus(self._scs_read, self._scs_write, self._code_written)
         self.regs = [0] * 16                    # r0..r12, SP, LR, PC (the address of the next instruction)
+                                                # r0..r12, SP, LR, PC(다음 명령어 주소)
         self.flags = [0, 0, 0, 0]               # N, Z, C, V
+                                                # N, Z, C, V 플래그
         self.thumb, self.ipsr, self.primask, self.control = 1, 0, 0, 0
         self.cycles = 0
         self.sp_min = M                         # lowest stack pointer since start() or call()
+                                                # start() 또는 call() 이후 스택 포인터 최솟값
         self.faults = []                        # (reason, pc) of every HardFault
+                                                # 각 HardFault의 (원인, pc)
         self.symbols = {}                       # name -> address, for the texts of errors
+                                                # 오류 메시지에 쓸 이름별 주소
         self.attn = False
         self._stop = self._stop_at = None
         self._code = {}
@@ -38,6 +45,7 @@ class Machine:
         self._decode = make_decoder(self)
 
     # ---- memory ----
+    # 메모리
 
     def map_ram(self, base, size, fill=0):
         self.bus.map(Region(base, size, bytearray([fill]) * size))
@@ -69,12 +77,14 @@ class Machine:
     def _forget(self, low, high):
         hit = False
         for pc in range((low & ~1) - 2, high, 2):       # a 32-bit instruction may begin one halfword earlier
+                                                        # 32비트 명령어가 한 하프워드 앞에서 시작할 수 있다.
             if pc in self._code and pc + self._code[pc].size > low:
                 del self._code[pc]
                 hit = True
         return hit
 
     # ---- running ----
+    # 실행
 
     def start(self, sp, pc, r0=0, r1=0):
         """Thread mode, interrupts masked; every other register holds a value that is no valid address."""
@@ -95,8 +105,10 @@ class Machine:
         if until is not None:
             until &= ~1
             if self.regs[15] == until:          # already there: go on to the next arrival
+                                                # 이미 도착했으므로 다음에 다시 올 때까지 진행한다.
                 self._loop(self.cycles + 1)
             self._forget(until, until + 2)      # the address of the stop is never in the dictionary while it counts
+                                                # 정지 주소를 검사하는 동안에는 그 주소가 사전에 없다.
             self._stop_at = until
         try:
             return self._loop(end)
@@ -167,6 +179,7 @@ class Machine:
         self.cycles += ENTRY_CYCLES
 
     # ---- what instructions need from the CPU ----
+    # 명령어가 CPU에 요구하는 기능
 
     def bx_write_pc(self, target):
         """A branch by BX or POP that is not a plain one to an odd address."""
@@ -175,9 +188,11 @@ class Machine:
         self.regs[15] = target & 0xFFFFFFFE
         if not target & 1:
             self.thumb, self.attn = 0, True     # faults before the next instruction
+                                                # 다음 명령 전의 fault
 
     def read_special(self, number):
         if number < 8:                          # the parts of xPSR; EPSR reads as zero
+                                                # xPSR의 구성 요소. EPSR는 0으로 읽힌다.
             n, z, c, v = self.flags
             return (self.ipsr if number & 1 else 0) | (0 if number & 4 else n << 31 | z << 30 | c << 29 | v << 28)
         if number == 9:
@@ -200,8 +215,10 @@ class Machine:
 
     def _scs_read(self, addr, size):
         if addr == 0xE000ED00 and size == 4:    # CPUID: Cortex-M0 r0p0
+                                                # CPUID는 Cortex-M0 r0p0이다
             return 0x410CC200
         if addr == 0xE000ED0C and size == 4:    # AIRCR
+                                                # AIRCR 레지스터
             return 0xFA050000
         if addr == 0xE000ED08 and size == 4 and self.vtor is not None:
             return self.vtor
@@ -210,15 +227,18 @@ class Machine:
     def _scs_write(self, addr, size, value):
         if addr == 0xE000ED08 and size == 4 and self.vtor is not None:
             if value & 0xFF:                    # 16 + 32 entries need 256 bytes; hardware drops the bits below
+                                                # 항목 16 + 32개에 256바이트가 필요하다. 하드웨어가 그 아래 비트를 버린다.
                 raise SimError(self.report(f'vector table at {value:#010x}: not a multiple of 256'))
             self.vtor = value
             return
         if addr != 0xE000ED0C or size != 4:
             raise self.unmodelled(f'{size}-byte write to the system register {addr:#010x}')
         if value == 0x05FA0004:                 # VECTKEY and SYSRESETREQ
+                                                # VECTKEY와 SYSRESETREQ
             self.stop('reset')
 
     # ---- texts of errors ----
+    # 오류 메시지
 
     def where(self, addr):
         below = [(value & ~1, name) for name, value in self.symbols.items() if value & ~1 <= addr]

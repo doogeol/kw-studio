@@ -1,4 +1,5 @@
-/* kw_err_text(): every code of kw/kw_err.h has a text of its own, everything else is "failed". */
+/* kw_err_text(): every code of kw/kw_err.h has a text of its own, everything else is "failed".
+ * kw_err_text()에서 kw/kw_err.h의 각 코드에는 고유한 텍스트가 있고 나머지는 모두 "failed"다. */
 #include <limits.h>
 #include <stdio.h>
 #include "kw_test.h"
@@ -22,12 +23,14 @@ static void test_err_text(void)
         CHECK(known[i].code == -i);
         CHECK(strcmp(kw_err_text(known[i].code), known[i].text) == 0);
     }
-    CHECK(strcmp(kw_err_text(-n), "failed") == 0);      /* a new code has no text yet: kw_err.c */
+    CHECK(strcmp(kw_err_text(-n), "failed") == 0);      /* a new code has no text yet: kw_err.c
+                                                         * 새 코드에 아직 텍스트가 없다. kw_err.c를 본다. */
     CHECK(strcmp(kw_err_text(1), "failed") == 0 && strcmp(kw_err_text(INT_MAX), "failed") == 0);
     CHECK(strcmp(kw_err_text(INT_MIN), "failed") == 0 && strcmp(kw_err_text(-1000), "failed") == 0);
 }
 
-/* The header itself: a code that is new there and unknown here has no text yet, and nothing else would say so. */
+/* The header itself: a code that is new there and unknown here has no text yet, and nothing else would say so.
+ * 헤더 자체를 검사한다. 헤더에 새로 생겼지만 여기에 없는 코드는 아직 텍스트가 없고 다른 방법으로는 이를 알 수 없다. */
 static void test_header(void)
 {
     FILE *f = fopen(ERR_HEADER, "r");
@@ -43,7 +46,7 @@ static void test_header(void)
             CHECK(strcmp(kw_err_text(code), "failed") != 0);
         }
     (void)fclose(f);
-    CHECK(n >= 18 && strcmp(kw_err_text(-n - 1), "failed") == 0);       /* each number once */
+    CHECK(n >= 18 && strcmp(kw_err_text(-n - 1), "failed") == 0);       /* each number once / 각 번호는 한 번만 나온다. */
 }
 
 KW_TESTS_BEGIN

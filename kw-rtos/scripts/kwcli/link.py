@@ -54,6 +54,7 @@ class Descriptors(Link):
         except BlockingIOError:
             return b''
         except OSError as e:                            # an adapter that was unplugged
+                                                        # 분리된 어댑터
             raise Stop(f'{self.name}: {e.strerror}', 1) from None
 
     def write(self, data):
@@ -63,6 +64,7 @@ class Descriptors(Link):
                 if not select.select([], [self.sink], [], 10)[1]:
                     raise Stop(f'{self.name}: takes no data', 1)
                 view = view[os.write(self.sink, view[:512]):]       # no more than a pipe takes at once when it is ready
+                    # 파이프가 준비됐을 때 한 번에 받을 수 있는 양 이하
             except BlockingIOError:
                 continue
             except OSError as e:
@@ -97,6 +99,7 @@ class PortLink(Descriptors):
     def read(self, limit):
         data = super().read(limit)
         return b'' if data is None else data            # VMIN 0: "nothing there" looks like the end of a file
+                                                        # VMIN 0이면 데이터가 없는 상태가 파일 끝처럼 보인다.
 
     def close(self):
         import contextlib

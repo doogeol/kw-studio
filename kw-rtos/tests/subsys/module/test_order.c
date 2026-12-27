@@ -8,7 +8,13 @@
  *   P kw_sup_purge_range()          f the block is freed
  *   s kw_arch_code_sync()            i init() of the module
  *
- * One pass over a module is PDCSTGWH. The block is freed after two passes in a row that found nothing alive. */
+ * One pass over a module is PDCSTGWH. The block is freed after two passes in a row that found nothing alive.
+ * 언로드할 때 로더가 어떤 함수를 어느 범위에 몇 번, 어떤 모듈 상태에서 호출하는지 순서를 검사한다. 로더는 모든 옵션을 켠 원본
+ * 그대로이며 호출 대상은 호출마다 한 글자씩 기록하는 대체 구현이다. D는 kw_driver_unregister_range(), C는 kw_dev_cb_purge(),
+ * S는 kw_shell_purge(), T는 kw_timer_purge_range(), G는 kw_trig_purge_range(), W는 kw_work_purge_range(), H는
+ * kw_thread_scan_range(), z는 kw_thread_sleep(), x는 모듈의 exit(), R은 kw_dev_purge(), F는 kw_fs_purge(), L은
+ * kw_log_purge_range(), P는 kw_sup_purge_range(), f는 블록 해제, s는 kw_arch_code_sync(), i는 모듈의 init()이다. 모듈을 한 번
+ * 순회하면 PDCSTGWH다. 두 번 연속 순회해 살아 있는 것이 없으면 블록을 해제한다. */
 #include "loader_stubs.h"
 #include <kw/crc.h>
 #include <kw/device.h>
@@ -37,9 +43,10 @@ const uint32_t kw_export_count = 0;
 
 static char calls[16u + 8u * 1100u];
 static uint32_t ncalls;
-static uintptr_t block, block_end;              /* the one module of these tests */
-static int unregisters;                         /* number of the D that is refused, 0: none */
-static uint32_t busy_c, busy_g, busy_w, busy_h; /* passes in which C, G, W, H report something alive */
+static uintptr_t block, block_end;              /* the one module of these tests / 이 테스트들의 유일한 모듈 */
+static int unregisters;                         /* number of the D that is refused, 0: none / 거부할 D의 순번이다. 0이면 없다 */
+static uint32_t busy_c, busy_g, busy_w, busy_h; /* passes in which C, G, W, H report something alive
+                                                 * C, G, W, H가 살아 있는 항목을 보고하는 순회 */
 
 static void note(char c)
 {
@@ -49,7 +56,8 @@ static void note(char c)
         calls[ncalls++] = c;
 }
 
-/* A purge function: the range is the block of the module, whose identity the loader still knows. */
+/* A purge function: the range is the block of the module, whose identity the loader still knows.
+ * 정리 함수에 전달된 범위는 모듈의 블록이며 로더는 아직 이 모듈을 식별할 수 있다. */
 static void purge_call(char c, uintptr_t lo, uintptr_t hi)
 {
     note(c);
@@ -72,7 +80,8 @@ int kw_driver_unregister_range(const void *lo, const void *hi)
 uint32_t kw_sup_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('P', lo, hi); return 1; }
 uint32_t kw_dev_cb_purge(uintptr_t lo, uintptr_t hi) { purge_call('C', lo, hi); return alive(&busy_c); }
 void kw_shell_purge(uintptr_t lo, uintptr_t hi) { purge_call('S', lo, hi); }
-uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('T', lo, hi); return 3; }       /* stopped, not alive */
+uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('T', lo, hi); return 3; }       /* stopped, not alive
+     * 중지돼 더는 살아 있지 않다 */
 int kw_trig_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('G', lo, hi); return alive(&busy_g) ? -1 : 2; }
 int kw_work_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('W', lo, hi); return alive(&busy_w) ? -1 : 2; }
 uint32_t kw_thread_scan_range(uintptr_t lo, uintptr_t hi, uint32_t flags)
@@ -92,7 +101,7 @@ void kw_heap_free(kw_heap_t *h, void *p)
     (void)h;
     if (p) {
         note('f');
-        CHECK(kw_mod_base(p) == NULL);          /* no longer listed */
+        CHECK(kw_mod_base(p) == NULL);          /* no longer listed / 목록에서 빠졌다 */
     }
     stub_heap_free(p);
 }
@@ -113,7 +122,8 @@ static void m_exit(void) { note('x'); CHECK(kw_mod_base((const void *)block) == 
 uintptr_t kw_mod_host_fn(uint32_t index);
 uintptr_t kw_mod_host_fn(uint32_t index) { return index ? (uintptr_t)m_exit : (uintptr_t)m_init; }
 
-/* Loads the module "m"; a program is not started by the stand-in. */
+/* Loads the module "m"; a program is not started by the stand-in.
+ * 모듈 "m"을 로드한다. 대체 구현은 프로그램을 시작하지 않는다. */
 static int load(int type)
 {
     uint8_t f[24 + 16 + 16 + 4];
@@ -162,7 +172,8 @@ static int state(void)
     return kw_mod_list(&st, 1) ? st.state : 0;
 }
 
-/* n passes that end with a sleep, then the tail. */
+/* n passes that end with a sleep, then the tail.
+ * sleep으로 끝나는 순회 n회 후 마지막 처리를 한다. */
 static const char *repeated(const char *front, uint32_t n, const char *tail)
 {
     static char text[sizeof(calls)];
@@ -179,37 +190,44 @@ int main(void)
 
     (void)kw_mod_init(NULL, STUB_HEAP_MAX);
 
-    /* a driver: its device drivers go before exit(), which is the last chance to refuse; the references and files last */
+    /* a driver: its device drivers go before exit(), which is the last chance to refuse; the references and files last
+     * 드라이버의 경우 거부할 마지막 기회인 exit()보다 먼저 장치 드라이버를 제거하고 참조와 파일은 마지막에 정리한다 */
     CHECK(load(KW_MOD_DRIVER) == KW_OK && called("si") && state() == KW_MOD_STATE_LIVE);
     CHECK(unload() == KW_OK && called("Dx" PASS PASS "RFPLf") && stub_live == 0);
-    /* a device is in use: nothing else has happened */
+    /* a device is in use: nothing else has happened
+     * 사용 중인 장치가 있어 다른 처리는 하지 않았다 */
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
     unregisters = 1;
     CHECK(unload() == KW_EBUSY && called("D") && state() == KW_MOD_STATE_LIVE);
     CHECK(unload() == KW_OK && called("Dx" PASS PASS "RFPLf"));
-    /* a program has no exit() */
+    /* a program has no exit()
+     * 프로그램에는 exit()가 없다 */
     CHECK(load(KW_MOD_APP) == KW_OK && called("s"));
     CHECK(unload() == KW_OK && called("D" PASS PASS "RFPLf") && stub_live == 0);
 
-    /* each thing that may be alive starts the count of the two clean passes again */
+    /* each thing that may be alive starts the count of the two clean passes again
+     * 살아 있을 수 있는 항목이 나올 때마다 두 번 연속 깨끗한 순회를 처음부터 다시 센다 */
     for (i = 0; i < sizeof(source) / sizeof(source[0]); i++) {
         CHECK(load(KW_MOD_DRIVER) == KW_OK);
         *source[i] = 2;
         CHECK(unload() == KW_OK && called("Dx" PASS "z" PASS "z" PASS PASS "RFPLf") && stub_live == 0);
     }
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
-    unregisters = 2;                            /* a driver that was registered again, by exit() for example */
+    unregisters = 2;                            /* a driver that was registered again, by exit() for example
+                                                 * exit() 등에서 다시 등록한 드라이버 */
     CHECK(unload() == KW_OK && called("Dx" PASS "z" PASS PASS "RFPLf"));
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
-    unregisters = 3;                            /* a clean pass in between does not count */
+    unregisters = 3;                            /* a clean pass in between does not count
+                                                 * 도중에 한 번만 깨끗한 순회는 세지 않는다 */
     CHECK(unload() == KW_OK && called("Dx" PASS PASS "z" PASS PASS "RFPLf"));
 
-    /* the time is up: the block and everything in it are kept, and exit() is not called again */
+    /* the time is up: the block and everything in it are kept, and exit() is not called again
+     * 시간이 다 되면 블록과 그 안의 모든 것을 유지하고 exit()는 다시 호출하지 않는다 */
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
     busy_h = TICKS + 2u;
     CHECK(unload() == KW_ETIMEOUT && called(repeated("Dx", TICKS, PASS)) && state() == KW_MOD_STATE_STUCK && stub_live == 1);
     ncalls = 0;
-    kw_mod_reap();                              /* one try, without waiting */
+    kw_mod_reap();                              /* one try, without waiting / 기다리지 않고 한 번 시도한다 */
     CHECK(called(PASS) && state() == KW_MOD_STATE_STUCK && busy_h == 0);
     ncalls = 0;
     kw_mod_reap();
@@ -219,7 +237,8 @@ int main(void)
     CHECK(unload() == KW_ETIMEOUT && state() == KW_MOD_STATE_STUCK);
     CHECK(unload() == KW_OK && called(PASS PASS "RFPLf"));
 
-    /* a failed init(): the same without exit() */
+    /* a failed init(): the same without exit()
+     * init() 실패 시에는 exit() 호출만 빠지고 나머지는 같다 */
     init_result = -5;
     CHECK(load(KW_MOD_DRIVER) == -5 && called("si" PASS PASS "RFPLf") && state() == 0 && stub_live == 0);
     init_result = 1;

@@ -2,13 +2,15 @@ One slave whose registers are the cells.
 == include
 #include <kw/drivers/spmi.h>
 == part
-    struct kw_spmi_bus bus;         /* first member: the class finds it at dev->data */
+    struct kw_spmi_bus bus;         /* first member: the class finds it at dev->data
+                                     * 첫 멤버다. 클래스가 dev->data에서 찾는다. */
 == members
     struct kw_drv_wait wait;
 == run
 yes
 == ops
-/* The invented block has no opcodes: read and write commands reach the cell of the register address. */
+/* The invented block has no opcodes: read and write commands reach the cell of the register address.
+ * 가상 블록에는 연산 코드가 없다. 읽기와 쓰기 명령은 레지스터 주소의 셀에 접근한다. */
 static int @NAME@_cmd(const struct kw_device *dev, uint8_t opcode, uint8_t sid)
 {
     (void)opcode;
@@ -57,7 +59,7 @@ struct kw_spmi_ops
     kw_spmi_bus_init(dev);
     return @NAME@_hw_init(dev);
 == suspend
-    int r = kw_spmi_bus_lock(dev);          /* waits for the call that runs */
+    int r = kw_spmi_bus_lock(dev);          /* waits for the call that runs / 실행 중인 호출이 끝나기를 기다린다. */
 
     if (r != KW_OK)
         return r;

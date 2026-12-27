@@ -1,6 +1,9 @@
 # Requests that leave the chip, for the driver of the devicetree. The tests compile the driver itself, so its object leaves the
 # set. drivers_nor_sweep: whatever is asked for, on chips of all sizes; once more without the entry check and the last one: the
 # judges have to see it. drivers_nor_guard: every layer alone, the capacity from two sources, the security registers.
+# devicetree 드라이버에 칩 범위를 벗어나는 요청을 보낸다. 테스트가 드라이버를 직접 컴파일하므로 기존 드라이버 객체는 목록에서
+# 뺀다. drivers_nor_sweep은 모든 크기의 칩에 임의의 요청을 보낸다. 진입 검사와 최종 검사를 빼고 다시 실행했을 때 판정 코드가
+# 위반을 감지해야 한다. drivers_nor_guard는 각 계층을 따로 검사하고 두 출처에서 얻은 용량과 보안 레지스터를 확인한다.
 include(${KW_ROOT}/tests/harness/guard_controls.inc)
 set(models ${KW_ROOT}/tests/models)
 set(spi ${KW_ROOT}/tests/drivers/spi)
@@ -28,6 +31,8 @@ endforeach()
 
 # Clauses that no layer of kw/guard.h stands for: the test, once without each of them. kw_nor_defect(<area> <test> <good> <bad>)
 # compiles <test> with a copy of the driver in which <good> has become <bad>.
+# kw/guard.h의 어느 계층에도 속하지 않는 조건을 하나씩 빼고 테스트한다. kw_nor_defect(<area> <test> <good> <bad>)는 <good>을
+# <bad>로 교체한 드라이버 복사본으로 <test>를 컴파일한다.
 function(kw_nor_defect area source good bad)
   file(READ ${KW_ROOT}/drivers/flash/spi_nor.c text)
   string(REPLACE "${good}" "${bad}" defect "${text}")

@@ -1,5 +1,7 @@
 /* Division, modulo and 64-bit arithmetic.  On Cortex-M0 all of it goes through libgcc:
- * __aeabi_uidiv, __aeabi_idiv, __aeabi_uidivmod, __aeabi_lmul, __aeabi_uldivmod, __aeabi_ldivmod. */
+ * __aeabi_uidiv, __aeabi_idiv, __aeabi_uidivmod, __aeabi_lmul, __aeabi_uldivmod, __aeabi_ldivmod.
+ * 나눗셈, 나머지, 64비트 연산이다. Cortex-M0에서는 모두 libgcc의 __aeabi_uidiv, __aeabi_idiv, __aeabi_uidivmod, __aeabi_lmul,
+ * __aeabi_uldivmod, __aeabi_ldivmod를 거친다. */
 #include "out.h"
 
 static const uint64_t edge[] = {
@@ -102,7 +104,7 @@ static NOINLINE uint32_t isqrt64(uint64_t x)
     return (uint32_t)root;
 }
 
-static NOINLINE void print_u64(uint64_t v)      /* decimal, by repeated division */
+static NOINLINE void print_u64(uint64_t v)      /* decimal, by repeated division / 나눗셈을 반복해 10진수로 변환한다. */
 {
     char digits[20];
     int n = 0;
@@ -125,7 +127,8 @@ int test_main(void)
             try64(a, b);
         }
     for (int i = 0; i < NRAND; i++) {
-        uint64_t a = rnd(&seed);            /* one rnd() per statement: the order must be defined */
+        uint64_t a = rnd(&seed);            /* one rnd() per statement: the order must be defined
+                                             * 순서를 확정해야 하므로 문장마다 rnd()를 한 번만 호출한다. */
         uint64_t b = rnd(&seed);
         a = a << 32 | rnd(&seed);
         b = b << 32 | rnd(&seed);

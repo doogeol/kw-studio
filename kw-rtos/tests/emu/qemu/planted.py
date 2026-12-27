@@ -19,6 +19,7 @@ sys.path.insert(0, HERE)
 import run_qemu                                                                 # noqa: E402
 
 # what is wrong, image, file, text, text in its place, arguments of run_qemu.py; the last ones need an FPU
+# 잘못된 점, 이미지, 파일, 원문, 대체문, run_qemu.py의 인수 순이다. 마지막 사례들에는 FPU가 필요하다.
 APP, EDGE = {'expect': 'started:1,stage:3'}, {'expect': 'failed_at:0'}
 V7M, FAULT, MPU = 'arch/arm/kw_arm_v7m.S', 'arch/arm/kw_arm_fault.c', 'arch/arm/kw_arm_mpu.c'
 MMC = 'drivers/mmc/mmc_core.c'
@@ -81,6 +82,7 @@ def plant(tree, compiler, row, fpu, out):
     """Links the image of a row with its defect; returns the new ELF file."""
     _, image, file, old, new, _ = row
     if file == 'V7M-INTEGER':                   # the two forms of the switch have one line each for these registers
+                                                # 두 형태의 switch 모두 이 레지스터들을 한 줄씩 처리한다.
         file, old, new = V7M, *(('stmdb    r0!, {r4-r11, lr} ', 'stmdb    r0!, {r4-r10, lr}\n    sub      r0, #4 ') if fpu else
                                 ('stmdb r0!, {r4-r11} ', 'stmdb r0!, {r4-r10}\n    sub   r0, #4 '))
     folder = os.path.join(tree, 'images', image)
@@ -101,6 +103,7 @@ def plant(tree, compiler, row, fpu, out):
         print(f'{image} has no object of {file}')
         sys.exit(2)
     # What the runner reads beside an ELF file, and the same link as in kw_add_image().
+    # 실행기가 ELF 파일 외에 읽는 내용과 kw_add_image()에서와 같은 링크 방식이다.
     os.makedirs(os.path.join(out, 'gen'), exist_ok=True)
     for name in ('devicetree_facts.h', 'devicetree_generated.h'):
         shutil.copy(os.path.join(folder, 'gen', name), os.path.join(out, 'gen'))

@@ -1,7 +1,10 @@
 # The target role of class i2c as machine code on scripts/kwemu: the examples of samples/i2c_target and the driver xi2c, with the C
 # model of its controller. The stub that starts it is that of ../kernel. The test compares results, and on a CPU whose numbers it knows also the cycles of the handler.
+# scripts/kwemu에서 i2c 클래스의 타깃 역할을 기계어로 실행한다. samples/i2c_target의 예제와 xi2c 드라이버, 컨트롤러의 C 모델을
+# 쓴다. 시동 스텁은 ../kernel의 것이다. 결과를 비교하고 기준 수치가 있는 CPU에서는 핸들러의 사이클 수도 비교한다.
 set(core_counts 1)
 if(KW_BOARD MATCHES "^emu_m[03]$")          # the boards whose chip has a second core for the tests of tests/target/kernel, too
+                                            # tests/target/kernel 테스트에서도 칩의 두 번째 코어를 쓰는 보드들
   list(APPEND core_counts 2)
 endif()
 foreach(cores ${core_counts})

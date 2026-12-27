@@ -1,5 +1,7 @@
 /* An application that writes to the eMMC of its board, if it has one, and copies with a DMA channel: what the door of the eMMC commands
- * costs, and that a board without an eMMC pays nothing. */
+ * costs, and that a board without an eMMC pays nothing.
+ * 보드에 eMMC가 있으면 거기에 쓰고 DMA 채널로 복사하는 앱이다. eMMC 명령의 접근 검사 비용과 eMMC가 없는 보드에서는 비용이 들지
+ * 않는지를 본다. */
 #include "devicetree_generated.h"
 #include <kw/drivers/dma.h>
 #include <kw/emmc.h>

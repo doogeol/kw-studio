@@ -1,4 +1,5 @@
-/* A later revision of the chip: the transmitter of its UARTs has an erratum, and the devicetree says so. */
+/* A later revision of the chip: the transmitter of its UARTs has an erratum, and the devicetree says so.
+ * 이후 칩 리비전은 UART 송신기에 정오표 항목이 있어 devicetree에 명시한다. */
 &uart0 {
 	kw,erratum-tx-stall;
 };

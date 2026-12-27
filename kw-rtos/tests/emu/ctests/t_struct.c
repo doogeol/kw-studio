@@ -1,8 +1,9 @@
-/* Structures: copies, arguments and results by value, nesting, unions and bit-fields. */
+/* Structures: copies, arguments and results by value, nesting, unions and bit-fields.
+ * 구조체 복사, 값으로 인수 및 결과 전달, 중첩, 공용체, 비트 필드를 다룬다. */
 #include "out.h"
 
-struct small { uint8_t a; uint16_t b; };                    /* returned in r0 */
-struct pair { uint32_t x, y; };                             /* two words */
+struct small { uint8_t a; uint16_t b; };                    /* returned in r0 / r0으로 반환한다. */
+struct pair { uint32_t x, y; };                             /* two words / 두 워드 */
 struct big { uint32_t id; uint8_t bytes[13]; uint16_t h; uint64_t wide; int32_t tail[5]; };
 struct outer { struct small s; struct pair p[3]; struct big b; uint8_t last; };
 
@@ -45,7 +46,8 @@ static NOINLINE struct big make_big(uint32_t seed)
     return b;
 }
 
-static NOINLINE uint32_t hash_big(struct big b, uint32_t h)     /* by value: copied on the stack */
+static NOINLINE uint32_t hash_big(struct big b, uint32_t h)     /* by value: copied on the stack
+                                                                 * 값으로 전달하므로 스택에 복사한다. */
 {
     h = mix(h, b.id);
     for (int i = 0; i < 13; i++)
@@ -53,7 +55,7 @@ static NOINLINE uint32_t hash_big(struct big b, uint32_t h)     /* by value: cop
     h = mix64(mix(h, b.h), b.wide);
     for (int i = 0; i < 5; i++)
         h = mix(h, (uint32_t)b.tail[i]);
-    b.id = 0;                               /* must not reach the caller's copy */
+    b.id = 0;                               /* must not reach the caller's copy / 호출자의 사본에는 영향을 주면 안 된다. */
     return h;
 }
 

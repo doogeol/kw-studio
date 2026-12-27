@@ -68,6 +68,8 @@ class Freeze(unittest.TestCase):
             output, _ = process.communicate(timeout=5400)
         except BaseException:
             process.terminate()                         # not killed: at SIGTERM it takes the commands it started with it
+                                                        # 강제 종료하지 않는다. SIGTERM을 받으면 자신이 시작한 명령도 함께
+                                                        # 종료한다
             process.communicate()
             raise
         return process.returncode, output
@@ -131,16 +133,19 @@ class Freeze(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertNotIn('note:', output)
         undo = self.edit('drivers/flash/spi_nor.c', '/* kw-rom:', '/* kw-rom :')           # a comment: other source, same ROM
+            # 주석만 바꾸면 소스는 달라도 ROM은 같다
         code, output = self.freeze('verify', folder)
         self.assertEqual(code, 0, output)
         self.assertIn('note: file drivers/flash/spi_nor.c: changed', output)
         undo()
         undo = self.edit('scripts/kwdtgen.py', ': do not edit', ': do not edit it')     # other generated text, same ROM
+            # 생성된 텍스트가 달라도 ROM은 같다
         code, output = self.freeze('verify', folder)
         self.assertEqual(code, 0, output)
         self.assertIn('note: gen/devicetree_facts.h: the present devicetree and generator give another text', output)
         undo()
         undo = self.edit('drivers/flash/spi_nor.c', 'n = 500', 'n = 501')                  # one number: another ROM
+            # 숫자 하나를 바꾸면 ROM도 달라진다
         code, output = self.freeze('verify', folder)
         self.assertEqual(code, 1, output)
         self.assertEqual(re.findall(r'^  (.*)$', output, flags=re.M), ['file drivers/flash/spi_nor.c: changed'])

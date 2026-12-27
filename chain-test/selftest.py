@@ -37,6 +37,7 @@ def equal(got, wanted, what=""):
 
 
 # ---- the vectors of contract section 10 -----------------------------------------------------------------------------------------------
+# 계약 10절의 벡터
 
 def image_of(header, crc, payload, words=()):
     """The bytes of a slot from the notation of section 10: the first bytes of the header, hdr_crc, the state words, the payload."""
@@ -80,6 +81,7 @@ def crc_vectors():
     for data, crc in ((b"123456789", 0xCBF43926), (b"KIMG", 0xBF755314), (bytes(124), 0x15D70E0C)):
         equal(c.crc32(data), crc, "CRC-32")
     crc = 0xFFFFFFFF                                     # and the definition of section 1, bit by bit
+                                                         # 1절의 정의도 비트 단위로 확인한다.
     for byte in b"123456789":
         crc ^= byte
         for _ in range(8):
@@ -227,25 +229,39 @@ def places():
 
 
 # ---- the simulator ----------------------------------------------------------------------------------------------------------------------
+# 시뮬레이터
 
 @test
 def simulator_stub():
     """A hand-assembled ROM: core 0 counts to 3 in RAM, core 1 reads its number and stays. Two stop addresses."""
     code = (0x4806,          # 08  ldr r0, [pc, #24]   -> core number register
+                             # 08 ldr r0, [pc, #24]로 코어 번호 레지스터 주소를 읽는다.
             0x6800,          # 0A  ldr r0, [r0]
+                             # 0A ldr r0, [r0] 명령
             0x2800,          # 0C  cmp r0, #0
+                             # 0C cmp r0, #0 명령
             0xD1FE,          # 0E  bne .               core 1 stays here
+                             # 0E bne . 에서 코어 1은 여기 머문다.
             0x4905,          # 10  ldr r1, [pc, #20]   -> RAM
+                             # 10 ldr r1, [pc, #20]으로 RAM 주소를 읽는다.
             0x2000,          # 12  movs r0, #0
+                             # 12 movs r0, #0 명령
             0x3001,          # 14  adds r0, #1
+                             # 14 adds r0, #1 명령
             0x6008,          # 16  str r0, [r1]
+                             # 16 str r0, [r1] 명령
             0x2803,          # 18  cmp r0, #3
+                             # 18 cmp r0, #3 명령
             0xD1FB,          # 1A  bne 0x14
+                             # 1A bne 0x14 명령
             0x6010,          # 1C  str r0, [r2]        r2 = 0: a write to ROM is a fault
+                             # 1C str r0, [r2]에서 r2 = 0이다. ROM에 쓰면 fault가 난다.
             0xE7FE)          # 1E  b .
+                             # 1E b . 명령
     rom = struct.pack("<II", 0x20001000, 0x09) + struct.pack("<12H", *code)
     rom += struct.pack("<3I", 0, 0x40000000, 0x20000000)
     # the literals: 0x08 + 4 + 24 = 0x24, 0x10 + 4 + 20 = 0x28
+    # 리터럴 주소는 0x08 + 4 + 24 = 0x24, 0x10 + 4 + 20 = 0x28이다.
     m, faults = Machine(ncores=2), []
     m.map_rom(0, rom)
     m.map_ram(0x20000000, 0x1000, 0xA5)
@@ -266,7 +282,9 @@ def interrupt_lines():
         m = Machine(**options)
         rom = struct.pack("<II", 0x20001000, 0x51).ljust(0x40, b"\0") + struct.pack("<I", 0x61)
         rom = rom.ljust(0x50, b"\0") + struct.pack("<H", 0xE7FE)                                    # 50  b .
+            # 50 b . 명령
         m.map_rom(0, rom.ljust(0x60, b"\0") + struct.pack("<2H", 0x3401, 0x4770))                   # 60  adds r4, #1; bx lr
+            # 60 adds r4, #1과 bx lr 명령
         m.map_ram(0x20000000, 0x1000)
         m.reset()
         core, seen = m.cores[0], []
@@ -323,6 +341,7 @@ def cortex_m3_like_qemu():
 
 
 # ---- the models -------------------------------------------------------------------------------------------------------------------------
+# 모델
 
 class World:
     """What media.py asks for, with a clock that every register access moves on by two CPU cycles."""
@@ -368,6 +387,7 @@ class Stub:
     def identify(self):
         self.clock(10)
         self.world.now += 2000                           # 100 card clocks
+                                                         # 카드 클록 100회
         self.command(0, 0, None)
         for _ in range(1000):
             self.world.now += 800
@@ -490,6 +510,7 @@ def _through_host(stub_class):
             for _ in range(1000):
                 status = s.command(13, 0x10000)
                 if status >> 8 & 0x1F == 0x09:           # state tran, ready for data
+                                                         # tran 상태로 데이터 전송 준비가 됐다.
                     break
             equal(status & 0x80, 0, "SWITCH_ERROR")
         equal(s.read(3 * unit), pattern, "boot area 2")
@@ -502,8 +523,10 @@ def _through_host(stub_class):
         s.card.leave_writing("user", 0, pattern, 4000)
         s.host.reset()
         s.world.now += 80_000_000                        # ten seconds without a card clock change nothing
+                                                         # 카드 클록이 없으면 10초가 지나도 바뀌지 않는다.
         equal(s.card.dat0_low(), True, "DAT0 without a clock")
         s.power_up()                                     # the driver starts again with the same device
+                                                         # 드라이버가 같은 장치로 다시 시작한다.
         equal(s.identify(), 0xC0FF8080 if sector else 0x80FF8080, "OCR after the reset")
         equal(s.read(0), pattern, "the block that was being written")
         equal(s.world.notes, [], "violations after the reset")
@@ -749,6 +772,7 @@ def uart_and_sender():
     for _ in range(2):
         put(0x3F)
         received += get(600)                             # stops after 512: no more comes without a `?`
+                                                         # 512에서 멈춘다. `?` 없이는 더 오지 않는다.
     equal((received, sender.asked), (file, 2), "two blocks")
     put(0x4B)
     get(1)
@@ -892,6 +916,7 @@ def main():
             missing += 1
             print(f"NOT RUN {function.__name__}: {reason}")
         except Exception as error:                       # one broken test must not hide the others
+                                                         # 한 테스트가 망가져도 다른 테스트 결과를 가리면 안 된다.
             failed += 1
             print(f"FAILED  {function.__name__}: {type(error).__name__}: {error}")
     print(f"{failed} failed" if failed else f"{missing} not run" if missing else "all passed")

@@ -10,8 +10,11 @@ from devices import BOOT_AREAS, NOR, REQ_MAGIC
 from mkimg import FIRMWARE, REQUEST, BL1, Image
 
 STACK_LIMIT = 1024                      # the linker script guarantees at least this much
+                                        # 링커 스크립트가 최소한 이만큼 보장한다
 NOR_WORK, EMMC_WORK = 95, 38            # clocks for a byte beside its time on the line; NOR: SPI controller without a FIFO
+                                        # 회선 전송 시간 외에 바이트당 드는 클럭 수다. NOR는 FIFO가 없는 SPI 컨트롤러를 쓴다.
 SWITCH_MS = 30                          # a real eMMC takes that long to change the area: EXT_CSD[199]
+                                        # 실제 eMMC가 영역을 바꾸는 데 이만큼 걸린다(EXT_CSD[199])
 
 
 def contract_examples():
@@ -54,6 +57,7 @@ def cold_start(b):
 def warm_reset(b):
     """S4: the running firmware asks for one start of the other firmware; then a first BL1 on the direct path."""
     trial = 2 << 2 | 7 << 8 | 0xABCD << 16                  # firmware slot 4, 7 seconds, 16 bits of the firmware's own
+                                                            # 펌웨어 slot 4, 7초, 펌웨어 전용 16비트
     kept = trial & ~0xFF
     rig = b.rig()
     old = b.make.firmware(9, confirmed=True, action=REQUEST, arg=trial)
@@ -72,12 +76,15 @@ def warm_reset(b):
         expect('seconds the watchdog was started with', rig.wdt.armed, [7])
         expect('end of a hanging trial', rig.m.run(8 * b.chip.KW_DT_RESET_HZ), 'watchdog')
     rig.reset()                                             # whatever ended the trial
+                                                            # 시험 부팅을 끝낸 원인과 무관하다
     rig.boot()
     arrived(rig, old, fw_slot=3, fw_how=HOW_CONFIRMED, req_valid=True, req_cmd=kept, **where)
     if rig.wdt:                                             # the seconds are still in RAM, but this is no trial
+                                                            # 초 단위 시간은 RAM에 남아 있지만 이번에는 시험 부팅이 아니다
         expect('seconds the watchdog was started with in all', rig.wdt.armed, [7])
 
     rig = b.rig()                                           # a device that has no BL1 yet
+                                                            # BL1이 아직 없는 장치
     first = b.make.bl1(1)
     rig.install(b.medium, 1, first)
     rig.install(b.medium, 3, old)
@@ -104,6 +111,7 @@ def warm_reset(b):
 def fall_back(b):
     """S5: a damaged newest copy, no usable BL1, one damaged answer of the eMMC, a dead first medium."""
     rig = b.rig()                                           # as example I3 of the contract
+                                                            # 규약의 예 I3과 같다
     good, bad = b.make.bl1(3, confirmed=True), b.make.bl1(4, confirmed=True).damaged(4096 + 700)
     rig.install(b.medium, 1, good)
     rig.install(b.medium, 2, bad)
@@ -120,6 +128,7 @@ def fall_back(b):
     rig.boot()
     arrived(rig, firmware, medium=b.medium, fw_slot=3, fw_how=HOW_LAST_RESORT, reject=(0x21, 0x21, 1, 0x1A))
     if rig.emmc and b.medium == BOOT_AREAS:                 # one damaged answer, to the first read: the same image starts
+                                                            # 첫 읽기의 응답 하나가 손상돼도 같은 이미지가 시작된다
         read = [index for index, _ in rig.emmc.log].index(17)
         rig = b.rig()
         rig.install(b.medium, 1, good)
@@ -173,6 +182,7 @@ def cost_of_a_byte(b):
     cpu.call(rig.elf.symbol('kw_crc32'), firmware.load, 60000)
     crc = cpu.cycles - start
     if crc > (26 if rig.wdt is None else 33) * 60000:       # the call of a real hook costs the loop some registers
+                                                            # 실제 훅을 호출하면 루프에서 레지스터 몇 개를 추가로 쓴다
         raise AssertionError('the CRC of 60000 bytes takes %d clocks' % crc)
     limit = NOR_WORK if b.medium == NOR else EMMC_WORK
     if work > limit:
@@ -182,6 +192,7 @@ def cost_of_a_byte(b):
 
 
 RIGS = []                               # every board of the cases above, for S7
+                                        # S7에 쓸 위 사례의 모든 보드
 
 
 def remember(case):

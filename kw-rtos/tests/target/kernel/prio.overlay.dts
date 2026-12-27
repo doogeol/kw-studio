@@ -1,5 +1,7 @@
 /* Four lines of hardware without a driver, whose priorities lie in one word of the interrupt controller: prio.c, which
- * chooses the priorities. Nothing answers at the addresses. */
+ * chooses the priorities. Nothing answers at the addresses.
+ * 드라이버 없는 하드웨어 라인 네 개의 우선순위가 인터럽트 컨트롤러 한 워드에 들어간다. prio.c가 우선순위를 정한다. 해당
+ * 주소에는 응답하는 것이 없다. */
 / {
 	soc {
 		line0: timer@40010000 {

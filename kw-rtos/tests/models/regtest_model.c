@@ -2,12 +2,16 @@
  * kw_sim_model.h, the register file helper and the register definitions, so
  * the same object is hosted by the simulated register bus and, through
  * ctypes, by the instruction simulator. Every misuse by the driver is
- * reported with env->violation(). */
+ * reported with env->violation().
+ * 모의 테스트 IP의 동작 모델이다. kw_sim_model.h와 레지스터 파일 도우미, 레지스터 정의에만 의존해서 모의 레지스터 버스와
+ * ctypes를 이용하는 명령어 시뮬레이터에서 같은 객체를 사용한다. 드라이버가 잘못 사용한 모든 경우를 env->violation()으로
+ * 보고한다. */
 #include <string.h>
 #include <kw/reg.h>
 #include "regtest_model.h"
 
-/* The register definitions of regtest.h, without its driver-side parts. */
+/* The register definitions of regtest.h, without its driver-side parts.
+ * regtest.h에서 드라이버용 부분을 뺀 레지스터 정의다. */
 #define RT_ID 0x00u
 #define RT_CTRL 0x04u
 #define RT_CTRL_EN KW_BIT(0)
@@ -27,13 +31,15 @@
 #define RT_BUSY8 0x1Bu
 #define RT_ID_VALUE 0x4B575254u
 
-/* The plain part of the IP: what each register is. */
+/* The plain part of the IP: what each register is.
+ * 각 레지스터를 정의하는 IP의 기본 부분이다. */
 static const struct kw_regdef regtest_defs[9] = {
     { .off = RT_ID,       .width = 4, .reset = RT_ID_VALUE },
     { .off = RT_CTRL,     .width = 4, .rw = RT_CTRL_EN | RT_CTRL_IRQ_EN | RT_CTRL_DMA_RX | RT_CTRL_DMA_TX | RT_CTRL_DELAY,
                                       .wo = RT_CTRL_START },
     { .off = RT_STATUS,   .width = 4, .w1c = RT_STATUS_DONE | RT_STATUS_ERR },
-    { .off = RT_DATA,     .width = 4, .wo = 0xFFFFFFFFu },          /* FIFO: on_write pushes, on_read pops */
+    { .off = RT_DATA,     .width = 4, .wo = 0xFFFFFFFFu },          /* FIFO: on_write pushes, on_read pops
+         * FIFO는 on_write에서 넣고 on_read에서 꺼낸다. */
     { .off = RT_DMA_ADDR, .width = 4, .rw = 0xFFFFFFFFu },
     { .off = RT_SUM,      .width = 4 },
     { .off = RT_CFG16,    .width = 2, .rw = 0xFFFFu },
@@ -64,7 +70,8 @@ static void update_req(struct regtest_model *m)
         m->env->req_set(m->env->host, m->req - 1u, m->count < 8u);
 }
 
-/* The operation in progress ends when its time has come. */
+/* The operation in progress ends when its time has come.
+ * 실행 중인 작업은 지정된 시각에 끝난다. */
 static void complete(struct regtest_model *m)
 {
     uint8_t pat[64];
@@ -116,7 +123,7 @@ static void on_write(struct kw_regfile *f, uint32_t off, uint32_t old, uint32_t 
         update_req(m);
     } else if (off == RT_CTRL) {
         if (!(v & RT_CTRL_EN))
-            m->busy = 0;                        /* disabling aborts the operation */
+            m->busy = 0;                        /* disabling aborts the operation / 비활성화하면 작업이 중단된다. */
         if ((v & RT_CTRL_START) && (v & RT_CTRL_EN)) {
             if (m->busy)
                 bad(m, "regtest: START while an operation is in progress", off, v);

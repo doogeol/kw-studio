@@ -1,10 +1,11 @@
 /*
  * TEMPORARY example of a derived board (placeholder): ref_m3 on the chip kwref_arm_s, with the
  * other eMMC host, without DMA and without the watchdog. Only the differences.
- */
+ * 임시 파생 보드 예제다. ref_m3에 kwref_arm_s 칩과 다른 eMMC 호스트를 쓰고 DMA와 watchdog을 뺐다. 차이점만 적는다. */
 #include <ref_m3/board.dts>
 
-/* Replaced: the DWC MSHC (SDHCI) host instead of the DesignWare Mobile Storage Host. */
+/* Replaced: the DWC MSHC (SDHCI) host instead of the DesignWare Mobile Storage Host.
+ * DesignWare Mobile Storage Host를 DWC MSHC(SDHCI) 호스트로 바꾼다. */
 &emmc_dw {
 	status = "disabled";
 };
@@ -22,7 +23,8 @@
 	};
 };
 
-/* Removed: nothing on this board uses the DMA controller, and it has no watchdog. */
+/* Removed: nothing on this board uses the DMA controller, and it has no watchdog.
+ * 이 보드는 DMA 컨트롤러를 쓰는 곳이 없고 watchdog도 없어 둘 다 제거한다. */
 &dma0 {
 	status = "disabled";
 };

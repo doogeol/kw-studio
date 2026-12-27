@@ -1,6 +1,8 @@
 /* Saturation of the kernel lock: one pinned thread per core takes it for ever, no tick. The runner sets the pause between
  * two holds and the start signal, and reads the counts (run_sat.py); test_conform.py compares every access of the lock
- * with the checked model. */
+ * with the checked model.
+ * 커널 잠금 포화 테스트다. 틱 없이 코어마다 고정된 스레드 하나가 계속 잠금을 잡는다. 실행기(run_sat.py)가 잠금 사이의 휴지
+ * 시간과 시작 신호를 설정하고 횟수를 읽는다. test_conform.py가 모든 잠금 접근을 검증된 모델과 비교한다. */
 #include "test_image.h"
 
 #define N KW_CFG_NUM_CORES

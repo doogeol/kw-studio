@@ -55,6 +55,7 @@ class Size(ToolTest):
         self.expect(self.check(image(), 'image:* load=111\n'), 1, r'load is 112 bytes, budget 111 \(.*b.conf:1\): 1 bytes over')
         self.assertFalse(os.path.exists(self.path('size.json')))
         self.expect(self.check(image(), 'image:* load=1 stacks=1024\napp load=112\n'), 0)      # the name line wins per key
+            # 키별로 이름을 지정한 줄이 우선한다.
         self.expect(self.check(image(), 'image:* load=1 stacks=1023\napp load=112\n'), 1, 'stacks is 1024')
 
     def test_budgets_of_a_derived_board(self):
@@ -202,6 +203,7 @@ class Size(ToolTest):
         kwm = bytearray(60)
         kwm[0:4] = b'KW\x02\x03'
         kwm[4:6], kwm[8:10], kwm[16:18] = b'\x04\x00', b'\x02\x00', b'\x40\x00'       # 16 image, 8 bss, 256 stack
+            # 이미지 16, bss 8, 스택 256
         self.write('m.kwm', bytes(kwm))
         self.write('b.conf', 'module:* file=60 ram=280\nmodule:big ram=100\n')
         args = ('kwsize.py', 'module', self.path('m.kwm'), '--board', 'b', '--budgets', self.path('b.conf'), '-o', self.path('m.json'))
@@ -209,10 +211,12 @@ class Size(ToolTest):
         self.expect(self.run_tool('kwsize.py', 'suggest', self.path('m.json')), 0, 'module:m file=64 ram=320')
         self.expect(self.run_tool('kwsize.py', 'report', self.path('m.json')), 0, r'board module file image bss stack ram tightest limit b m 60 16 8 256 280 ram 100 %')
         self.write('t/images/x/modules/m.size.json', open(self.path('m.json')).read())                # where a build tree has it
+            # 빌드 트리에 있는 위치
         self.write('sum.json', json.dumps({'boards': [{'board': 'b', 'state': 'PASS', 'detail': '', 'tree': self.path('t')}]}))
         self.expect(self.run_tool('kwsize.py', 'report', '--md', self.path('sum.json')), 0, r'## Loadable modules .* \| b \| m \| 60 \| 16 \| 8 \| 256 \| 280 \|')
         self.expect(self.run_tool(*args, '--name', 'big'), 1, 'ram is 280 bytes, budget 100')
         self.expect(self.run_tool('kwsize.py', 'report', self.path('m.json')), 2, 'm.json')         # deleted by the failed check
+            # 검사 실패로 삭제됐다.
         for data in (bytes(kwm[:43]), b'KWM1' + bytes(56)):
             self.write('m.kwm', data)
             self.expect(self.run_tool(*args, '--name', 'm'), 2, 'm.kwm: not a module file of format 2')
@@ -224,6 +228,7 @@ class Size(ToolTest):
         self.assertNotIn('cortex-m3', r.stdout)
         self.expect(self.run_tool('kwsize.py', 'report', '--skip', 'kern_', self.path('size.json')), 0, r'b \(placeholder\) +cortex-m3 +app ')
         self.expect(self.check(image(data=0, bss=12), 'image:* load=1000 data=0\n'), 0)          # a limit of 0 bytes
+            # 0바이트 한도
         self.expect(self.run_tool('kwsize.py', 'report', self.path('size.json')), 0, r'108 / 114688 1056 / 65472 load 11 %')
 
 
@@ -246,6 +251,7 @@ class Size(ToolTest):
         load, ram = re.search(r'\| (\d+) / 114688 \| (\d+) / 65472', good).groups()
         for old, new, status, text in (
                 (f'| {load} / 114688', f'| {int(load) + 5} / 114688', 0, ''),                      # another compiler
+                    # 다른 컴파일러
                 (f'| {load} / 114688', '| 1 / 114688', 1, rf'b app: load is {load}, the table says 1 kwsize'),
                 (f'| {ram} / 65472', f'| {2 * int(ram)} / 65472', 1, f'b app: ram is {ram}, the table says {2 * int(ram)}'),
                 ('| b (placeholder) | m | 60 |', '| b (placeholder) | m | 200 |', 1, 'b m: file is 60, the table says 200'),
@@ -259,6 +265,7 @@ class Size(ToolTest):
                 compare(status, text, 'u.md')
         self.expect(self.run_tool('kwsize.py', 'report', '--md', '--skip', 'ap', '-o', self.path('s.md'), *both), 0)
         compare(0, table='s.md')                                                                    # images left out on purpose
+            # 의도적으로 제외한 이미지
         self.write('u.md', good + '| c | x | many | bytes |\n')
         self.expect(self.run_tool('kwsize.py', 'compare', self.path('u.md'), *both), 2, 'not a table')
 
@@ -302,6 +309,8 @@ class Exports(ToolTest):
         self.expect(self.report(), 0, r'kernel core 2 16 70 - fs px 1 8 0 - ')
 
         # --compare: what check-all does with doc/generated/exports.md. Sizes may be a little off, names and groups not.
+        # --compare는 check-all이 doc/generated/exports.md에 대해 실행하는 검사다. 크기는 조금 달라도 되지만 이름과 그룹은 같아야
+        # 한다.
         def compare(old, new):
             self.assertIn(old, text)
             return self.report('--md', '--without', self.path('bare.elf'), '--compare', self.write('old.md', text.replace(old, new)))

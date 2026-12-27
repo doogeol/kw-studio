@@ -1,6 +1,7 @@
-/* A made-up chip on a board: the base of the overlays beside it, each of which is a chip or a revision derived from it. */
+/* A made-up chip on a board: the base of the overlays beside it, each of which is a chip or a revision derived from it.
+ * 보드에 올린 가상 칩이다. 같은 디렉터리의 각 오버레이는 이 칩에서 파생된 칩이나 리비전을 정의한다. */
 / {
-	kw,placeholder;				/* the controllers are model IPs */
+	kw,placeholder;				/* the controllers are model IPs / 컨트롤러는 모델 IP다. */
 
 	aliases {
 		uart0 = &uart0;
@@ -30,42 +31,42 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		clock@0 {			/* the bus */
+		clock@0 {			/* the bus / 버스 */
 			reg = <0>;
 			kw,div-reg = <0x04>;
 			kw,div-width = <4>;
 			kw,critical;
 		};
-		clock@1 {			/* uart0 */
+		clock@1 {			/* uart0 / uart0용 */
 			reg = <1>;
 			kw,parent = <0>;
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <1>;
 		};
-		clock@2 {			/* i2c0 */
+		clock@2 {			/* i2c0 / i2c0용 */
 			reg = <2>;
 			kw,parent = <0>;
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <2>;
 		};
-		clock@3 {			/* tim0 */
+		clock@3 {			/* tim0 / tim0용 */
 			reg = <3>;
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <3>;
 		};
-		clock@4 {			/* uart1 */
+		clock@4 {			/* uart1 / uart1용 */
 			reg = <4>;
 			kw,parent = <0>;
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <4>;
 		};
-		clock@5 {			/* wdt0 */
+		clock@5 {			/* wdt0 / wdt0용 */
 			reg = <5>;
 			kw,parent = <0>;
 			kw,gate-reg = <0x10>;
 			kw,gate-bit = <5>;
 		};
-		clock@6 {			/* nobody's */
+		clock@6 {			/* nobody's / 아무도 쓰지 않는다. */
 			reg = <6>;
 			kw,parent = <0>;
 			kw,gate-reg = <0x10>;
@@ -99,7 +100,7 @@
 		#size-cells = <0>;
 	};
 
-	tim0: timer@5000 {			/* one count per microsecond */
+	tim0: timer@5000 {			/* one count per microsecond / 마이크로초마다 한 번 센다. */
 		compatible = "kw,placeholder-timer";
 		reg = <0x5000 0x20>;
 		interrupts = <7 1>;

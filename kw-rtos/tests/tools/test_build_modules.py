@@ -16,6 +16,7 @@ from tooltest import ROOT, SCRIPTS
 SAMPLES = ('hello_drv', 'shellcmd_drv', 'counter_app', 'twofile_drv')
 SDK = 'images/modhost/sdk'
 GROWN = [('    uint8_t linked; ', '    uint32_t more;\n    uint8_t linked; ')]          # a member more in kw_mutex_t
+    # kw_mutex_t에 멤버를 하나 더 둔다.
 ARM = '''set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_C_COMPILER arm-none-eabi-gcc)
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
@@ -31,6 +32,7 @@ class ModuleBuild(BuildSystem):
         self.expect(r, 0)
         self.assertNotRegex(r.text, r'(?i)circular')
         # A line is "[ 95%] Module x" or "Module x"
+        # 한 줄은 "[ 95%] Module x" 또는 "Module x" 형식이다.
         have = {k: len(re.findall(rf'(?m)^(?:\[[^]]*\] )?{re.escape(text)}', r.text)) for k, text in self.STEPS.items()}
         self.assertEqual(have, {**dict.fromkeys(self.STEPS, 0), **want}, r.text[-3000:])
 
@@ -66,6 +68,7 @@ class Modhost(ModuleBuild):
         self.outside()
 
         with self.edit('kernel/kw_internal.h', '/* changed */\n'):          # decides the #if of a line perhaps, in no module
+            # 한 줄의 #if를 결정할 수 있지만 어떤 모듈에도 없다.
             self.again('modhost', *SAMPLES, exports=1, table=1, link=1)
         with self.edit('include/kw/kw.h', '/* changed */\n'):
             self.expect(self.build(self.at('t'), 'modhost', *SAMPLES), 0, 'Module hello_drv')
@@ -77,6 +80,7 @@ class Modhost(ModuleBuild):
             changed = self.changed()
             self.assertEqual({n for n in changed if not n.endswith('_driver_register')}, MUTEX)
             self.assertLess(MUTEX, changed)                                 # and of classes whose part of a driver's data has a mutex
+                # 드라이버 데이터 중 클래스 부분에 mutex가 있는 클래스도 해당한다.
             r = self.check('old/hello_drv.kwm', 't/' + SDK, r'kw_mutex_init: declared in another way here',
                            r'kw_mutex_lock: declared in another way here \(0x\w{8}\)\. The module has `.*`, the firmware `.*more uint32',
                            r'kw_mutex_unlock: declared in another way here', 'would not load')
@@ -112,11 +116,13 @@ class Modhost(ModuleBuild):
                    r'the firmware `.*KW_CFG_TICK_HZ=100,')
         self.check('old/twofile_drv.kwm', 'slow/' + SDK)
         # keys of a released firmware of the base are a gate for the derivative, too
+        # 기반 보드에서 출시한 펌웨어의 키는 파생 보드도 통과해야 하는 조건이다.
         released = os.path.join(self.src, 'boards/ref_m3/abi/modhost.keys')
         self.put(released, self.read('old/sdk/exports.keys') + '12345679 func zz_gone\n')
         self.expect(self.cmake(self.at('ref_m3_r2')), 0)
         self.expect(self.build(self.at('ref_m3_r2'), 'modhost.sdk'), 1, r'ref_m3/abi/modhost\.keys: removed: zz_gone')
         # those of a board with another CPU say nothing about a derivative; with the CPU of the board itself they are an error
+        # CPU가 다른 보드의 키로는 파생 보드를 판단할 수 없다. 보드 자체와 같은 CPU이면 오류다.
         self.put(os.path.join(self.src, 'boards/ref_m4f/abi/modhost.keys'), 'kwkeys 1 cpu=cortex-m4f tagalg=1\n')
         self.expect(self.cmake(self.at('fpu')), 0, 'for another CPU kind: no ABI gate')
         self.expect(self.cmake(self.at('soft'), '-DKW_BOARD=ref_m4f', '-DKW_CPU=cortex-m4'), 0)
@@ -155,6 +161,7 @@ kw_add_module(headers     SDK sdk SOURCES headers.c INCLUDES "my headers" KIND a
         for name in ('hello_drv', 'counter_app'):
             self.assertEqual(self.bytes_of(out, name + '.kwm'), self.bytes_of('old', name + '.kwm'))
         gcc = os.path.join(top, 'gcc-10.2')                     # a compiler that says it is too old
+                                                                # 스스로 버전이 너무 낮다고 알리는 컴파일러
         self.put(gcc, '#!/bin/sh\nexec arm-none-eabi-gcc -U__GNUC__ -D__GNUC__=10 -U__GNUC_MINOR__ -D__GNUC_MINOR__=2 "$@"\n')
         os.chmod(gcc, 0o755)
         self.put(os.path.join(top, 'old.cmake'), ARM.replace('COMPILER arm-none-eabi-gcc)', f'COMPILER "{gcc}")'))
@@ -170,6 +177,7 @@ kw_add_module(headers     SDK sdk SOURCES headers.c INCLUDES "my headers" KIND a
 
 
 # Every export with the mutex in its declaration.
+# 선언에 mutex가 있는 모든 내보내기 항목
 MUTEX = {'kw_mutex_init', 'kw_mutex_lock', 'kw_mutex_unlock', 'kw_cond_wait'}
 
 HOST = '''kw_add_image(xhost COMPONENTS kernel work arch arch_kernel arch_common soc board boot libc libgcc crc module
@@ -219,6 +227,7 @@ KW_APP("user", 1, run, 512, KW_PRIO_LOWEST / 2);
 '''
 
 # A firmware with a flash behind SPI, and a module that writes the declaration of a function by hand which is in no header for it.
+# SPI에 플래시가 연결된 펌웨어와 모듈용 헤더 어디에도 없는 함수를 직접 선언한 모듈이다.
 THIEF_HOST = '''kw_add_image(fhost COMPONENTS kernel work arch arch_kernel arch_common soc board boot libc libgcc crc module
   SOURCES main.c CONFIG KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1 EXPORTS ALL)
 kw_add_module(thief FIRMWARE fhost SOURCES thief.c)
@@ -236,6 +245,8 @@ KW_APP("thief", 1, steal, 512, KW_PRIO_LOWEST / 2);
 
 # Two firmwares of one board that differ in the ring that is a part of the data of every serial driver, and for the first of them
 # a driver (what it does is of no interest here) and a program that uses the class.
+# 같은 보드의 펌웨어 두 개가 모든 직렬 드라이버 데이터에 포함되는 링에서 차이가 난다. 첫 펌웨어용으로 드라이버 하나(동작은 여기서
+# 중요하지 않음)와 해당 클래스를 쓰는 프로그램을 둔다.
 RINGS = '''foreach(ring 0 64)
   kw_add_image(ring${ring} COMPONENTS kernel work arch arch_kernel arch_common soc board boot libc libgcc crc module
     SOURCES main.c CONFIG KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1 KW_CFG_SERIAL_RX_RING=${ring} EXPORTS ALL)
@@ -275,6 +286,7 @@ class DriverModule(ModuleBuild):
         self.expect(self.cmake(self.at('t'), '-DKW_BOARD=ref_m3'), 0)
         self.again('xhost', 'xspmi_drv', 'user', exports=1, table=1, module=2, link=1)
         self.assertNotIn('drivers/spmi/xspmi.c', self.read('t/images/xhost/sources.txt'))       # not in the firmware
+            # 펌웨어에는 없다.
         sdk = 'images/xhost/sdk'
         shutil.copytree(self.at('t', sdk), self.at('old/sdk'))
         for name in ('xspmi_drv', 'user'):
@@ -290,8 +302,10 @@ class DriverModule(ModuleBuild):
                 r = self.check('old/xspmi_drv.kwm', 't/' + sdk, r'import 0x\w{8} kw_spmi_driver_register: declared in another way here .*more')
                 self.assertEqual(r.count(': import 0x'), imports, r.text)
                 self.check('old/user.kwm', 't/' + sdk)              # no program has the table, the class part or a driver in it
+                    # 어떤 프로그램에도 테이블, 클래스 부분, 드라이버가 들어 있지 않다.
                 self.expect(self.build(self.at('t'), 'xspmi_drv'), 0)
                 self.check('t/samples/xspmi/xspmi_drv.kwm', 't/' + sdk)                         # built again it fits
+                    # 다시 빌드하면 맞는다.
 
     def test_option_that_changes_the_class_part(self):
         for name, text in (('CMakeLists.txt', RINGS), ('main.c', MAIN), ('tty.c', TTY), ('hello.c', HELLO)):
@@ -304,6 +318,7 @@ class DriverModule(ModuleBuild):
         r = self.check('t/samples/rings/tty.kwm', other, r'kw_serial_driver_register: declared in another way here', built=own)
         self.assertEqual(r.count(': import 0x'), 1, r.text)
         self.check('t/samples/rings/hello.kwm', other, built=own)               # a program has no part of the class in it
+            # 프로그램에는 클래스의 어떤 부분도 들어 있지 않다.
 
     def test_the_door_to_a_flash(self):
         """What the driver of a flash uses to reach its chip select (spi/spi_owner.h) is no function for modules, not even by mistake."""
@@ -322,12 +337,15 @@ class DriverModule(ModuleBuild):
                 self.assertIn('kw_spi_mem_held', keys)
                 self.assertEqual({n for n in keys if n in ('kw_spi_mem_owner', 'kw_spi_pass', 'kw_spi_flash_cs')}, set())
             if name == 'kw_spi_mem':                            # a function of the bus, and the same module is one
+                                                                # 버스 함수이며 이 모듈도 버스 역할을 한다.
                 self.expect(self.build(self.at('t'), 'thief'), 0)
             else:
                 self.expect(self.build(self.at('t'), 'thief'), 1, f'undefined reference to `{name}')
         shutil.copytree(self.at('t/images/fhost/sdk'), self.at('real/sdk'))
         # An export line fails, because no header declares the function. One that says it needs none would make a module that no
         # other firmware loads (KW_ENOSYM).
+        # 함수를 선언한 헤더가 없어 내보내기 행이 실패한다. 헤더가 필요 없다고 지정하면 다른 어떤 펌웨어도 로드하지 못하는 모듈이
+        # 된다(KW_ENOSYM).
         self.put(os.path.join(folder, 'thief.c'), THIEF % (door, 'kw_spi_mem_owner'))
         for line, status, text in (('KW_EXPORT(spi, kw_spi_mem_owner);', 1, 'no included header declares kw_spi_mem_owner'),
                                    ('KW_EXPORT_ATTR(spi, kw_spi_mem_owner, kw_spi_mem_owner, "nodecl");', 0, 'Module thief')):
@@ -336,6 +354,7 @@ class DriverModule(ModuleBuild):
         self.check('t/samples/thief/thief.kwm', 't/images/fhost/sdk', built='t/images/fhost/sdk')
         self.check('t/samples/thief/thief.kwm', 'real/sdk', 'kw_spi_mem_owner', 'would not load', built='t/images/fhost/sdk')
         # The application of the image itself does link, and the check of its objects says no.
+        # 이미지 자체의 앱은 링크되지만 오브젝트 검사에서 거부된다.
         with self.edit('samples/thief/main.c', swap=[('int main(void);\n', f'#include <kw/drivers/spi.h>\nint {door};\nint main(void);\n'),
                                                      ('    kw_kernel_start();\n', '    kw_kernel_start();\n    return kw_spi_mem_owner(0, 0, 0);\n')]):
             self.expect(self.build(self.at('t'), 'fhost'), 1, r'main\.c\.obj calls kw_spi_mem_owner\(\), which only the source of a driver of class "flash"')
@@ -360,6 +379,7 @@ class DriverModule(ModuleBuild):
             self.expect(self.build(self.at('t'), 'thief'), 1, f'undefined reference to `{name}')
         shutil.copytree(self.at('t/images/fhost/sdk'), self.at('clean/sdk'))
         # As for the flash above: with an export line of its own the module is one that no firmware of ours loads (KW_ENOSYM).
+        # 앞의 플래시처럼 자체 내보내기 행이 있으면 우리 펌웨어 중 어느 것도 로드하지 못하는 모듈이 된다(KW_ENOSYM).
         self.put(os.path.join(folder, 'thief.c'), THIEF % (door.replace('void *req', 'int a, int b'), 'kw_mmc_owner_request'))
         end = 'int kw_mmc_owner_set_ios(const struct kw_device *host, const struct kw_mmc_ios *ios)\n'
         for line, status, text in (('KW_EXPORT(mmc, kw_mmc_owner_request);', 1, 'no included header declares kw_mmc_owner_request'),
@@ -369,6 +389,7 @@ class DriverModule(ModuleBuild):
         self.check('t/samples/thief/thief.kwm', 't/images/fhost/sdk', built='t/images/fhost/sdk')
         self.check('t/samples/thief/thief.kwm', 'clean/sdk', 'kw_mmc_owner_request', 'would not load', built='t/images/fhost/sdk')
         # The application of the image itself does link, and the check of its objects says no: the door, a function behind it, a table.
+        # 이미지 자체의 앱은 링크되지만 오브젝트 검사에서 진입점과 그 뒤의 함수, 테이블을 거부한다.
         for prototype, call in ((f'int {door};', 'kw_mmc_owner_request(0, 0)'),
                                 ('int kw_emmc_cmd(const struct kw_device *d, uint32_t o, uint32_t a, uint32_t f, uint32_t *r);', 'kw_emmc_cmd(0, 24, 0, 0, 0)'),
                                 ('extern const int dw_mshc_api;', '*(const volatile int *)&dw_mshc_api')):
@@ -394,6 +415,7 @@ class Guide(unittest.TestCase):
         for name in ('scripts/kwmod.py', 'scripts/kwmod.ld'):
             with open(os.path.join(ROOT, name), encoding='utf-8') as f:
                 tool += re.sub(r'"\s*\n\s*f?"|\{[^{}"]*\}', '', f.read())          # a text over two lines, values inside it
+                    # 두 줄에 걸친 텍스트와 그 안의 값
         with open(os.path.join(ROOT, 'lib/utils/kw_err.c'), encoding='utf-8') as f:
             source = f.read()
         texts = ''.join(re.findall(r'"([^"]*)"', source[source.index('text[] ='):source.index('const char *s')])).split('\\0')
@@ -423,6 +445,7 @@ class Guide(unittest.TestCase):
                     r = run(['sh', '-ec', script], cwd=tree)
                     self.assertEqual(r.status, 0, script[:300] + '\n' + r.text[-3000:])
                     if 'cp -R' in script:                           # the reader does it again with every new SDK
+                        # 새 SDK가 나올 때마다 읽는 쪽이 다시 처리한다.
                         self.assertEqual(run(['sh', '-ec', script], cwd=tree).status, 0)
                         self.assertFalse(os.path.exists(os.path.join(d, 'my-modules/sdk/sdk')))
                     if want is not None:

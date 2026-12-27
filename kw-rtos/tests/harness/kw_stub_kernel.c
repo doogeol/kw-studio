@@ -1,18 +1,19 @@
-/* A one-thread stand-in for the kernel. See kw_stub_kernel.h. */
+/* A one-thread stand-in for the kernel. See kw_stub_kernel.h.
+ * 스레드 하나로 동작하는 커널 대역이다. kw_stub_kernel.h를 본다. */
 #include <string.h>
 #include <kw/kw.h>
 #include <kw/device.h>
-#include <kw/kw_module.h>               /* kw_mod_base() */
+#include <kw/kw_module.h>               /* kw_mod_base() / kw_mod_base() 사용 */
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 
 #define TICK_US (1000000u / KW_CFG_TICK_HZ)
 
-static uint32_t mask_depth;             /* nesting of kw_irq_lock() and kw_spin_lock() */
+static uint32_t mask_depth;             /* nesting of kw_irq_lock() and kw_spin_lock() / kw_irq_lock()과 kw_spin_lock()의 중첩 */
 static uint32_t in_isr, online, isr_count, notify_bits;
 static kw_thread_t the_thread, *self = &the_thread;
 
-static kw_timer_t *timers[8];           /* those that run */
+static kw_timer_t *timers[8];           /* those that run / 실행 중인 것들 */
 
 static void timers_poll(void)
 {
@@ -175,8 +176,9 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
     int r = timeout == KW_NO_WAIT && !in_isr ? KW_OK : may_block("mutex taken in an interrupt handler");
 
     if (r < 0 && in_isr)
-        return r;                   /* masked but free, as here: the real kernel grants it */
-    m->owner = self;                /* one thread: never contended */
+        return r;                   /* masked but free, as here: the real kernel grants it
+                                     * 여기처럼 인터럽트가 마스킹돼도 비어 있으면 실제 커널은 획득을 허용한다. */
+    m->owner = self;                /* one thread: never contended / 스레드가 하나여서 경합이 없다. */
     m->nest++;
     return KW_OK;
 }
@@ -209,7 +211,8 @@ int kw_thread_notify_wait(uint32_t mask, uint32_t timeout, uint32_t *out)
 
     if (r < 0)
         return r;
-    /* "Blocked": virtual time passes tick by tick; interrupt handlers run. */
+    /* "Blocked": virtual time passes tick by tick; interrupt handlers run.
+     * "차단" 중에는 가상 시간이 한 틱씩 흐르고 인터럽트 핸들러가 실행된다. */
     while (!(notify_bits & mask) && timeout != 0u) {
         kw_sim_time_advance(TICK_US);
         if (timeout != KW_FOREVER) {

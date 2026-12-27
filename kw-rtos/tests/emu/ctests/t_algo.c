@@ -1,5 +1,7 @@
 /* Assorted algorithms with pointers, indexing and multiplication: base64, matrices, a linked list and a
- * binary tree in static pools, an open-addressing hash table, run-length coding and a sieve. */
+ * binary tree in static pools, an open-addressing hash table, run-length coding and a sieve.
+ * 포인터, 인덱싱, 곱셈을 쓰는 여러 알고리즘이다. base64, 행렬, 정적 풀의 연결 리스트와 이진 트리, 개방 주소법 해시 테이블,
+ * 실행 길이 부호화, 체를 다룬다. */
 #include "out.h"
 
 static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -100,7 +102,7 @@ static NOINLINE uint32_t walk(const struct node *root, uint32_t h, int depth)
 #define SLOTS 64
 static uint32_t slots[SLOTS], slot_values[SLOTS];
 
-static NOINLINE uint32_t *lookup(uint32_t key)      /* key != 0; linear probing */
+static NOINLINE uint32_t *lookup(uint32_t key)      /* key != 0; linear probing / key != 0이며 선형 탐사를 쓴다. */
 {
     uint32_t i = (key * 2654435761u) >> 26;
     while (slots[i] && slots[i] != key)

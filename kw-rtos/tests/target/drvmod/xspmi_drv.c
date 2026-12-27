@@ -1,4 +1,5 @@
-/* The driver of the tree as a module: this file and drivers/spmi/xspmi.c. */
+/* The driver of the tree as a module: this file and drivers/spmi/xspmi.c.
+ * 트리의 드라이버를 모듈로 만든다. 이 파일과 drivers/spmi/xspmi.c를 쓴다. */
 #include <kw/device.h>
 #include <kw/drivers/spmi.h>
 #include <kw/dtcfg/xspmi.h>

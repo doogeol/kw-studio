@@ -1,8 +1,9 @@
-/* See dma250_model.h. The names of registers and fields are those of the manual. */
+/* See dma250_model.h. The names of registers and fields are those of the manual.
+ * dma250_model.h를 참고한다. 레지스터와 필드 이름은 설명서와 같다. */
 #include <string.h>
 #include "dma250_model.h"
 
-#define STEP 256u                       /* units per channel and tick at the most */
+#define STEP 256u                       /* units per channel and tick at the most / 채널마다 한 틱에 처리하는 최대 단위 수 */
 
 #define BIT(n)          (1u << (n))
 #define CMD_ENABLE      BIT(0)
@@ -37,7 +38,8 @@ static void violation(struct dma250_model *m, const char *what, uint32_t a, uint
     m->env->violation(m->env->host, what, a, b);
 }
 
-/* ---- interrupts ---- */
+/* ---- interrupts ----
+ * ---- 인터럽트 */
 static uint32_t pending(const struct dma250_model *m)
 {
     uint32_t n, v = 0u;
@@ -63,13 +65,15 @@ static void update_irq(struct dma250_model *m)
             m->env->irq_set(m->env->host, m->irq_chan + n, (int)(p >> n & 1u));
 }
 
-/* A flag rises, and its interrupt with it if that is enabled at this moment. */
+/* A flag rises, and its interrupt with it if that is enabled at this moment.
+ * 플래그가 올라가며 그 시점에 해당 인터럽트가 활성화돼 있으면 함께 발생한다. */
 static void raise(struct dma250_model_chan *c, uint32_t flags)
 {
     c->status |= flags | (flags >> 16 & c->intren);
 }
 
-/* ---- the life of a channel ---- */
+/* ---- the life of a channel ----
+ * 채널의 수명 주기 */
 static void clear_registers(struct dma250_model *m, uint32_t n)
 {
     struct dma250_model_chan *c = &m->ch[n], old = *c;
@@ -132,7 +136,8 @@ static void enable(struct dma250_model *m, uint32_t n)
         violation(m, "dma250: the trigger inputs of this channel are not wired, channel", n, m->ntrig);
 }
 
-/* The configuration check, which comes behind the first trigger. 0, or the bits for CH_ERRINFO. */
+/* The configuration check, which comes behind the first trigger. 0, or the bits for CH_ERRINFO.
+ * 첫 트리거 뒤에 설정을 검사한다. 결과는 0 또는 CH_ERRINFO에 넣을 비트다. */
 static uint32_t check(struct dma250_model *m, const struct dma250_model_chan *c)
 {
     uint32_t reload = c->ctrl >> 18 & 7u, done = c->ctrl >> 21 & 3u;
@@ -149,7 +154,8 @@ static uint32_t check(struct dma250_model *m, const struct dma250_model_chan *c)
     return 0u;
 }
 
-/* The command has written its last unit. */
+/* The command has written its last unit.
+ * 명령의 마지막 단위를 썼다. */
 static void end_command(struct dma250_model *m, struct dma250_model_chan *c)
 {
     uint32_t reload = c->ctrl >> 18 & 7u, done = c->ctrl >> 21 & 3u;
@@ -177,7 +183,8 @@ static void end_command(struct dma250_model *m, struct dma250_model_chan *c)
     m->progress++;
 }
 
-/* One unit between the FIFO and the bus. Memory: any shape of access. Not memory: one access of the size of the unit. */
+/* One unit between the FIFO and the bus. Memory: any shape of access. Not memory: one access of the size of the unit.
+ * FIFO와 버스 사이에서 한 단위를 옮긴다. 메모리에는 어떤 형태로든 접근할 수 있다. 그 외에는 단위 크기로 한 번만 접근한다. */
 static int bus(struct dma250_model *m, uint32_t addr, uint8_t *unit, uint32_t size, int is_write)
 {
     uint32_t v = 0, i;
@@ -197,7 +204,8 @@ static int bus(struct dma250_model *m, uint32_t addr, uint8_t *unit, uint32_t si
     return r;
 }
 
-/* The answer to the request of the peripheral: units of the block that starts now, 0: none, or it is denied. */
+/* The answer to the request of the peripheral: units of the block that starts now, 0: none, or it is denied.
+ * 주변 장치 요청에 대한 응답이다. 지금 시작하는 블록의 단위 수이며 0이면 시작할 블록이 없거나 요청이 거부됐다. */
 static uint32_t request(struct dma250_model *m, uint32_t n)
 {
     const struct dma250_model_chan *c = &m->ch[n];
@@ -211,15 +219,18 @@ static uint32_t request(struct dma250_model *m, uint32_t n)
         block = 0;
     }
     if (left == 0u)
-        return block || single;         /* it starts a command that then fails its check */
+        return block || single;         /* it starts a command that then fails its check
+                                         * 명령을 시작하지만 뒤이은 검사에서 실패한다. */
     if (block)
         return left < size ? left : size;
     if (single && (size == 1u || left < size))
         return 1u;
-    return 0u;                          /* a single request while a whole block is left is denied */
+    return 0u;                          /* a single request while a whole block is left is denied
+                                         * 블록 하나가 온전히 남아 있으면 단일 요청은 거부된다. */
 }
 
-/* One step of a running channel. 0: it can do nothing now. */
+/* One step of a running channel. 0: it can do nothing now.
+ * 실행 중인 채널의 한 단계다. 0이면 지금은 할 수 있는 일이 없다. */
 static int move(struct dma250_model *m, uint32_t n)
 {
     struct dma250_model_chan *c = &m->ch[n];
@@ -234,7 +245,8 @@ static int move(struct dma250_model *m, uint32_t n)
         c->status &= ~(wait | wait >> 16);
         if (c->block == 0u)
             raise(c, wait);
-        /* the first request starts the command; later ones pace their side only */
+        /* the first request starts the command; later ones pace their side only
+         * 첫 요청은 명령을 시작하고 이후 요청은 해당 방향의 전송만 조절한다. */
         if (c->block == 0u && !c->checked)
             return 0;
     }
@@ -250,7 +262,8 @@ static int move(struct dma250_model *m, uint32_t n)
         end_command(m, c);
         return 1;
     }
-    /* a write first: it makes room */
+    /* a write first: it makes room
+     * 공간을 확보하려고 쓰기를 먼저 한다. */
     if (c->fill != 0u && m->budget != 0u && (trig != CTRL_DSTTRIG || c->block != 0u)) {
         if (bus(m, c->dst & ~(size - 1u), c->fifo[c->first], size, 1) != 0) {
             fail(m, c, ERR_BUS, STAT_STOPPED);
@@ -283,7 +296,8 @@ static int move(struct dma250_model *m, uint32_t n)
     return 0;
 }
 
-/* The accesses to the context memory that a write of CNTXBASE brings. */
+/* The accesses to the context memory that a write of CNTXBASE brings.
+ * CNTXBASE에 쓸 때 발생하는 컨텍스트 메모리 접근 */
 static void init_context(struct dma250_model *m)
 {
     uint32_t off;
@@ -304,7 +318,8 @@ static void context_error(struct dma250_model *m, uint32_t n)
     fail(m, &m->ch[n], ERR_CTX, 0u);
 }
 
-/* Stop requests, and what is left of the end of a command. */
+/* Stop requests, and what is left of the end of a command.
+ * 정지 요청과 명령 종료 시 남은 처리 */
 static void settle(struct dma250_model *m, uint32_t n)
 {
     struct dma250_model_chan *c = &m->ch[n];
@@ -328,7 +343,8 @@ static void settle(struct dma250_model *m, uint32_t n)
     m->progress++;
     if (++c->stop_ticks >= m->stop_delay) {
         raise(c, STAT_STOPPED);
-        disable(m, c);                  /* what is in the FIFO is lost: the halves of CH_XSIZE differ */
+        disable(m, c);                  /* what is in the FIFO is lost: the halves of CH_XSIZE differ
+                                         * FIFO의 데이터는 사라진다. CH_XSIZE의 상하위 절반이 서로 다르다. */
     }
 }
 
@@ -358,7 +374,8 @@ static void tick(void *model)
     update_irq(m);
 }
 
-/* ---- registers ---- */
+/* ---- registers ----
+ * 레지스터 */
 static uint32_t channel_read(struct dma250_model *m, uint32_t n, uint32_t reg)
 {
     const struct dma250_model_chan *c = &m->ch[n];
@@ -389,7 +406,8 @@ static uint32_t channel_read(struct dma250_model *m, uint32_t n, uint32_t reg)
     }
 }
 
-/* The frame of channel n can be used. */
+/* The frame of channel n can be used.
+ * 채널 n의 프레임을 쓸 수 있다. */
 static int frame_ok(struct dma250_model *m, uint32_t n, uint32_t off)
 {
     if (n >= m->nchan) {
@@ -430,7 +448,8 @@ static uint32_t rd(void *model, uint32_t off, uint32_t width)
     }
 }
 
-/* A write that must stay inside the fields of the register. */
+/* A write that must stay inside the fields of the register.
+ * 레지스터 필드 범위 안에서만 써야 한다. */
 static uint32_t fields(struct dma250_model *m, uint32_t v, uint32_t mask, uint32_t off)
 {
     if ((v & ~mask) != 0u)
@@ -494,7 +513,8 @@ static void channel_write(struct dma250_model *m, uint32_t n, uint32_t reg, uint
         if (c->nsrc != c->ndst)
             violation(m, "dma250: the two halves of CH_XSIZE differ", v, n);
         break;
-    /* a non-secure channel reads the non-secure attribute as 1, an unprivileged one the privileged attribute as 0 */
+    /* a non-secure channel reads the non-secure attribute as 1, an unprivileged one the privileged attribute as 0
+     * 비보안 채널은 비보안 속성을 1로 읽고 비특권 채널은 특권 속성을 0으로 읽는다. */
     case 0x28: c->srccfg = (fields(m, v, TRANSCFG_MASK, reg) | BIT(10)) & ~(c->chcfg & CHCFG_PRIV ? 0u : BIT(11)); break;
     case 0x2C: c->dstcfg = (fields(m, v, TRANSCFG_MASK, reg) | BIT(10)) & ~(c->chcfg & CHCFG_PRIV ? 0u : BIT(11)); break;
     case 0x30: c->inc = v; break;
@@ -529,7 +549,7 @@ static void write_cntxbase(struct dma250_model *m, uint32_t v)
     m->cntxbase = v;
     m->context_writes++;
     m->context_dead = 0;
-    m->init_pending = 1;                /* a master access is possible in a tick only */
+    m->init_pending = 1;                /* a master access is possible in a tick only / 마스터 접근은 틱 처리 중에만 가능하다. */
     for (n = 0; n < m->nchan; n++) {
         clear_registers(m, n);
         m->ch[n].valid = 1;
@@ -581,7 +601,8 @@ static void wr(void *model, uint32_t off, uint32_t width, uint32_t v)
     update_irq(m);
 }
 
-/* ---- knobs ---- */
+/* ---- knobs ----
+ * 테스트 제어 */
 void dma250_model_budget(struct dma250_model *m, uint32_t units) { m->budget = units; }
 void dma250_model_stop_delay(struct dma250_model *m, uint32_t ticks) { m->stop_delay = ticks; }
 void dma250_model_eager(struct dma250_model *m, int on) { m->eager = on != 0; }
@@ -596,7 +617,8 @@ void dma250_model_poison(struct dma250_model *m, uint32_t n)
     struct dma250_model_chan *c = &m->ch[n];
 
     c->intren = 0x70Cu;
-    c->ctrl = 0x067C05F3u;              /* both triggers, DONE at every round, everything reloaded, 8 bytes, priority 15 */
+    c->ctrl = 0x067C05F3u;              /* both triggers, DONE at every round, everything reloaded, 8 bytes, priority 15
+                                         * 양쪽 트리거 사용, 매 회차 DONE, 모든 값 다시 적재, 8바이트, 우선순위 15 */
     c->src = c->dst = 0x00000004u;
     c->nsrc = c->ndst = 0xFFFFu;
     c->srccfg = c->dstcfg = 0x000506FFu;
@@ -629,7 +651,8 @@ void dma250_model_init(void *model, const struct kw_sim_env *env, const struct k
         clear_registers(m, n);
         m->ch[n].valid = m->tied != 0u;
     }
-    if (cfg->param[7] != 0u) {          /* the boot command: it waits for a trigger that never comes */
+    if (cfg->param[7] != 0u) {          /* the boot command: it waits for a trigger that never comes
+                                         * 부팅 명령은 끝내 오지 않는 트리거를 기다린다. */
         m->ch[0].valid = 1;
         m->ch[0].enabled = 1;
         m->ch[0].ctrl |= CTRL_SRCTRIG;

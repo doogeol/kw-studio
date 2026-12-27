@@ -1,4 +1,5 @@
-/* kw-rtos event framework. Built only on the public kernel API. */
+/* kw-rtos event framework. Built only on the public kernel API.
+ * kw-rtos 이벤트 프레임워크다. 공개 커널 API만으로 구현했다. */
 #include <kw/kw_fw.h>
 #include <kw/kw_atomic.h>
 
@@ -20,14 +21,15 @@ void kw_fw_init(void)
         subscribers[i] = 0;
 }
 
-/* ---- events ------------------------------------------------------------ */
+/* ---- events ------------------------------------------------------------
+ * 이벤트 */
 int kw_fw_pool_add(void *mem, uint32_t blk_size, uint32_t nblk)
 {
     int r;
     if (npools >= KW_CFG_FW_MAX_POOLS)
         return KW_ENOMEM;
     if (npools && pools[npools - 1].blk >= blk_size)
-        return KW_EINVAL;       /* must be added in ascending size order */
+        return KW_EINVAL;       /* must be added in ascending size order / 크기가 작은 순서부터 추가해야 한다 */
     r = kw_pool_init(&pools[npools], mem, blk_size, nblk);
     if (r == KW_OK)
         npools++;
@@ -52,7 +54,8 @@ kw_event_t *kw_event_new(uint32_t size, uint16_t sig)
 }
 
 /* The reference count is one byte: it changes under the lock of the pool
- * the event came from, so no 8-bit atomic operation is needed. */
+ * the event came from, so no 8-bit atomic operation is needed.
+ * 참조 횟수는 한 바이트다. 이벤트를 가져온 풀의 잠금을 잡고 변경하므로 8비트 원자 연산이 필요 없다. */
 static void event_ref(const kw_event_t *e)
 {
     kw_event_t *m = (kw_event_t *)(uintptr_t)e;
@@ -75,13 +78,15 @@ void kw_event_gc(const kw_event_t *e)
         return;
     p = &pools[m->pool - 1];
     key = kw_spin_lock(&p->lock);
-    last = m->ref == 0 || --m->ref == 0;    /* 0: never posted, the caller is the only holder */
+    last = m->ref == 0 || --m->ref == 0;    /* 0: never posted, the caller is the only holder
+                                             * 0이면 아직 게시하지 않아 호출자만 보유 중이다 */
     kw_spin_unlock(&p->lock, key);
     if (last)
         kw_pool_free(p, m);
 }
 
-/* ---- actors ------------------------------------------------------------ */
+/* ---- actors ------------------------------------------------------------
+ * 액터 */
 static void actor_dispatch(kw_actor_t *a, const kw_event_t *e)
 {
     int r = a->state(a, e);
@@ -137,7 +142,8 @@ int kw_actor_post(kw_actor_t *a, const kw_event_t *e)
     return KW_OK;
 }
 
-/* ---- publish / subscribe ----------------------------------------------- */
+/* ---- publish / subscribe -----------------------------------------------
+ * 발행과 구독 */
 int kw_subscribe(kw_actor_t *a, uint16_t sig)
 {
     if (sig >= KW_CFG_FW_MAX_SIG)
@@ -163,7 +169,7 @@ int kw_publish(const kw_event_t *e)
         kw_event_gc(e);
         return KW_EINVAL;
     }
-    event_ref(e);               /* keep it alive while fanning out */
+    event_ref(e);               /* keep it alive while fanning out / 여러 곳에 전달하는 동안 살아 있게 한다 */
     mask = kw_atomic_get(&subscribers[e->sig]);
     while (mask) {
         uint32_t id = (uint32_t)__builtin_ctz(mask);
@@ -175,7 +181,8 @@ int kw_publish(const kw_event_t *e)
     return dropped;
 }
 
-/* ---- time events ------------------------------------------------------- */
+/* ---- time events -------------------------------------------------------
+ * 시간 이벤트 */
 static void tevent_fire(void *arg)
 {
     kw_tevent_t *te = (kw_tevent_t *)arg;

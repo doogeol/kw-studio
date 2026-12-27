@@ -1,7 +1,9 @@
 /* A device of every class with a driver, for the driver items on the host: an overlay of boards/sim/board.dts. test_port_drv.c maps
- * their models. */
+ * their models.
+ * 호스트 드라이버 항목을 위해 드라이버가 있는 각 클래스에 장치 하나씩 둔다. boards/sim/board.dts의 오버레이이며
+ * test_port_drv.c가 모델을 매핑한다. */
 / {
-	kw,placeholder;				/* model IPs */
+	kw,placeholder;				/* model IPs / 모델로 구현한 IP */
 
 	osc: clock-48000000 {
 		compatible = "fixed-clock";
@@ -86,7 +88,7 @@
 		#size-cells = <0>;
 	};
 
-	tim0: timer@6000 {			/* one count per microsecond */
+	tim0: timer@6000 {			/* one count per microsecond / 마이크로초마다 한 번 센다. */
 		compatible = "kw,placeholder-timer";
 		reg = <0x6000 0x20>;
 		interrupts = <7 1>;

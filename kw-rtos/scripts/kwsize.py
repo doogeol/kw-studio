@@ -42,11 +42,13 @@ IMAGE_KEYS = ('load', 'ram') + CATEGORIES[:-1]
 MODULE_KEYS = ('file', 'ram')
 MODULE_PARTS = ('file', 'image', 'bss', 'stack', 'ram')
 MODULE_FORMAT = 2                       # byte 2 of a .kwm file
+                                        # .kwm 파일의 바이트 2
 FACTS = ('KW_DT_CODE_RAM_BASE', 'KW_DT_CODE_RAM_SIZE', 'KW_DT_LOADER_RAM_SIZE',
          'KW_DT_DATA_RAM_BASE', 'KW_DT_DATA_RAM_SIZE', 'KW_DT_NUM_CPUS')
 BY_NAME = {'.kw_hstack': 'stacks', '.kw_noinit': 'noinit', '.kw_shared': 'shared', '.kw_boot_share': 'boot_share',
            '.kw_crash': 'noinit'}
 # What the linker script or the linker itself makes: no object file, or none that the map names, accounts for it.
+# 링커 스크립트나 링커 자체가 만든 부분이다. 이를 차지하는 오브젝트 파일이 없거나 맵에 그 파일 이름이 없다.
 NO_OBJECT = ('.kw_boot_share', '.kw_crash', '.kw_info', '.note.gnu.build-id')
 
 
@@ -180,6 +182,7 @@ def objects_of(path, sizes):
     for line in lines[lines.index('Linker script and memory map'):]:
         line, pending = (pending + ' ' + line.strip() if pending else line), ''
         if re.fullmatch(r' ?[.\w][^\s*()]*', line):         # a long name stands alone on its line
+                                                            # 긴 이름은 한 줄을 단독으로 쓴다.
             pending = line
             continue
         m = re.match(r'(\.[\w.-]+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)', line)
@@ -198,6 +201,7 @@ def objects_of(path, sizes):
                     row[kind] += size
     for name, (_, size) in sizes.items():
         # merged strings are listed at their size before merging: the inputs may be larger, never smaller
+        # 합친 문자열은 합치기 전 크기로 표시한다. 입력 합계가 더 클 수는 있어도 더 작을 수는 없다.
         if total.get(name, 0) < size and name not in NO_OBJECT:
             return f'the map does not account for {name}: {total.get(name, 0)} of {size} bytes'
     return [dict(object=k, **v) for k, v in sorted(table.items(), key=lambda i: -sum(i[1].values()))]
@@ -238,6 +242,7 @@ def cmd_check(a):
             sizes[category(s)] += s.size
     start, end = elf.load_range()
     sizes['load'] = end - start                             # padding between the stored sections counts
+                                                            # 저장된 섹션 사이의 패딩도 센다.
     sizes['ram'] = sum(sizes[k] for k in ('data', 'bss', 'stacks', 'noinit', 'shared'))
     limits = read_budgets(a.budgets, a.image)
     errors, room = region_errors(elf, facts)
@@ -368,6 +373,7 @@ def cmd_compare(a):
     measured = {(r['board'], r.get('image') or r['module']): r['sizes'] for r in rows
                 if not (r.get('image') or r['module']).startswith(tuple(skipped) or '\0')}
     boards, bad = {board for board, _ in measured}, 0           # a board that was not built says nothing about the table
+                                                                # 빌드하지 않은 보드로는 테이블을 판단할 수 없다.
     for key in sorted(measured.keys() | {k for k in documented if k[0] in boards}):
         old, new = documented.get(key), measured.get(key)
         if not old or not new:
@@ -428,6 +434,7 @@ def cmd_report(a):
 
 def cmd_drivers(a):
     where = {}                                                          # object -> (class, file)
+        # 오브젝트별 (분류, 파일)
     for pattern in ('drivers/*/*.c', 'subsys/emmc/*.c', 'subsys/storage/*.c'):
         for path in glob.glob(os.path.join(glob.escape(a.root), *pattern.split('/'))):
             folder, name = os.path.split(os.path.relpath(path, a.root))
@@ -518,6 +525,7 @@ def cmd_exports(a):
         code = only = 0
         for _, target, _ in names:
             if address.get(target) not in counted:              # an alias costs its place in the table and nothing more
+                                                                # 별칭은 테이블에서 차지하는 자리만큼만 비용이 든다.
                 counted.add(address.get(target))
                 code += have.get(target, 0)
                 only += have.get(target, 0) if target in kept else 0
@@ -546,6 +554,7 @@ def cmd_exports(a):
                          for row in cells] + notes + [f'{group}: ' + ', '.join(names) for group, names in lists]
     text = '\n'.join(out) + '\n'
     if a.compare:                       # the same words in the same places; a number that stands alone may be a little off
+                                        # 같은 위치에 같은 단어가 있어야 한다. 단독으로 나오는 숫자는 조금 달라도 된다.
         old, new = read_text(a.compare).split(), text.split()
         number = re.compile(r'(\d+)(,?)')
 

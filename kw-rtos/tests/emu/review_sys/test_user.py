@@ -21,6 +21,7 @@ from .common import RAM, Group, attempt
 README = os.path.join(harness.ROOT, 'scripts', 'kwemu', 'README.md')
 EXIT, AIRCR, DEVICE = 0x40000004, 0xE000ED0C, 0x40002000
 WFI, STAY, STORE = 0xBF30, 0xE7FE, 0x6008                                # WFI; B .; STR r0, [r1]
+    # WFI, B ., STR r0, [r1] 순서의 명령
 
 
 def firmware(out):
@@ -74,6 +75,7 @@ def test_readme(out, quick):
     group.equal(cpu.call(elf.symbol("count_calls")), 1, "its static counter: .bss was cleared by the start code")
     group.check("reset_handler" in cpu.report("now"), "the report names the function")
     # "reset(vector_table=0): every core"
+    # "reset(vector_table=0)"을 모든 코어에 적용한다.
     machine.write32(0x3000, RAM + 0x800)
     machine.write32(0x3004, elf.symbol("count_calls"))
     machine.reset(0x3000)
@@ -93,6 +95,7 @@ def test_clock(out, quick):
     group.check(isinstance(result, int) and 100 <= result < 130, f"delay(100) on a timer that returns machine.steps: {result}")
 
     # A device that is started by a store in step 1 and interrupts 100 steps later, while everybody sleeps.
+    # 1단계에서 저장 명령으로 시작해 100단계 뒤 모두 잠든 동안 인터럽트를 일으키는 장치다.
     for ncores, schedule, trace in itertools.product((1, 2), ('lockstep', 'cycles', 'random'), (None, lambda core, pc, text: None)):
         machine = small([STORE, WFI, STAY], ncores, schedule=schedule)
         cpu, started = machine.cores[0], []
@@ -112,6 +115,7 @@ def test_clock(out, quick):
         group.equal((reason, cpu.sleeping, cpu.ipsr), ('max_steps', 'wfi', 0), f"{ncores} cores, {schedule}: not idle, but asleep "
                     "until the device interrupts")
         machine.run(1 if schedule == 'lockstep' else 60)                 # exception entry, or until the core is picked
+            # 예외에 진입하거나 해당 코어가 선택될 때까지
         group.equal((cpu.sleeping, cpu.ipsr), (False, 16), f"{ncores} cores, {schedule}: the interrupt wakes the core in its step")
     return group
 
@@ -120,6 +124,7 @@ def test_exit(out, quick):
     """The end of a run must not turn a failure into a success."""
     group = Group("exit codes")
     # Both cores write their result to EXIT in the same step: core 0 failed (1), core 1 passed (0).
+    # 두 코어가 같은 단계에서 EXIT에 결과를 쓴다. 코어 0은 실패(1), 코어 1은 성공(0)이다.
     for codes in ((1, 0), (0, 1)):
         machine = small([STORE, STAY], 2)
         common.devices.Console().attach(machine)
@@ -127,6 +132,7 @@ def test_exit(out, quick):
             cpu.regs[0], cpu.regs[1] = code, EXIT
         group.equal((machine.run(100), machine.exit_code), ('exit', 1), f"two cores exit in the same step with {codes}")
     # Core 0 exits while core 1 asks for a system reset.
+    # 코어 0이 종료되는 동안 코어 1이 시스템 리셋을 요청한다.
     machine = small([STORE, STAY], 2)
     common.devices.Console().attach(machine)
     machine.on_sysreset = lambda m: None
@@ -134,6 +140,7 @@ def test_exit(out, quick):
         cpu.regs[0], cpu.regs[1] = value, address
     group.equal(machine.run(100), 'exit', "one core exits, another one requests a reset in the same step")
     # The next program on the same machine hangs: the exit code of the last one must not be there any more.
+    # 같은 머신의 다음 프로그램이 멈춘다. 이전 종료 코드가 남아 있으면 안 된다.
     machine = small([STORE, STAY])
     console = common.devices.Console().attach(machine)
     machine.cores[0].regs[1] = EXIT
@@ -172,6 +179,7 @@ def test_reports(out, quick):
                 f"with an on_fault hook the call ends at the fault, not after millions of steps in the fault handler: {error}")
 
     machine = small([0x6800, STAY])                                      # LDR r0, [r0] from nowhere, no HardFault vector
+        # LDR r0, [r0]이 없는 주소를 읽는다. HardFault 벡터도 없다.
     machine.write32(4 * 3, 0)
     machine.cores[0].regs[0] = 0x70000000
     try:
@@ -182,16 +190,21 @@ def test_reports(out, quick):
                 f"report still tells the first fault, a read of 0x70000000 ({error.reason})")
 
     # A test catches the error of one function and goes on with the next one.
+    # 테스트가 한 함수의 오류를 잡고 다음 함수로 넘어간다.
     machine = small([0x6800, 0x4770])                                    # LDR r0, [r0]; BX lr
+        # LDR r0, [r0] 다음 BX lr을 실행한다.
     machine.write_bytes(0x140, struct.pack("<4H", 0x2700, 0x2F00, 0xD0FD, 0x4770))       # waits until the SysTick handler ...
+        # SysTick 핸들러가 처리할 때까지 기다린다.
     machine.write32(4 * 15, 0x151)
     machine.write_bytes(0x150, struct.pack("<2H", 0x2701, 0x4770))                       # ... has set r7
+        # 핸들러가 r7을 설정했다.
     cpu = machine.cores[0]
     cpu._scs_write(0xE000E014, 4, 50)
     cpu._scs_write(0xE000E010, 4, 3)
     group.equal(attempt(lambda: cpu.call(0x140, 5, max_steps=1000)), 5, "a function that waits for the next tick returns")
     stack = cpu.sp
     attempt(lambda: cpu.call(0x100, RAM + 1, max_steps=1000))            # HardFault: never returns
+        # HardFault에서 반환하지 않는다.
     group.equal((attempt(lambda: cpu.call(0x140, 5, max_steps=1000)), stack - cpu.sp), (5, 0),
                 "after another function has failed, the same call behaves as before and no stack is lost")
     return group
@@ -201,6 +214,7 @@ def test_mistakes(out, quick):
     """Misuse is reported, or does what one would think; it never gives a silent wrong result."""
     group = Group("misuse")
     machine = small([0x3001, 0x3001, 0x3001, STAY])                      # ADDS r0, #1 three times
+        # ADDS r0, #1을 세 번 실행한다.
     cpu = machine.cores[0]
     snapshot = list(cpu.regs)
     machine.run(2)
@@ -213,6 +227,7 @@ def test_mistakes(out, quick):
     group.check(result == 3 or "Error" in str(result), f"cpu.regs = [...]: three additions after restoring a snapshot give "
                 f"r0 = {result}, pc = {cpu.pc:#x}")
     machine = small([0x1840, 0x4152, STAY])                              # ADDS r0, r0, r1; ADCS r2, r2
+        # ADDS r0, r0, r1 다음 ADCS r2, r2를 실행한다.
     cpu = machine.cores[0]
     cpu.regs[0], cpu.regs[1], cpu.regs[2] = -1, 0, 0
     result = attempt(lambda: machine.run(2))
@@ -231,6 +246,7 @@ def test_mistakes(out, quick):
                 f"a 64-bit argument as one number is refused or passed on, not cut off silently: {result!r}")
 
     # Two source files, each with a static variable 'count': which one does symbol() mean?
+    # 두 소스 파일에 각각 정적 변수 'count'가 있다. symbol()이 어느 쪽을 가리키는지 본다.
     sources = [harness.write_if_changed(os.path.join(out, f"twice_{i}.c"), f"static volatile int count;\n"
                                         f"void set_{i}(void) {{ count = {i}; }}\n") for i in (1, 2)]
     path = os.path.join(out, "twice.elf")
@@ -246,6 +262,7 @@ def test_mistakes(out, quick):
                 f"means one of them: {result}")
 
     # A call() while a program is stopped in the middle of something: "save them first".
+    # 프로그램이 실행 도중 멈췄을 때 call()을 호출하면 "먼저 저장하라"는 메시지가 나온다.
     machine, elf, _, _ = booted(out)
     cpu, results = machine.cores[0], []
     machine.write16(0x3F00, STAY)
@@ -287,6 +304,7 @@ def test_hooks(out, quick):
         group.equal(len(seen), 19, f"{ncores} core(s): a device switches the trace hook on in step 1; traced instructions")
 
     # A reset controller.  The program counts its boots in RAM and asks for a reset until it has booted three times.
+    # 리셋 컨트롤러다. 프로그램이 RAM에 부팅 횟수를 세고 세 번 부팅할 때까지 리셋을 요청한다.
     program = [0x2220, 0x0612, 0x6813, 0x3301, 0x6013, 0x2140, 0x0609, 0x3120, 0x2B03, 0xD000, STORE, STAY]
     controllers = {"stop('sysresetreq') and the on_sysreset hook": lambda m: m.stop('sysresetreq'),
                    "at(steps + 1, reset)": lambda m: m.at(m.steps + 1, m.reset), "reset() in the callback": lambda m: m.reset(),
@@ -303,6 +321,7 @@ def test_hooks(out, quick):
             group.equal((result, machine.read32(RAM)), ('max_steps', 3), f"a reset controller made with {how}, {schedule}: boots")
 
     # Core 0 releases the other cores: they start in the same step, at the address and with the stack they were given.
+    # 코어 0이 다른 코어의 리셋을 해제한다. 다른 코어들은 같은 단계에서 지정받은 주소와 스택으로 시작한다.
     machine, log = small([STORE, 0xBF00, STAY], 3), []
 
     def release(addr, size, value, core):
@@ -318,6 +337,7 @@ def test_hooks(out, quick):
                 "a device releases halted cores")
 
     # The same with reset(): core 0 starts core 1 from a vector table of its own.
+    # reset()으로 같은 일을 한다. 코어 0이 별도 벡터 테이블에서 코어 1을 시작한다.
     machine = small([STORE, STAY, 0x3601, STAY], 2)
     machine.write32(0x2F0, RAM + 0x800)
     machine.write32(0x2F4, 0x105)

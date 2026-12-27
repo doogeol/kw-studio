@@ -1,4 +1,5 @@
 # old identifier<TAB>new identifier, whole words, applied to the baseline conditions
+# 이전 식별자<TAB>새 식별자 형식이다. 기준 조건에 단어 단위로 적용한다.
 file_user	holder
 KW_O_RDONLY	KW_FS_O_RDONLY
 KW_O_WRONLY	KW_FS_O_WRONLY

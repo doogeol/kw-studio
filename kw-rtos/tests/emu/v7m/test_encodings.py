@@ -71,6 +71,7 @@ def judge(m, park, address, group, code, want):
     except world.EmuError as error:
         got = text = error.reason
         if 'device memory' in got:                  # a valid load that went to the wrong place: UNPREDICTABLE there
+                                                    # 유효한 읽기 명령이 잘못된 위치로 갔다. 그곳에서는 UNPREDICTABLE이다.
             got = VALID
         m.reset()
         m.run(1000, until=park)
@@ -98,6 +99,7 @@ def wide(group, out, quick, rng):
     chosen = []
     counts = dict.fromkeys((VALID, UNDEFINED, NO_COPROCESSOR), 0)
     for high in range(0xE80, 0x1000):               # every value of the bits above the first register field
+                                                    # 첫 레지스터 필드 위쪽 비트의 모든 값
         for _ in range(6 if quick else 60):
             first = high << 4 | rng.choice((15, rng.randrange(16), rng.randrange(16), rng.randrange(16)))
             second = random_halfword(rng)

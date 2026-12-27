@@ -58,6 +58,7 @@ def arrived(rig, image, **block):
     if rig.emmc and rig.emmc.state != rig.emmc.IDLE:
         raise Broken('the eMMC device is left in state %d: no CMD0 before the jump' % rig.emmc.state)
     if rig.emmc and rig.emmc.log and rig.emmc.log[-1][0]:       # also when the image came from another medium
+                                                                # 이미지가 다른 매체에서 왔어도 적용한다
         raise Broken('the last command to the eMMC is CMD%d, not CMD0' % rig.emmc.log[-1][0])
     if rig.nor:
         expect('NOR chip select', rig.nor.selected, False)
@@ -68,6 +69,7 @@ def arrived(rig, image, **block):
              'cores': c.KW_DT_NUM_CPUS, 'flags': 0, 'bl1_slot': 0, 'bl1_how': 0, 'fw_slot': 0, 'fw_how': 0,
              'bl1_version': image.version if image.type == BL1 else 0, 'clk_hz': c.KW_DT_RESET_HZ, 'valid': True, **block}
     if rig.wdt and rig.wdt.period:                      # a watchdog runs, whoever started it
+                                                        # 누가 시작했든 watchdog이 동작 중이다
         block['flags'] |= FLAG_WATCHDOG
     for name, wanted in block.items():
         expect(name, getattr(s, name), wanted)

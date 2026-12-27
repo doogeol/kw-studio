@@ -19,27 +19,43 @@ from kwemu import Fault, Machine                                                
 from devices import SLOT_BLOCK, Clock, DwMshc, EmmcCard, NorFlash, Sdhci, Uart  # noqa: E402
 
 K_CONFIRM, K_TRIAL, K_TRIED = 0x4B4F4B4F, 0x4C495254, 0x44495254                # contract 2.5
+    # 규약 2.5
 JUMP_MAGIC, REQ_MAGIC = 0x4342574B, 0x3151524B
 INFO = struct.Struct('<2I12B2I')                                                # contract 5.2 without its CRC
+    # 규약 5.2에서 CRC를 제외한 부분
 INFO_FIELDS = ('version', 'rom', 'medium', 'reset', 'cores', 'flags', 'bl1_slot', 'bl1_how', 'fw_slot', 'fw_how',
                'reject1', 'reject2', 'reject3', 'reject4', 'bl1_version', 'clk_hz')
 EMMC_BOOT, EMMC_USER, NOR = 1, 2, 3
 CUT = 'cut-by-the-clock'                 # in place of a hash
+                                         # 해시 대신 사용한다.
 FILL = 0xA5                             # RAM after power-on: BL1 must not take it for zeros
+                                        # 전원을 켠 직후의 RAM이다. BL1은 모두 0이라고 가정하면 안 된다.
 
 # Vector table of the ROM: every exception goes to the relay behind it, which hands it to the table that the word at the
 # start of data RAM names (contract 5.5).  A word of 0 would be the ROM's own business: the relay then stays at "beq .".
 # On a chip with a vector base register the ROM has its table elsewhere, so that BL1 cannot confuse "put back" with 0.
+# ROM의 벡터 테이블이다. 모든 예외는 표 바로 뒤의 중계 코드로 가며 이 코드가 데이터 RAM 맨 앞의 워드가 지정한 표로 넘긴다(규약
+# 5.5). 워드가 0이면 ROM이 직접 처리할 일이므로 중계 코드는 "beq ."에 머문다. 벡터 기준 주소 레지스터가 있는 칩에서는 ROM의 표를
+# 다른 위치에 두어 BL1이 복원을 0으로 설정하는 것과 혼동하지 않게 한다.
 RELAY_AT, VTOR_TABLE = 0xC0, 0x200
 RELAY = (0xF3EF, 0x8005,                # mrs  r0, ipsr
+                                        # mrs r0, ipsr 명령
          0x0080,                        # lsls r0, r0, #2
+                                        # lsls r0, r0, #2 명령
          0x4903,                        # ldr  r1, =start of data RAM
+                                        # ldr r1, =데이터 RAM 시작 주소
          0x6809,                        # ldr  r1, [r1]
+                                        # ldr r1, [r1] 명령
          0x2900,                        # cmp  r1, #0
+                                        # cmp r1, #0 명령
          0xD0FE,                        # beq  .
+                                        # beq . 명령
          0x5809,                        # ldr  r1, [r1, r0]
+                                        # ldr r1, [r1, r0] 명령
          0x4708,                        # bx   r1
+                                        # bx r1 명령
          0xBF00)                        # nop, so that the literal is aligned
+                                        # 리터럴을 정렬하기 위한 nop
 
 
 class WatchedMachine(Machine):
@@ -100,6 +116,7 @@ def firmware(build, version, state='', size=3000, board=None, min_bl1=0):
     payload = bytearray(i * 7 & 0xFF for i in range(size))
     struct.pack_into('<2I', payload, 0x40, build.data_base + 0x4000, first | 1)
     struct.pack_into('<2H', payload, 0x80, 0x225A, 0xE7FE)      # movs r2, #0x5A; b .
+                                                                # movs r2, #0x5A 뒤에 b . 실행
     head = struct.pack('<I4B2H6I2H2I', 0x474D494B, 1, 2, build.cpu, 1, 0, 0, size, load, entry, version, 0, min_bl1, 0, 0,
                        version, crc32(payload))
     head += struct.pack('<2H', build.chip, build.board if board is None else board)
@@ -192,6 +209,7 @@ class Start:
         self.build, self.storage, self.files = build, storage, files
         self.fault_at, self.reads = fault_at, 0
         self.status, self.data_reads = set(), []        # addresses of status registers; numbers of the reads of others
+                                                        # 상태 레지스터의 주소와 나머지 레지스터의 읽기 횟수
         self.accesses = hashlib.sha256()
         d, top = build.data_base, build.data_base + build.data_size
         self.rom_vtor = None if build.vector_relay else VTOR_TABLE
@@ -261,6 +279,7 @@ class Start:
         while reason == 'max_cycles' and self.m.cycles < end:
             reason = self.m.run(min(2000, end - self.m.cycles), until=first)
             if self.m.regs[15] == first:                    # also when a piece of 2000 cycles ends right there
+                                                            # 2000사이클 구간이 바로 그 지점에서 끝나는 경우도 포함한다.
                 return 'until'
             if reason == 'max_cycles' and self.uart.quiet() and self.m.where(self.m.regs[15]).startswith('xuart_getc'):
                 reason = skip_turns(self.m, self.build) or reason

@@ -1,6 +1,9 @@
 /* The chip select of a flash as 32-bit code on the real kernel: every way of the bus API is refused at the entry, a jump into the
  * controller trips the guard, also of a second thread in the middle of a command of the driver, and the driver itself works. The
- * host has the whole test (tests/drivers/spi/test_spi_guard.c). */
+ * host has the whole test (tests/drivers/spi/test_spi_guard.c).
+ * 실제 커널에서 플래시의 칩 선택을 32비트 코드로 검사한다. 버스 API의 모든 경로가 진입점에서 거부되고 컨트롤러로 바로 들어가면
+ * 보호 검사에 걸린다. 드라이버가 명령을 처리하는 도중 두 번째 스레드가 들어가도 마찬가지다. 드라이버 자체는 정상 동작한다.
+ * 전체 테스트는 호스트에서 실행한다(tests/drivers/spi/test_spi_guard.c). */
 #include <string.h>
 #include "../kernel/test_image.h"
 #include "devicetree_generated.h"
@@ -9,7 +12,8 @@
 #include <kw/guard.h>
 #include "ramspi.h"
 
-/* The runner reads these. */
+/* The runner reads these.
+ * 실행기가 이 값들을 읽는다. */
 KW_USED volatile uint32_t failed_at, refused, tripped, guests, done;
 
 static kw_thread_t tmain, tguest;
@@ -81,7 +85,8 @@ static void main_thread(void *arg)
     MUST(kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_nor0));
     flash_reads();
     before = DATA->selects[0];
-    DATA->changes = 0u;                                     /* the start of the driver may have sent some */
+    DATA->changes = 0u;                                     /* the start of the driver may have sent some
+                                                             * 드라이버가 시작할 때 일부를 보냈을 수 있다 */
     MUST(kw_spi_transfer(BUS, &to_flash, &buf, 1) == KW_EPERM && kw_spi_mem(BUS, &to_flash, &erase) == KW_EPERM);
     MUST(kw_spi_write_then_read(BUS, &to_flash, cmd, 4, b, 4) == KW_EPERM && kw_spi_lock(BUS) == KW_OK);
     MUST(kw_spi_transfer_held(BUS, &to_flash, &buf, 1) == KW_EPERM && kw_spi_mem_held(BUS, &to_flash, &erase) == KW_EPERM);
@@ -91,10 +96,12 @@ static void main_thread(void *arg)
     MUST(kw_spi_mem(BUS, &to_device, &read) == KW_OK && b[0] == 0x5Au && b[3] == 0x5Au);
 
     MUST(jump(&to_flash, &erase) == KW_EGUARD && trips() == 1u);
-    MUST(jump(&to_device, &read) == KW_EPERM && trips() == 1u);     /* the bus is not mine; with the lock the line is free */
+    MUST(jump(&to_device, &read) == KW_EPERM && trips() == 1u);     /* the bus is not mine; with the lock the line is free
+         * 버스는 내 소유가 아니다. 잠금을 잡으면 라인을 쓸 수 있다 */
     MUST(kw_spi_lock(BUS) == KW_OK && jump(&to_device, &read) == KW_OK && jump(&to_flash, &erase) == KW_EGUARD && trips() == 2u);
     kw_spi_unlock(BUS);
-    /* The word that goes to the hardware, not what the caller says. */
+    /* The word that goes to the hardware, not what the caller says.
+     * 호출자가 지정한 값이 아닌 실제 하드웨어에 전달되는 워드를 확인한다. */
     MUST(kw_spi_mem(BUS, &to_device, &read) == KW_OK);
     DATA->ctrl = 0u;
     MUST(kw_spi_mem(BUS, &to_device, &read) == KW_EGUARD && trips() == 3u);
@@ -104,7 +111,8 @@ static void main_thread(void *arg)
     tripped = trips();
     after_reset();
 
-    /* Another thread, while a command of the driver is on its way. */
+    /* Another thread, while a command of the driver is on its way.
+     * 드라이버의 명령이 진행되는 동안 다른 스레드에서 시도한다. */
     for (i = 1u; i <= 20u; i++) {
         DATA->inside = let_the_guest_in;
         flash_reads();

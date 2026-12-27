@@ -10,6 +10,7 @@ from .stdprops import (cpu_address, index_of, interrupt_list, interrupt_parent, 
 from .tree import Ref
 
 # Nodes without a binding, and every property that they may have: this file reads them, so nothing else has an effect.
+# 바인딩이 없는 노드와 허용하는 모든 속성이다. 이 파일에서 읽으므로 그 밖의 속성은 효과가 없다.
 STRUCTURAL = {
     'simple-bus':       ('compatible', 'status', 'reg', '#address-cells', '#size-cells', 'ranges', 'interrupt-parent'),
     'fixed-clock':      ('compatible', 'status', '#clock-cells', 'clock-frequency'),
@@ -22,17 +23,24 @@ ROOT_PROPS = ('#address-cells', '#size-cells', 'model', 'compatible', 'interrupt
 # The interrupt controllers of a CPU: compatible -> (property with the number of priorities, lowest value, highest value,
 # levels from that value, lines that such a controller can have at most). In a devicetree level 0 is the most urgent one on
 # every architecture.
+# CPU의 인터럽트 컨트롤러다. compatible마다 (우선순위 개수 속성, 최솟값, 최댓값, 값에서 얻은 단계 수, 컨트롤러의 최대 라인 수)를
+# 둔다. 모든 아키텍처에서 devicetree의 수준 0이 가장 긴급하다.
 ARM_BITS = 'arm,num-irq-priority-bits'
 CONTROLLERS = {
     'arm,v6m-nvic':       (ARM_BITS, 2, 2, lambda bits: 1 << bits, 32),     # two bits, fixed by the architecture
+        # 아키텍처가 2비트로 고정한다.
     'arm,v7m-nvic':       (ARM_BITS, 3, 8, lambda bits: 1 << bits, 240),
     'riscv,plic0':        ('riscv,max-priority', 1, 255, lambda top: top, 1024),    # its 0 means "never": no level
+        # 값 0은 ‘절대 안 함’이라 수준이 아니다.
     'sifive,plic-1.0.0':  ('riscv,max-priority', 1, 255, lambda top: top, 1024),
     'kw,sim-intc':        (ARM_BITS, 1, 8, lambda bits: 1 << bits, 240),    # arch/sim/kw_sim_bus.c
+        # arch/sim/kw_sim_bus.c 참조
 }
 CONTROLLER_PROPS = ('compatible', 'reg', 'interrupt-controller', '#interrupt-cells', 'riscv,ndev', 'status')
 PLACEHOLDER = 'kw,placeholder-'     # compatible of hardware that is not known yet: only on a board that says so
+                                    # 아직 알려지지 않은 하드웨어의 compatible은 이를 명시한 보드에서만 쓴다.
 TEST_CLASS = 'test'                 # a synthetic device of the host tests may stand where a class is wanted
+                                    # 클래스가 필요한 자리에 호스트 테스트의 가상 장치가 올 수 있다.
 ALWAYS_OK = frozenset([
     'compatible', 'status', 'reg', 'reg-names', 'interrupts', 'interrupt-names', 'interrupt-parent',
     '#address-cells', '#size-cells', 'ranges', 'clocks', 'clock-names', 'dmas', 'dma-names',
@@ -40,17 +48,24 @@ ALWAYS_OK = frozenset([
 ])
 MEM_REGIONS = ('kw,rom', 'kw,code-ram', 'kw,data-ram', 'kw,shared-ram')
 RAM_REGIONS = ('CODE_RAM', 'DATA_RAM', 'SHARED_RAM')    # what an image or its loader writes: no device may lie inside
+                                                        # 이미지나 로더가 쓰는 영역 안에는 장치가 있으면 안 된다.
 # How a memory node takes part in the system heap (scripts/kwheap.py): in or out whatever else it says, parts that stay out,
 # and what keeps it out unless it says "on": a limit -> flag KW_HEAP_PIECE_... of kw/kw.h.
+# 메모리 노드가 시스템 힙에 참여하는 방식이다(scripts/kwheap.py). 다른 설정과 관계없이 포함하거나 제외하는 항목, 제외할 부분,
+# "on"을 지정해야만 포함되는 조건을 구분한다. 제약은 kw/kw.h의 KW_HEAP_PIECE_... 플래그에 대응한다.
 RAM_LIMITS = {'kw,no-dma': 'NO_DMA', 'kw,one-core': 'ONE_CORE', 'kw,lost-in-sleep': 'SLEEP'}
 RAM_PROPS = ('kw,heap', 'kw,heap-keep-out') + tuple(RAM_LIMITS)
 CHOSEN_NUMBERS = ('kw,loader-ram-size', 'kw,irq-lines')
 CHOSEN_DEVICES = ('stdout-path', 'kw,system-timer')
 MAX_DEVICES = 254           # device numbers are bytes; 0xFF means "none"
+                            # 장치 번호는 한 바이트이며 0xFF는 없다는 뜻이다.
 MAX_ROWS = 65535            # a "count" member is a uint16_t
+                            # "count" 멤버는 uint16_t다.
 PARTITION_PROPS = ('reg', 'label', 'read-only', 'kw,index', 'kw,guarded')
 MAX_SPI_CS = 8              # chip selects of an SPI controller: a mask of them is a byte
+                            # SPI 컨트롤러의 칩 선택 마스크는 한 바이트다.
 MAX_GUARDS = 16             # a bit and its complement in one word, lib/guard/kw_guard_area.c
+                            # 한 워드에 비트와 그 보수를 둔다(lib/guard/kw_guard_area.c).
 
 
 def c_ident(text):
@@ -66,16 +81,26 @@ class Device:
         self.node, self.binding, self.compat, self.src_index = node, binding, compat, index
         self.ident = node_ident(node)
         self.values = {}        # member name -> (C text, comment or None)
+                                # 멤버 이름별 (C 텍스트, 주석 또는 None)
         self.tables = []        # C text of the arrays and rows its configuration points to
+                                # 설정이 가리키는 배열과 행의 C 텍스트
         self.rows = {}          # name of a children member -> rows of its table
+                                # 자식 멤버 이름별 테이블 행
         self.deps = []          # devices that must be ready first
+                                # 먼저 준비돼야 하는 장치
         self.used = set()       # DT properties the binding consumed
+                                # 바인딩이 사용한 DT 속성
         self.irqs = []          # [(line, priority or None)]
+                                # [(라인, 우선순위 또는 None)]
         self.regs = []          # [(cpu address, size)] of memory-mapped entries
+                                # 메모리 매핑된 항목의 [(CPU 주소, 크기)]
         self.is_module = False  # driver is a loadable module: bound at run time
+                                # 드라이버가 로드 가능한 모듈이라 실행 중에 연결한다.
         self.names = []         # aliases: names for kw_dev_find()
+                                # 별칭은 kw_dev_find()용 이름이다.
         self.early = False
         self.awake = False      # kw,always-on, or needed by such a device
+                                # kw,always-on이거나 그런 장치에 필요한 항목
 
     @property
     def sym(self):
@@ -88,6 +113,7 @@ class Scope:
     def __init__(self, dev, node, used):
         self.dev, self.node, self.used = dev, node, used
         self.clocks = set()     # numbers of the 'clocks' entries that a member has taken
+                                # 멤버가 사용한 'clocks' 항목의 번호
 
 
 class Generator:
@@ -98,23 +124,36 @@ class Generator:
         self.irq_prio_default = irq_prio_default
         self.devices, self.by_node, self.skipped, self.notes = [], {}, [], []
         self.hardware = []      # enabled nodes whose binding has "driver": null
+                                # 바인딩에 "driver": null이 있는 활성 노드
         self.partitions = []    # of all storage devices
+                                # 모든 저장 장치의 값
         self.guards = []        # areas that are closed for writing: rows of kw_guards[]
+                                # 쓰기를 막은 영역은 kw_guards[]의 행이다.
         self.spi_flash = []     # chip selects that belong to a flash: {'bus': Device, 'cs': n, 'owner': Device or None, 'node': node}
+                                # 플래시에 속한 칩 선택은 {'bus': Device, 'cs': n, 'owner': Device 또는 None, 'node': node}다.
         self.dma_closed = []    # register blocks that no DMA transfer may touch: [(address, size, [nodes])], sorted and merged
+                                # 어떤 DMA 전송도 접근하면 안 되는 레지스터 블록을 [(주소, 크기, [노드])]로 정렬하고 병합한다.
         self.dma_grants = []    # the exceptions: {'owner': Device, 'dma': Device, 'chan': n, 'dir': mask, 'reg': address, 'entry': name}
+                                # 예외는 {'owner': Device, 'dma': Device, 'chan': n, 'dir': mask, 'reg': address, 'entry': name}
+                                # 형식이다.
         self.more_ram = []      # enabled memory nodes that /chosen does not name
+                                # /chosen이 지정하지 않은 활성 메모리 노드
         self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
+                                # CPU의 인터럽트 컨트롤러와 우선순위 단계 수
         self.levels = None
         self.max_lines = None   # lines that it has at most, and why
+                                # 최대 라인 수와 그 이유
         self.irq_bits = None    # implemented priority bits, Arm only
+                                # 구현된 우선순위 비트 수로 Arm 전용이다.
         self.dma_slots = 0      # highest DMA channel that a node names + 1
+                                # 노드가 지정한 가장 큰 DMA 채널 번호 + 1
         known = set(b['driver'] for b in bindings.values() if b['driver'])
         for m in self.modules:
             if m not in known:
                 raise DtError('--modules %s: no binding names a driver "%s"%s' % (m, m, near(m, known)))
 
     # -- selection ----------------------------------------------------------
+    # 선택
     def select(self):
         structural = set(n for n in (self.root.children.get(x) for x in ('aliases', 'chosen', 'cpus')) if n is not None)
         structural.add(self.root)
@@ -142,9 +181,11 @@ class Generator:
                                   "',' after the vendor prefix" % (c, node.path()), cp.loc)
             known = [c for c in compats if c in self.bindings]
             binding = self.bindings[known[0]] if known else None    # the most specific string that has a binding
+                # 바인딩이 있는 가장 구체적인 문자열
             if not known and (any(c in STRUCTURAL or c in CONTROLLERS for c in compats) or node.parent is None
                               or (node.parent.name == 'cpus' and node.parent.parent is self.root)):
                 continue                     # structure of the tree: needs no device
+                                             # 트리 구조에는 장치가 필요 없다.
             off = why_disabled(node)
             if off:
                 if status(node) == 'okay' and 'status' in node.props:
@@ -163,6 +204,7 @@ class Generator:
                               % (node.path(), known[0]), cp.loc)
             if binding['driver'] is None:
                 self.hardware.append(node)  # described hardware that needs no driver object
+                                            # 기술돼 있지만 드라이버 객체가 필요 없는 하드웨어
                 continue
             dev = Device(node, binding, known[0], len(self.devices))
             dev.is_module = binding['driver'] in self.modules
@@ -172,6 +214,7 @@ class Generator:
         for node in [d.node for d in self.devices] + self.hardware:
             ident = node_ident(node)
             other = seen.setdefault(ident.upper(), node)        # the macros are upper case
+                                                                # 매크로 이름은 대문자다.
             if other is node:
                 continue
             if node_ident(other) == ident:
@@ -191,6 +234,7 @@ class Generator:
                 and any(m['_kind'] == 'children' for m in binding.get('_members', ())))
 
     # -- chip selects that belong to a flash ----------------------------------
+    # 플래시에 속하는 칩 선택
     def collect_spi_flash(self):
         """The chip selects that the bus API refuses (kw/drivers/spi.h): those of every node of class "flash" on an enabled SPI
         controller. A disabled node counts, too: the chip is on the board, only nobody drives it. One row for each line."""
@@ -226,6 +270,7 @@ class Generator:
                               "SPI bus" % (owner.binding['driver'], node.path()), node.loc)
             row = rows.setdefault((bus, cs), {'bus': bus, 'cs': cs, 'owner': owner, 'node': node})
             if row['owner'] is None and owner is not None:      # of two descriptions of one chip the enabled one has the driver
+                                                                # 같은 칩의 두 설명 중 활성화된 쪽에 드라이버가 있다.
                 row['owner'], row['node'] = owner, node
         for node in [d.node for d in self.devices] + self.hardware:
             entries = reg_entries(node) if self.by_node.get(node.parent) else []
@@ -249,6 +294,7 @@ class Generator:
         """Mask of the chip selects of a controller that belong to a flash."""
         return sum(1 << r['cs'] for r in self.spi_flash if r['bus'] is bus)
     # -- eMMC hosts -----------------------------------------------------------
+    # eMMC 호스트
     def mmc_hosts(self):
         """The enabled devices of class "mmc". There is an eMMC behind each of them, and nobody but its subsystem sends it a command."""
         return [d for d in self.devices if d.binding['class'] == 'mmc']
@@ -266,6 +312,7 @@ class Generator:
                                   % (child.path(), cp.strings()[0], d.node.path()), cp.loc)
 
     # -- register blocks that are closed to DMA ---------------------------------
+    # DMA 접근이 막힌 레지스터 블록
     def binding_of(self, node):
         compats = node.props['compatible'].strings() if 'compatible' in node.props else []
         return next((self.bindings[c] for c in compats if c in self.bindings), None)
@@ -331,6 +378,7 @@ class Generator:
             dma = self.by_node.get(provider)
             if dma is None or dma.binding['class'] != 'dma':
                 continue                                    # it runs without DMA
+                                                            # DMA 없이 실행한다.
             name = names[i] if i < len(names) else None
             if name not in data or not cells:
                 raise DtError("%s has a flash and moves its data by DMA (entry %s of 'dmas'), but the binding of driver \"%s\" does not say "
@@ -344,6 +392,7 @@ class Generator:
                                     'entry': name})
 
     # -- the interrupt controller of the CPU ----------------------------------
+    # CPU의 인터럽트 컨트롤러
     def find_controller(self):
         for node in self.root.walk():
             cp = node.props.get('compatible')
@@ -379,6 +428,7 @@ class Generator:
             self.irq_limit = '%s = <%d>' % (prop, value)
             self.max_lines = lines, '"%s"' % kind
             ndev = node.props.get('riscv,ndev')             # without line 0, which no device has
+                                                            # 어떤 장치에도 없는 라인 0은 제외한다.
             if ndev is not None:
                 if not 1 <= ndev.u32() < lines:
                     raise DtError("'riscv,ndev' of an \"%s\" is 1 to %d, not %d" % (kind, lines - 1, ndev.u32()), ndev.loc)
@@ -393,6 +443,7 @@ class Generator:
                           % (default, self.levels - 1, self.ctrl.path(), self.irq_limit))
 
     # -- field evaluation ----------------------------------------------------
+    # 필드 평가
     def where(self, at, m):
         return "field '%s' of %s (binding %s)" % (m['name'], at.node.path(), at.dev.binding['_file'])
 
@@ -416,6 +467,7 @@ class Generator:
         ctype, rank, lo, hi = INT_TYPES[typ or m['type']]
         if (typ or m['type']).startswith('i') and hi < v <= 0xFFFFFFFF:
             v -= 1 << 32                     # a negative number written as <(-n)>
+                                             # <(-n)>으로 쓴 음수
         if not lo <= v <= hi:
             raise DtError('%s: value %d does not fit in %s' % (self.where(at, m), v, ctype), at.node.loc)
         if 'enum' in m and v not in m['enum']:
@@ -470,6 +522,7 @@ class Generator:
             if f.u32() == 0:
                 raise DtError("%s: clock-frequency must not be 0" % provider.path(), f.loc)
             return '{ NULL, %du }' % f.u32(), provider.path()       # always running: the rate itself
+                # 항상 동작하므로 주파수 자체를 쓴다.
         other = self.need_device(at.dev, provider, "'clocks' entry %s" % json.dumps(key), 'clock')
         if len(cells) > 1:
             raise DtError("%s: #clock-cells of %s must be 0 or 1" % (node.path(), provider.path()), node.loc)
@@ -514,6 +567,7 @@ class Generator:
             if m.get('parent'):
                 return '&' + self.need_device(dev, node.parent, 'its parent bus', m['class']).sym, None
             if 'phandle' in m:                  # a property that holds one plain node reference
+                                                # 일반 노드 참조 하나를 담는 속성
                 at.used.add(m['phandle'])
                 p = node.props.get(m['phandle'])
                 if p is None:
@@ -548,6 +602,7 @@ class Generator:
         if k == FLASH_CS:
             return '0x%02xu' % self.flash_cs(dev), None
         # numbers
+        # 숫자
         if 'const' in m:
             return self.number(at, m, m['const']), None
         if 'by-compatible' in m:
@@ -559,7 +614,9 @@ class Generator:
             if m.get('part') == 'size':
                 return self.number(at, dict(m, hex=True), e[1]), None
             if m.get('local'):                              # address on a bus that is not memory mapped
+                                                            # 메모리에 매핑되지 않은 버스의 주소
                 # Two cells of which the first alone names the device, as in its unit address (SPMI): only that cell.
+                # 두 셀 중 첫 셀만 장치를 가리키는 경우 유닛 주소(SPMI)처럼 해당 셀만 쓴다.
                 first = e[0] >> 32
                 return self.number(at, m, first if first != 0 and first == int(node.unit, 16) else e[0]), None
             return self.number(at, dict(m, hex=True), self.mapped(at, m, e[0])), None
@@ -619,6 +676,7 @@ class Generator:
             return (name if cells else 'NULL'), len(cells)
         kids = [c for c in node.children.values() if not why_disabled(c)]
         units = {}                                  # row number -> node
+                                                    # 행 번호별 노드
         for c in kids:
             entries = reg_entries(c)
             if not entries:
@@ -667,6 +725,7 @@ class Generator:
             nprop = node.props.get(names_for(prop))
             if nprop is not None:
                 index_of(node, prop, '', count)          # checks the length of the names list
+                                                         # 이름 목록의 길이를 검사한다.
                 if len(set(nprop.strings())) != count:
                     raise DtError("'%s' of %s contains the same name twice" % (nprop.name, node.path()), nprop.loc)
 
@@ -810,12 +869,14 @@ class Generator:
             self.check_dma_entries(at, b['_members'])
         todo = [d for d in self.devices if d.awake]
         while todo:                             # what an always-on device needs stays on with it
+                                                # 항상 켜진 장치가 필요로 하는 것도 함께 켜 둔다.
             for dep in todo.pop().deps:
                 if not dep.awake:
                     dep.awake = True
                     todo.append(dep)
 
     # -- checks of the whole board -------------------------------------------
+    # 보드 전체 검사
     def check_board(self):
         groups, lines = {}, {}
         for d in self.devices:
@@ -844,6 +905,7 @@ class Generator:
                                       "interrupt (%s, priority %d): the IPI must be the least urgent line"
                                       % (line, node.path(), self.prio(prio), ipi[0].path(), self.prio(specs[0][1])), node.loc)
         # Of hardware without a driver, too: the code of the chip uses it.
+        # 칩 코드가 쓰므로 드라이버가 없는 하드웨어도 포함한다.
         self.regs = [(d.node, a, s) for d in self.devices for a, s in d.regs]
         self.regs += [(n, a, s) for n in self.hardware + ([self.ctrl] if self.ctrl is not None else []) for a, s in self.registers(n)]
         spans = sorted(((a, a + s, n) for n, a, s in self.regs), key=lambda x: x[:2])
@@ -901,6 +963,7 @@ class Generator:
         return self.irq_prio_default if self.irq_prio_default is not None else self.levels - 1
 
     # -- /chosen -------------------------------------------------------------
+    # /chosen 노드
     def chosen_prop(self, name):
         ch = self.root.children.get('chosen')
         return ch.props.get(name) if ch is not None else None
@@ -916,6 +979,7 @@ class Generator:
         return p.u32() if p is not None else None
 
     # -- order ---------------------------------------------------------------
+    # 순서
     def order(self):
         if len(self.devices) > MAX_DEVICES:
             raise DtError('%d devices: at most %d are supported' % (len(self.devices), MAX_DEVICES))
@@ -928,6 +992,8 @@ class Generator:
         # timer, watchdogs (a loader may have armed them, and the probes of the
         # others can last longer than their time-out), drivers marked "early",
         # and everything those need.
+        # Early는 스케줄러 시작 전에 탐색한다는 뜻이다. 콘솔, 시스템 타이머, watchdog, "early" 표시가 있는 드라이버와 이들에
+        # 필요한 모든 항목이다. 로더가 watchdog을 켰을 수 있고 다른 장치의 탐색 시간이 타임아웃보다 길 수 있다.
         todo = [d for d in self.devices if (d.binding.get('early') or d.binding['class'] == 'watchdog') and not d.is_module]
         for name in ('stdout-path', 'kw,system-timer'):
             d = self.by_node.get(self.chosen_node(name))
@@ -961,6 +1027,7 @@ class Generator:
             raise DtError('more than 255 dependencies between devices')
 
     # -- aliases, chosen, memory, partitions ---------------------------------
+    # 별칭, chosen, 메모리, 파티션
     def path_target(self, prop, seen=()):
         """Node named by a chosen / aliases property: &label or "/path". seen: the aliases that led to this one."""
         if prop.comps and prop.comps[0][0] == 'str':
@@ -1098,6 +1165,7 @@ class Generator:
             if owner is None:
                 raise DtError("%s holds partitions, but no node above it is a storage device with a driver" % node.path(), node.loc)
             if owner.is_module:             # the partition layer and a mounted file system hold no reference on it
+                                            # 파티션 계층과 마운트한 파일 시스템은 이 장치의 참조를 유지하지 않는다.
                 raise DtError("%s holds partitions, but its driver \"%s\" is a loadable module: only a built-in driver can "
                               "serve them" % (owner.node.path(), owner.binding['driver']), node.loc)
             if node.name not in hw_names:
@@ -1155,6 +1223,7 @@ class Generator:
                     'guarded': 'read-only' in child.props or 'kw,guarded' in child.props or 1 <= index <= 4})
         seen, numbers = {}, {}
         for p in self.partitions:                   # one number each, 0 to 254: never more than 255 partitions
+                                                    # 각각 0~254 중 번호 하나를 쓰므로 파티션은 최대 255개다.
             if seen.setdefault(p['enum'], p) is not p:
                 raise DtError("two partitions are called \"%s\"" % p['label'], p['node'].loc)
             other = numbers.setdefault(p['number'], p)
@@ -1164,6 +1233,7 @@ class Generator:
         slots = self.boot_slots()
         for p in slots:
             if p['dev'] is not slots[0]['dev']:     # a loader reads one medium, and one unit goes for all slots
+                                                    # 로더는 매체 하나를 읽고 모든 slot에 같은 단위를 쓴다.
                 raise DtError('boot slots (kw,index 1 to 4) lie on two devices: "%s" on %s, "%s" on %s'
                               % (slots[0]['label'], slots[0]['dev'].node.path(), p['label'], p['dev'].node.path()), p['node'].loc)
 

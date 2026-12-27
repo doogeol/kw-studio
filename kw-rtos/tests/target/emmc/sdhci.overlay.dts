@@ -1,4 +1,5 @@
-/* The DWC_mshc on a board of the simulator: tests/emu/kernel/run_emmc.py attaches its C model at emmc0. */
+/* The DWC_mshc on a board of the simulator: tests/emu/kernel/run_emmc.py attaches its C model at emmc0.
+ * 시뮬레이터 보드의 DWC_mshc다. tests/emu/kernel/run_emmc.py가 emmc0에 C 모델을 연결한다. */
 #include "clocks.dtsi"
 
 / {

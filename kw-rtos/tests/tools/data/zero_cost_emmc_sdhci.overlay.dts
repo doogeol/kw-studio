@@ -1,4 +1,5 @@
-/* The board with the other eMMC controller, at the address that the template kwref_arm gives it. */
+/* The board with the other eMMC controller, at the address that the template kwref_arm gives it.
+ * 다른 eMMC 컨트롤러를 kwref_arm 템플릿에서 지정한 주소에 둔 보드다. */
 / {
 	aliases {
 		mmc0 = &emmc_sdhci;

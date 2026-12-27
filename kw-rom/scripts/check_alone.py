@@ -26,7 +26,9 @@ CLIMB = re.compile(r'''\.\.(?:/|(?=["']))(?:["'\s,]*\.\.(?:/|(?=["'])))*''')
 ABSOLUTE = re.compile(r'''(?<![\w.*})>/-])/(?:Users|home|opt|usr|private|Volumes|Applications|tmp|mnt|root|etc|var)/'''
                       r'''|\b[A-Z]:\\\\?[A-Z]''')
 OTHERS = re.compile(r'\bkw[-_]?(?:bl1|rtos)\b', re.I)       # the folder names of the BL1 and of the firmware
+                                                            # BL1과 펌웨어의 폴더 이름
 SHEBANG = '#!/' + 'usr/bin/env python3'                     # the one absolute path allowed, in the first line
+                                                            # 첫 줄에만 허용하는 유일한 절대 경로
 ENVIRONMENT = re.compile(r'\$ENV\{')
 
 

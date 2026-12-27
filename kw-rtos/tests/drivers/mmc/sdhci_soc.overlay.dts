@@ -2,7 +2,8 @@
  * The same host on a chip that integrates it in another way, as a derived board would say it: the clock controller divides, the
  * card clock needs PLL Enable, the card-detect pin is open, the vendor area is not where its pointer says and has no reset
  * pin; 4 lines, no high speed.
- */
+ * 같은 호스트를 다르게 통합한 칩을 파생 보드 방식으로 기술한다. 클록 컨트롤러가 분주하고 카드 클록에 PLL Enable이 필요하며
+ * 카드 감지 핀은 연결되지 않았다. 벤더 영역은 포인터가 가리키는 위치와 다르고 리셋 핀이 없다. 선은 4개이며 고속 모드가 없다. */
 &emmc0 {
 	/delete-property/ cap-mmc-highspeed;
 	/delete-property/ cap-mmc-hw-reset;

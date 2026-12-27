@@ -1,4 +1,5 @@
-/* The bench of the PL080 and the PL081: which of them, and where it is wired, comes from the devicetree. See dma_bench.h. */
+/* The bench of the PL080 and the PL081: which of them, and where it is wired, comes from the devicetree. See dma_bench.h.
+ * PL080과 PL081 테스트 환경. 사용할 컨트롤러와 연결 위치는 devicetree에서 정한다. dma_bench.h 참고 */
 #include <string.h>
 #include <kw/device.h>
 #include <kw/dtcfg/dmatest.h>
@@ -9,9 +10,10 @@
 #include "bench_pl080.h"
 #include "dma_bench.h"
 
-#define REQ_LEVELS 8u           /* request line r has the levels REQ_LEVELS + 2 r and + 1 */
+#define REQ_LEVELS 8u           /* request line r has the levels REQ_LEVELS + 2 r and + 1
+                                 * 요청선 r의 레벨은 REQ_LEVELS + 2 r과 거기에 1을 더한 값이다. */
 #define DEV_TX_REQ 4u
-#define GATE_REG   0x10u        /* as in pl080.overlay.dts */
+#define GATE_REG   0x10u        /* as in pl080.overlay.dts / pl080.overlay.dts와 같다. */
 #define GATE_BIT   5u
 
 struct pl080_model pl080_hw;
@@ -25,7 +27,8 @@ struct pl080_bench_knobs pl080_bench_knobs;
 
 int pl080_clock_on(void) { return clk_reg_model_bit(&pl080_clk, GATE_REG, GATE_BIT); }
 
-/* A register access without the bus clock hangs a real bus. */
+/* A register access without the bus clock hangs a real bus.
+ * 버스 클록 없이 레지스터에 접근하면 실제 버스가 멈춘다. */
 static void clocked(uint32_t off)
 {
     if (!pl080_clock_on())
@@ -92,7 +95,8 @@ void dma_bench_reset(uint32_t variant)
     dma_bench_caps = (struct dma_bench_caps){
         .nchan = hardware < KW_CFG_DMA_CHANNELS ? hardware : KW_CFG_DMA_CHANNELS,
         .max_units = 4095u * (KW_CFG_PL080_LLI + 1u),
-        .ring_units = KW_CFG_PL080_LLI > 0 ? 4095u * KW_CFG_PL080_LLI : 1u,     /* 1: without items there is no ring */
+        .ring_units = KW_CFG_PL080_LLI > 0 ? 4095u * KW_CFG_PL080_LLI : 1u,     /* 1: without items there is no ring
+             * 1이면 목록 항목 없이는 링을 만들 수 없다. */
         .burst_bytes = 0xFFFFu, .bursts = 0xFDu, .max_width = 4u,
         .mem_chan = user->dma_mem_chan, .dev_chan = user->dma_dev_chan, .dev_req = user->dma_dev_req, .dev_tx_req = DEV_TX_REQ,
         .lost_on_stop = PL080_MODEL_FIFO,
@@ -102,7 +106,8 @@ void dma_bench_reset(uint32_t variant)
 
 void dma_bench_run(void)
 {
-    uint32_t limit = 100000u, before;           /* a ring between two memories never ends */
+    uint32_t limit = 100000u, before;           /* a ring between two memories never ends
+                                                 * 두 메모리 사이의 링 전송은 끝나지 않는다. */
 
     pl080_model_set(&pl080_hw, PL080_KNOB_BUDGET, ~0u);
     do {

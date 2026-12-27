@@ -2,7 +2,11 @@
  * PARA and DATA from 0 on, rules and functions, points, rooms, holds. A random controller sends to them and reads;
  * behind every byte a reference, which takes the bytes one at a time and knows neither blocks nor phases, says what was
  * to be acknowledged, which calls were due in which order, what is stored, sent and counted. No byte may be lost,
- * doubled or out of place. */
+ * doubled or out of place.
+ * I2C 타깃의 프레임(kw/drivers/i2c_map.h)을 무작위로 시험한다. 유닛과 명령을 만들 때 SUB는 0~4바이트, LEN, PARA와 DATA는 0부터
+ * 정한다. 규칙과 함수, 처리 시점, 공간, 클록 유지도 무작위로 정한다. 무작위 컨트롤러가 쓰고 읽으며 바이트마다 참조 구현으로
+ * 대조한다. 참조 구현은 블록이나 단계를 모른 채 한 바이트씩 받아 무엇에 ACK를 보내야 했는지, 어떤 호출이 어떤 순서로
+ * 필요했는지, 저장하고 보내고 센 내용이 무엇인지 판정한다. 어떠한 바이트도 누락, 중복되거나 위치가 어긋나면 안 된다. */
 #include <stdlib.h>
 #include <kw/drivers/i2c_map.h>
 #include <kw/kw_work.h>
@@ -13,18 +17,23 @@
 #define CMDS    3
 #define NOBODY  0x33u
 
-/* The ready-made functions are not in this test. */
+/* The ready-made functions are not in this test.
+ * 미리 제공되는 함수들은 이 테스트에 없다. */
 kw_workq_t kw_sys_workq;
 int kw_msgq_send(kw_msgq_t *mq, const void *item, uint32_t timeout) { (void)mq; (void)item; (void)timeout; return KW_EAGAIN; }
 int kw_sem_give(kw_sem_t *s) { (void)s; return KW_OK; }
 int kw_evt_set(kw_evt_t *e, uint32_t b) { (void)e; (void)b; return KW_OK; }
 int kw_work_submit(kw_workq_t *wq, kw_work_t *w) { (void)wq; (void)w; return 1; }
 
-/* ---- the device ------------------------------------------------------------------------------------------------------ */
-struct kind {                               /* what the function of a command does; its bits, so that a failure can be printed */
-    uint8_t more_para, para_len, recv, send;    /* the last byte of PARA asks for 0 to 3 more; gives d; DATA into pool; answers */
-    uint8_t rlen;                               /* bytes of the answer */
-    uint8_t passes;                             /* a unit without SUB that takes reads only */
+/* ---- the device ------------------------------------------------------------------------------------------------------
+ * 장치 */
+struct kind {                               /* what the function of a command does; its bits, so that a failure can be printed
+                                             * 실패 내용을 출력할 수 있도록 명령 함수의 동작을 비트로 기록한다. */
+    uint8_t more_para, para_len, recv, send;    /* the last byte of PARA asks for 0 to 3 more; gives d; DATA into pool; answers
+                                                 * PARA의 마지막 바이트가 0~3바이트를 더 요청한다. d를 지정하고 DATA를 pool에
+                                                 * 넣으며 응답한다. */
+    uint8_t rlen;                               /* bytes of the answer / 응답 바이트 수 */
+    uint8_t passes;                             /* a unit without SUB that takes reads only / SUB 없이 읽기만 받는 유닛 */
 };
 static struct kw_i2c_port P;
 static uint8_t room[64];
@@ -33,25 +42,29 @@ static struct kw_i2c_cmd cmds[UNITS][CMDS];
 static struct kw_i2c_unit units[UNITS];
 static struct kw_i2c_use uses[UNITS];
 static uint8_t mem[UNITS][CMDS][32], ref_mem[UNITS][CMDS][32];
-static int order[UNITS], nunits;            /* the units that are attached, as they are asked */
+static int order[UNITS], nunits;            /* the units that are attached, as they are asked
+                                             * 요청받는 순서대로 나열한 연결된 유닛 */
 static uint32_t cap;
 
-static uint8_t pool[80], ans[32];           /* DATA of kw_i2c_frame_recv(); an answer */
+static uint8_t pool[80], ans[32];           /* DATA of kw_i2c_frame_recv(); an answer / kw_i2c_frame_recv()의 DATA와 응답 */
 
-/* Every call of the function, with its result and what a thread has made of a hold. */
+/* Every call of the function, with its result and what a thread has made of a hold.
+ * 각 함수 호출과 결과, 클록 유지 중 스레드가 처리한 내용을 기록한다. */
 struct call { uint32_t ev; int r, verdict; uint32_t got, byte, chunk, why; };
 enum { V_ACK, V_NACK, V_TIME, V_ERROR };
 static struct call calls[32];
-static int ncalls, taken;                   /* taken: those that the reference has seen */
+static int ncalls, taken;                   /* taken: those that the reference has seen / taken은 참조 구현이 확인한 항목이다. */
 static struct kw_i2c_frame *held_frame;
 static uint32_t held_token;
 
-static uint8_t sent[128];                   /* the frame as it stood on the bus */
+static uint8_t sent[128];                   /* the frame as it stood on the bus / 버스에 실린 그대로의 프레임 */
 static int nsent;
-static int bus_open;                        /* the next START is a repeated one */
-static int starting;                        /* a new START is on the bus: a STOP that comes now is for the frame before */
+static int bus_open;                        /* the next START is a repeated one / 다음 START는 반복 START다. */
+static int starting;                        /* a new START is on the bus: a STOP that comes now is for the frame before
+                                             * 새 START가 버스에 있다. 지금 오는 STOP은 앞 프레임용이다. */
 
-/* What the function does at a point, itself or by a thread. */
+/* What the function does at a point, itself or by a thread.
+ * 해당 시점에 함수가 직접 또는 스레드를 통해 하는 일 */
 static void act(struct kw_i2c_frame *f, uint32_t ev, struct call *c)
 {
     const struct kind *k = f->cmd->obj;
@@ -60,7 +73,7 @@ static void act(struct kw_i2c_frame *f, uint32_t ev, struct call *c)
 
     c->chunk = 1u + rnd() % 5u;
     switch (ev) {
-    case KW_I2C_AT_LEN:                             /* its own meaning of LEN */
+    case KW_I2C_AT_LEN:                             /* its own meaning of LEN / 자체적으로 해석한 LEN의 의미 */
         kw_i2c_frame_set(f, p, f->len & 7u);
         break;
     case KW_I2C_AT_PARA:
@@ -93,7 +106,8 @@ static void act(struct kw_i2c_frame *f, uint32_t ev, struct call *c)
 }
 
 static int open_para(const struct kw_i2c_frame *f);
-static int early;                           /* the function has done its part before it held */
+static int early;                           /* the function has done its part before it held
+                                             * 클록을 잡기 전에 함수가 맡은 일을 끝냈다. */
 static int fn(struct kw_i2c_frame *f, uint32_t ev)
 {
     const struct kind *k = f->cmd->obj;
@@ -101,7 +115,8 @@ static int fn(struct kw_i2c_frame *f, uint32_t ev)
     uint32_t dice = rnd() % 64u, head = 1u + f->s + f->l + f->p;
 
     CHECK(ncalls <= 32 && f->port == &P && f->arg == &units[(f->cmd - cmds[0]) / CMDS] && f->cmd->sub + f->idx == f->sub && f->n <= f->cap);
-    /* every byte is where the bus had it; DATA that went to pool leaves no gap */
+    /* every byte is where the bus had it; DATA that went to pool leaves no gap
+     * 모든 바이트가 버스에 있던 위치와 같다. pool로 간 DATA도 빈틈을 남기지 않는다. */
     if (starting && ev == KW_I2C_AT_STOP)
         CHECK(f->n <= cap);
     else if (!k->recv || f->got == 0u || f->rd != 0u)
@@ -151,7 +166,7 @@ static void thread(void)
     } else if (c->verdict == V_TIME) {
         bench_pass_ms(KW_CFG_I2C_TARGET_HOLD_MS + 5);
         n_late++;
-        kw_i2c_frame_recv(held_frame, ans, 9);              /* must not reach the next frame */
+        kw_i2c_frame_recv(held_frame, ans, 9);              /* must not reach the next frame / 다음 프레임에 전달되면 안 된다. */
         kw_i2c_frame_set(held_frame, 7, 7);
         CHECK(kw_i2c_frame_reply(&P, held_token, KW_I2C_T_ACK) == KW_ENOENT);
     } else {
@@ -159,18 +174,19 @@ static void thread(void)
     }
 }
 
-/* ---- the reference --------------------------------------------------------------------------------------------------- */
+/* ---- the reference ---------------------------------------------------------------------------------------------------
+ * 참조 구현 */
 static struct {
     const struct kw_i2c_cmd *c, *last;
-    int u, last_u;                          /* unit */
+    int u, last_u;                          /* unit / 유닛 */
     uint32_t sub, last_sub, len;
-    uint32_t s, l, p, d, got, kept;         /* kept: bytes in the room of the port */
-    uint32_t space;                         /* recv: room that is left */
+    uint32_t s, l, p, d, got, kept;         /* kept: bytes in the room of the port / kept는 포트 공간에 있는 바이트 수다. */
+    uint32_t space;                         /* recv: room that is left / recv는 남은 공간이다. */
     int recv, len_in, para_in, data_in, dead, pend, read, held, broken;
     uint8_t data[80];
 } R;
 static uint32_t fails[KW_I2C_FAIL_N];
-static unsigned long n_open;                /* PARA whose length only its end has told */
+static unsigned long n_open;                /* PARA whose length only its end has told / 끝나야 길이를 알 수 있었던 PARA */
 static int open_para(const struct kw_i2c_frame *f) { return f->p == R.p && f->rd == 1u + R.s + R.l + R.p; }
 
 static const struct kind *kind_of(void) { return R.c->obj; }
@@ -179,7 +195,7 @@ static int ref_fail(uint32_t why)
 {
     fails[why]++;
     if ((why == KW_I2C_FAIL_REFUSED || why == KW_I2C_FAIL_ABORT) && !R.read && R.c != NULL && R.kept == 1u + R.s && R.got == 0u)
-        R.last = NULL;                                      /* its SUB was refused */
+        R.last = NULL;                                      /* its SUB was refused / 해당 SUB가 거부되었다. */
     R.dead = 1;
     R.pend = 0;
     if (R.c != NULL && (R.c->at & KW_I2C_AT_ERR)) {
@@ -213,7 +229,8 @@ static void ref_act(uint32_t ev, const struct call *c)
     }
 }
 
-/* The call at this point, if the command asked for it. 1: go on; 0: the frame is refused. */
+/* The call at this point, if the command asked for it. 1: go on; 0: the frame is refused.
+ * 명령이 요청했다면 이 시점에 호출한다. 1이면 계속 진행하고 0이면 프레임을 거부한다. */
 static int ref_point(uint32_t ev)
 {
     const struct call *c = &calls[taken];
@@ -227,7 +244,7 @@ static int ref_point(uint32_t ev)
     taken++;
     if (c->r == KW_I2C_T_HOLD) {
         if (R.held)
-            return ref_fail(KW_I2C_FAIL_REFUSED);           /* twice at one byte */
+            return ref_fail(KW_I2C_FAIL_REFUSED);           /* twice at one byte / 한 바이트에서 두 번 */
         R.held = 1;
         if (c->verdict == V_TIME || c->verdict == V_ERROR) {
             R.broken = c->verdict == V_ERROR;
@@ -276,7 +293,8 @@ static void ref_store(void)
 }
 
 enum { NONE, MORE, MINE, REFUSED };
-/* k bytes of SUB are in. */
+/* k bytes of SUB are in.
+ * SUB를 k바이트 받았다. */
 static int ref_claim(uint32_t k)
 {
     int i, j, u, longer = 0;
@@ -320,7 +338,8 @@ static int ref_claim(uint32_t k)
     return longer ? MORE : NONE;
 }
 
-/* Every point that the bytes make due. 1: acknowledged. */
+/* Every point that the bytes make due. 1: acknowledged.
+ * 수신한 바이트에 따라 처리할 모든 시점을 확인한다. 1이면 ACK를 보냈다. */
 static int ref_due(void)
 {
     const struct kw_i2c_cmd *c = R.c;
@@ -373,7 +392,7 @@ static int ref_due(void)
     }
 }
 
-static int ref_byte(uint8_t x)              /* 1: to be acknowledged */
+static int ref_byte(uint8_t x)              /* 1: to be acknowledged / 1이면 ACK를 보내야 한다. */
 {
     int r, kept = 1;
 
@@ -465,7 +484,7 @@ static int ref_start(int read, int restart)
     R.got = 0;
     R.read = read;
     R.dead = R.recv = 0;
-    if (R.pend) {                                           /* the write part goes on */
+    if (R.pend) {                                           /* the write part goes on / 쓰기 부분이 계속된다. */
         R.pend = 0;
         return R.kept++ < cap ? 1 : ref_fail(KW_I2C_FAIL_LENGTH);
     }
@@ -490,9 +509,10 @@ static int ref_start(int read, int restart)
     return 1;
 }
 
-/* DEV+R was seen: whether it is acknowledged, and the answer of the rule or the first piece. */
+/* DEV+R was seen: whether it is acknowledged, and the answer of the rule or the first piece.
+ * DEV+R을 감지했다. ACK 여부와 규칙의 응답 또는 첫 조각을 확인한다. */
 static uint8_t out[64];
-static uint32_t avail, spent;               /* bytes of the answer; those that were sent */
+static uint32_t avail, spent;               /* bytes of the answer; those that were sent / 응답의 바이트 수와 보낸 바이트 수 */
 static int ref_read(void)
 {
     uint32_t pec = (R.c->flags & KW_I2C_C_PEC) != 0, n, most, i, head = (R.c->flags & KW_I2C_C_RCOUNT) != 0;
@@ -525,7 +545,7 @@ static int ref_read(void)
 }
 
 static int muted;
-static uint8_t ref_next(void)               /* the next byte that goes out */
+static uint8_t ref_next(void)               /* the next byte that goes out / 다음에 나가는 바이트 */
 {
     R.held = 0;
     if (!R.dead && spent == avail && !muted) {
@@ -536,7 +556,7 @@ static uint8_t ref_next(void)               /* the next byte that goes out */
 
             CHECK(taken < ncalls && c->ev == KW_I2C_AT_TX && c->got == spent);
             if (c->r < 0 || (c->r == KW_I2C_T_HOLD && c->verdict == V_NACK)) {
-                taken++;                                    /* no more, and no failure */
+                taken++;                                    /* no more, and no failure / 더는 없고 실패도 없다. */
             } else if (ref_point(KW_I2C_AT_TX) && k->send && spent < k->rlen) {
                 memcpy(out, ans, sizeof ans);
                 avail += c->chunk;
@@ -547,7 +567,8 @@ static uint8_t ref_next(void)               /* the next byte that goes out */
     return R.dead || muted ? 0xFF : out[spent++];
 }
 
-/* ---- the controller -------------------------------------------------------------------------------------------------- */
+/* ---- the controller --------------------------------------------------------------------------------------------------
+ * 컨트롤러 */
 static void compare(void)
 {
     uint32_t i;
@@ -568,7 +589,7 @@ static void compare(void)
     CHECK(DATA->bus.irq_lock.locked == 0u && DATA->held == 0u);
 }
 
-static void end_frame(void)                 /* how it goes on */
+static void end_frame(void)                 /* how it goes on / 다음 진행 방법 */
 {
     uint32_t dice = rnd() % 16u;
 
@@ -595,7 +616,7 @@ static uint8_t next_byte(const struct kw_i2c_cmd *want, const struct kw_i2c_unit
 {
     uint32_t n = (uint32_t)nsent - 1u, i;
 
-    if (R.c == NULL && t->sub_len != 0u) {                  /* towards the command that is meant */
+    if (R.c == NULL && t->sub_len != 0u) {                  /* towards the command that is meant / 의도한 명령을 향해 진행한다. */
         i = n < t->sub_len ? n : 0u;
         return (uint8_t)((want->sub + rnd() % (want->span + 1u)) >> 8 * ((t->flags & KW_I2C_U_SUB_LE) ? i : t->sub_len - 1u - i));
     }
@@ -628,7 +649,8 @@ static void detach_some(int mid)
     if (R.last_u == u)
         R.last = NULL;
     memmove(order + i, order + i + 1, (size_t)(nunits - i - 1) * sizeof order[0]);
-    if (rnd() % 2u) {                                       /* and comes back, behind the others or in front */
+    if (rnd() % 2u) {                                       /* and comes back, behind the others or in front
+                                                             * 다른 항목 뒤나 맨 앞에 다시 들어온다. */
         int first = (int)(rnd() % 2u);
 
         if (first)
@@ -697,14 +719,15 @@ static void read_frame(int restart)
     starting = 0;
     a = ref_start(1, restart) && ref_read();
     CHECK(ack == a || R.broken || bench_broken);
-    if (bench_broken && !R.broken) {                        /* in a piece that was fetched ahead */
+    if (bench_broken && !R.broken) {                        /* in a piece that was fetched ahead / 미리 가져온 조각 안에 있다. */
         (void)ref_next();
         CHECK(R.broken);
     }
     for (i = 0; ack && !R.broken && i < n; i++) {
         if (rnd() % 256u == 0u) {
             detach_some(1);
-            if (R.dead) {                                   /* the piece that was fetched ahead counts, too */
+            if (R.dead) {                                   /* the piece that was fetched ahead counts, too
+                                                             * 미리 가져온 조각도 센다. */
                 fails[KW_I2C_FAIL_ABORT] += taken < ncalls && calls[taken].r == KW_I2C_T_HOLD && calls[taken].verdict == V_TIME;
                 taken = ncalls;
             }
@@ -712,7 +735,9 @@ static void read_frame(int restart)
         x = (uint8_t)bench_read(i != n - 1);
         n_bytes++;
         if (R.dead)
-            continue;                                       /* detached: no answer is promised but 0xFF at its end */
+            continue;                                       /* detached: no answer is promised but 0xFF at its end
+                                                             * 연결을 해제한 뒤에는 끝에 오는 0xFF 외에 어떤 응답도 보장되지
+                                                             * 않는다. */
         y = ref_next();
         if (bench_broken && !R.broken) {
             (void)ref_next();
@@ -723,7 +748,7 @@ static void read_frame(int restart)
         CHECK(x == y || R.broken);
     }
     if (hw.prefetch && !R.dead && taken < ncalls && calls[taken].ev == KW_I2C_AT_TX) {
-        const struct call *c = &calls[taken];               /* fetched ahead */
+        const struct call *c = &calls[taken];               /* fetched ahead / 미리 가져왔다. */
 
         if (c->r < 0 || (c->r == KW_I2C_T_HOLD && c->verdict == V_NACK))
             taken++;
@@ -755,12 +780,13 @@ static void new_device(void)
             struct kw_i2c_cmd *c = &cmds[u][j];
             struct kind *k = &kinds[u][j];
 
-            /* the low byte tells the units apart; the others are 1 to 3, so a long SUB can begin like a short one */
+            /* the low byte tells the units apart; the others are 1 to 3, so a long SUB can begin like a short one
+             * 하위 바이트로 유닛을 구분한다. 나머지는 1~3이므로 긴 SUB가 짧은 SUB와 똑같이 시작할 수 있다. */
             c->sub = s == 0u ? 0u : (uint32_t)(u << 5 | j << 3);
             if (s > 1u)
                 c->sub |= 0x01020300u >> 8 * (4u - s) & ~0xFFu;
             c->span = s != 0u ? (uint16_t)(rnd() % 4u) : 0u;
-            c->flags = (uint16_t)(1u + rnd() % 3u);                                     /* R, W or both */
+            c->flags = (uint16_t)(1u + rnd() % 3u);                                     /* R, W or both / R, W 또는 둘 다 */
             c->flags |= (uint16_t)((rnd() % 4u ? 0u : KW_I2C_C_VAR) | (rnd() % 4u ? 0u : KW_I2C_C_AT_STOP) |
                                    (rnd() % 4u ? 0u : KW_I2C_C_PEC) | (rnd() % 4u ? 0u : KW_I2C_C_RCOUNT) |
                                    (rnd() % 5u ? 0u : KW_I2C_C_RUN) | (rnd() % 4u ? 0u : KW_I2C_C_PVAR));
@@ -792,7 +818,8 @@ static void new_device(void)
     for (u = 0; u < nunits; u++) {
         order[u] = u;
         r = kw_i2c_port_attach(&P, &uses[u], &units[u], &units[u], 0);
-        if (r != KW_OK) {                                   /* the rules need more room than this port has */
+        if (r != KW_OK) {                                   /* the rules need more room than this port has
+                                                             * 규칙에 필요한 공간이 이 포트보다 크다. */
             CHECK(r == KW_EINVAL && tight);
             for (j = 0; j < CMDS; j++)
                 cmds[u][j].mem = NULL;

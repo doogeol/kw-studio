@@ -2,13 +2,15 @@ What goes out comes back: word k passes through cell k.
 == include
 #include <kw/drivers/spi.h>
 == part
-    struct kw_spi_bus bus;          /* first member: the class finds it at dev->data */
+    struct kw_spi_bus bus;          /* first member: the class finds it at dev->data
+                                     * 첫 멤버다. 클래스가 dev->data에서 찾는다. */
 == members
     struct kw_drv_wait wait;
 == run
 yes
 == ops
-/* Programs cfg if it is not in force. VALUE1 has the number of the chip select. */
+/* Programs cfg if it is not in force. VALUE1 has the number of the chip select.
+ * cfg가 적용되지 않았으면 설정한다. VALUE1에는 칩 선택 번호가 있다. */
 static int @NAME@_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
 {
     const struct @NAME@_cfg *c = dev->cfg;
@@ -17,7 +19,7 @@ static int @NAME@_setup(const struct kw_device *dev, const struct kw_spi_config 
 
     if (!kw_spi_cfg_is_new(&d->bus, cfg))
         return KW_OK;
-    r = KW_SPI_ISSUE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, cfg->cs);     /* before anything changes */
+    r = KW_SPI_ISSUE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, cfg->cs);     /* before anything changes / 무언가 바뀌기 전 */
     if (r != KW_OK)
         return r;
     wr(dev, @UP@_VALUE0, cfg->hz);
@@ -34,7 +36,9 @@ static int @NAME@_transfer(const struct kw_device *dev, const struct kw_spi_conf
     if (cfg->bits != 8u || cfg->cs > 7u)
         return KW_ENOTSUP;
     /* Every operation of an SPI controller asks two questions (kw/drivers/spi.h). Before the set-up: does the caller hold the bus?
-     * Before it asserts a line: is it that of a flash? cs_out is what the hardware will take, not what cfg says. */
+     * Before it asserts a line: is it that of a flash? cs_out is what the hardware will take, not what cfg says.
+     * 모든 SPI 컨트롤러 연산은 두 가지를 확인한다(kw/drivers/spi.h). 설정 전에는 호출자가 버스를 잡고 있는지, 라인을
+     * 활성화하기 전에는 플래시의 라인인지 확인한다. cs_out은 cfg에 적힌 값이 아니라 하드웨어가 실제로 받을 값이다. */
     r = KW_SPI_HELD(@UP@_ANY_FLASH_CS, dev, c->flash_cs, cfg->cs);
     if (r == KW_OK)
         r = @NAME@_setup(dev, cfg);
@@ -71,7 +75,8 @@ struct kw_spi_ops
 		#size-cells = <0>;
 == probe
     const struct @NAME@_cfg *c = dev->cfg;
-    int r = KW_SPI_LIFE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, KW_SPI_LIFE_START);   /* is it the driver core that calls? */
+    int r = KW_SPI_LIFE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, KW_SPI_LIFE_START);   /* is it the driver core that calls?
+         * 호출자가 드라이버 코어인지 확인한다. */
 
     if (r != KW_OK)
         return r;
@@ -84,14 +89,14 @@ struct kw_spi_ops
 
     if (r != KW_OK)
         return r;
-    kw_spi_cfg_forget(&d->bus);             /* the block has lost its settings */
+    kw_spi_cfg_forget(&d->bus);             /* the block has lost its settings / 블록의 설정이 사라졌다. */
     return @NAME@_hw_init(dev);
 == suspend
     const struct @NAME@_cfg *c = dev->cfg;
     int r = KW_SPI_LIFE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, KW_SPI_LIFE_STOP);
 
     if (r == KW_OK)
-        r = kw_spi_bus_lock(dev);           /* waits for the transfer that runs */
+        r = kw_spi_bus_lock(dev);           /* waits for the transfer that runs / 진행 중인 전송이 끝나기를 기다린다. */
     if (r != KW_OK)
         return r;
     @NAME@_off(dev);
@@ -106,5 +111,6 @@ static void test_class(void)
     const struct kw_spi_buf buf = { .tx = out, .rx = in, .len = sizeof in };
 
     CHECK(kw_spi_transfer(DEV, &cfg, &buf, 1) == KW_OK && memcmp(in, out, sizeof in) == 0);
-    CHECK(model.val[6] == 1000000u);        /* VALUE0: the driver has programmed the speed */
+    CHECK(model.val[6] == 1000000u);        /* VALUE0: the driver has programmed the speed
+                                             * VALUE0은 드라이버가 속도를 설정했음을 나타낸다. */
 }

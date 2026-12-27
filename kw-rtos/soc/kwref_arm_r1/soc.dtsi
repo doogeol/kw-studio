@@ -1,7 +1,8 @@
 /*
  * TEMPORARY example of a silicon revision (placeholder): kwref_arm whose UART has an erratum.
  * The erratum is INVENTED. A flag property tells the driver; the driver never asks for the chip.
- */
+ * UART에 결함이 있는 kwref_arm 실리콘 리비전의 임시 예제다. 결함은 가상이다. 플래그 속성으로 드라이버에 알려 주므로 드라이버가
+ * 칩을 확인할 필요가 없다. */
 #include <kwref_arm/soc.dtsi>
 
 &uart0 {

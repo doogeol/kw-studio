@@ -1,5 +1,6 @@
 #include "tmod.h"
-uint32_t tmod_switch(uint32_t x)        /* a dense switch: on ARMv6-M a branch to __gnu_thumb1_case_uqi() */
+uint32_t tmod_switch(uint32_t x)        /* a dense switch: on ARMv6-M a branch to __gnu_thumb1_case_uqi()
+                                         * 값이 촘촘한 switch다. ARMv6-M에서는 __gnu_thumb1_case_uqi()로 분기한다. */
 {
     switch (x) {
     case 0: return 11;

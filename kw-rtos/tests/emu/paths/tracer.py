@@ -13,6 +13,7 @@ import bisect
 import re
 
 EXC_RETURN = 0xF0000000                                         # and above: the end of a handler
+                                                                # 이 값 이상이면 핸들러의 끝이다.
 
 
 class Watch:
@@ -23,6 +24,7 @@ class Watch:
 
     def __getitem__(self, i):
         for k in range(i.start, i.stop) if isinstance(i, slice) else (i,):      # LDM reads a slice of words
+            # LDM은 연속된 워드들을 읽는다.
             self.seen[0] += self.lo <= self.base + (k << self.shift) < self.hi
         return self.view[i]
 
@@ -38,10 +40,13 @@ class Tracer:
         self.stacks, self.handler, self.active = {}, [], []
         self.calls, self.results, self.reads = {}, {}, [0]
         self.starts, self.ends = [], []                         # of the functions, by address: functions()
+                                                                # 주소별 함수 정보는 functions()를 본다.
         self.switches = ()                                      # [(first, behind the last address)] of __gnu_thumb1_case_*
+                                                                # __gnu_thumb1_case_*의 [(첫 주소, 마지막 주소 바로 뒤)] 목록
         self.on_start = {}                                      # name: function that is called at the first instruction
         self.ends_at = {}                                       # name: address whose first instruction ends the window
         self.open = None                                        # the call that is being measured
+                                                                # 측정 중인 호출
         self.masked_since = None
         machine.trace = self.hook
 
@@ -71,8 +76,10 @@ class Tracer:
         cpu = self.cpu
         number = cpu.xpsr & 0x1FF
         if number != (self.active[-1] if self.active else 0):   # a handler begins
+                                                                # 핸들러가 시작된다.
             self.active.append(number)
             self.handler.append(None)                           # its return leads out of all calls
+                                                                # 반환하면 모든 호출에서 빠져나간다.
         stack = self.handler if self.active else self.stacks.setdefault(self.current(), [])
         name = self.calls.get(pc)
         if name is not None and self.open is None:
@@ -81,6 +88,7 @@ class Tracer:
         if call is not None:
             self.measure(call, pc, text)
             if self.open is None:                               # it has ended at an address
+                                                                # 특정 주소에서 끝났다.
                 call = None
         op, _, rest = text.partition(' ')
         op = op.removesuffix('.w').removesuffix('.n')
@@ -101,8 +109,10 @@ class Tracer:
             elif target == 'table' or stack and stack[-1] != target & ~1:
                 if any(lo <= pc < hi for lo, hi in self.switches):
                     stack.pop()                                 # what the BL to the helper has put there
+                                                                # 도우미로 가는 BL이 그곳에 남긴 값
                 self.jump(call)
             else:                                               # a return; an empty stack is the first frame of a thread
+                                                                # 반환이다. 스택이 비어 있으면 스레드의 첫 프레임이다.
                 if call is not None and stack is call['stack'] and len(stack) == call['depth']:
                     self.end(call)
                 if stack:
@@ -131,6 +141,7 @@ class Tracer:
             call['jumps'] += 1
 
     # ---- the window ---------------------------------------------------------------------------------------------------
+    # ---- 측정 구간
     def begin(self, name, stack):
         self.open = {'name': name, 'stack': stack, 'depth': len(stack), 'started': None, 'jumps': 0, 'locks': 0, 'masked': 0,
                      'functions': set(), 'section': None, 'taken': False}
@@ -140,6 +151,7 @@ class Tracer:
         if call['started'] is None:
             call['functions'].add(pc)
             if text.startswith('push'):                         # the frame of the function around the call
+                                                                # 호출을 감싸는 함수의 프레임
                 return
             call['started'], call['reads'] = now, self.reads[0]
             if call['name'] in self.on_start:
@@ -168,6 +180,7 @@ class Tracer:
         have = {'cycles': now - call['started'], 'masked': call['masked'], 'jumps': call['jumps'], 'locks': call['locks'],
                 'reads': self.reads[0] - call['reads'], 'addresses': call['functions']}
         before = self.results.setdefault(call['name'], have)    # called several times: the longest one
+                                                                # 여러 번 호출했으면 가장 긴 것을 고른다.
         for key in ('cycles', 'masked'):
             before[key] = max(before[key], have[key])
         before['addresses'] |= have['addresses']

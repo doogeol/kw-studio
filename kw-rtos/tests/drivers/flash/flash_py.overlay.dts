@@ -1,4 +1,4 @@
 /*
  * A derived board: another maker's chip that shares its ID with others. One line.
- */
+ * 파생 보드에는 다른 부품과 ID를 공유하는 다른 제조사의 칩을 쓴다. 라인은 하나다. */
 &nor0 { kw,part = <KW_NOR_P25Q32SH>; };

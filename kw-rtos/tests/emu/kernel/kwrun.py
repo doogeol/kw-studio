@@ -15,17 +15,28 @@ from kwemu.chip import cpu_of                                                   
 from kwemu.elf import Elf                                                       # noqa: E402,F401
 
 STOP, SEEN, GO = 0x53544F50, 0x5345454E, 0x474F4F4F                             # include/kw/boot_share.h
+    # include/kw/boot_share.h 참조
 GATES, GATE_SIZE = 48, 12
 CONSOLE, SMP, LOCK_CELL = 0x40000000, 0x40001000, 0x40002000                    # soc/emu_m0/kw_soc.h
+    # soc/emu_m0/kw_soc.h 참조
 TEST_LINE = 3                                                                   # tests/target/kernel/test_image.h
+    # tests/target/kernel/test_image.h 참조
 FILL = 0xA5                                                                     # of RAM before the start
+    # 시작 전 RAM 값
 NO_TABLE = 0xFFFFFF00                                                           # in VTOR: shows who writes it
+    # VTOR에 넣어 누가 쓰는지 확인한다.
 STKALIGN = 0x200                                                                # in the register CCR of ARMv7-M
+    # ARMv7-M의 CCR 레지스터 안
 SLEEP_CHECK = 1009                                                              # steps between two looks at sleeping cores
+    # 잠든 코어를 다시 살필 때까지 실행할 단계 수
 HOSTILE = 1 << 28 | 31 << 1 | 1                                                 # RASR: all 4 GB, no access, execute never
+    # RASR은 4 GB 전체에 접근과 실행을 금지한다.
 GUARD = 1 << 28 | 6 << 24 | 3 << 16 | 1                                         # RASR: execute never, read-only, C, B, on
+    # RASR 설정은 실행 금지, 읽기 전용, C, B, 활성화다.
 TEX_RAM = 1 << 19                                                               # with C and B: write-allocate; not ARMv6-M
+    # C와 B를 함께 설정하면 쓰기 시 할당한다. ARMv6-M에는 해당하지 않는다.
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')                                    # handler and idle stacks, one per core
+    # 핸들러와 유휴 스택은 코어마다 하나씩 둔다.
 
 
 class Image:
@@ -90,6 +101,7 @@ class Board(Machine):
             self.load_elf(stub)
         self.fw = self.load_elf(image.path)
         self.idle_seen, self.idle_wrong = [0] * len(self.cores), []             # see look_at_idle()
+            # look_at_idle()을 본다.
         if o['MPU_STACK_GUARD']:
             self.at(SLEEP_CHECK, self.look_at_idle)
         self.start(bootstub.POWER_ON)
@@ -100,8 +112,11 @@ class Board(Machine):
         for core in self.cores:
             if self.cpu == 'cortex-m3':
                 core.ccr &= ~STKALIGN                                           # clear after a reset before revision r2p0
+                    # r2p0 이전 리비전은 리셋 후 지워진 상태다.
             if self.mpu:                                                        # off, but with regions of somebody else:
+                # 꺼져 있지만 다른 쪽에서 설정한 영역이 남아 있다.
                 core.mpu_rasr[:] = [HOSTILE] * 8                                # switched on as they are they forbid everything
+                    # 그대로 켜면 모든 접근이 금지된다.
                 core.mpu_rnr = 5
                 core._mpu_changed()
         if self.direct:
@@ -126,6 +141,7 @@ class Board(Machine):
             self.idle_seen[i] += 1
             base, rasr, want = core.mpu_rbar[0], core.mpu_rasr[0], bottom + 35 & ~31
             if self.cpu != 'cortex-m3':                                         # 256 bytes, all but one eighth switched off
+                # 256바이트 중 1/8만 켜고 나머지는 끈다.
                 want, own = want & ~255, 7 << 1 | (0xFF & ~(1 << (want >> 5 & 7))) << 8
             else:
                 own = 4 << 1 | TEX_RAM
@@ -138,6 +154,7 @@ class Board(Machine):
         """The protection unit of a core that the firmware has: only the stack guard, and off in HardFault and NMI, which
         have to work with whatever stack is left. Without the option the firmware leaves the unit alone."""
         core, want = self.cores[i], 5 if self.image.options['MPU_STACK_GUARD'] else 0       # PRIVDEFENA, ENABLE
+            # PRIVDEFENA와 ENABLE 비트
         if core.mpu_ctrl != want:
             yield f'core {i}: MPU_CTRL is {core.mpu_ctrl}, expected {want}'
         if want:
@@ -184,6 +201,7 @@ class Board(Machine):
         out, table = list(self.idle_wrong), self.fw.symbol('kw_vectors')
         if self.image.options['VECTOR_MODE'] == 'KW_VECTOR_VTOR':
             # The base of this image may be aligned to more than the file asks for; that of the next one need not be.
+            # 이 이미지의 시작 주소는 파일의 요구보다 더 크게 정렬돼 있을 수 있다. 다음 이미지에서도 그럴 필요는 없다.
             size, have = 128, self.fw.alignments['kw_vectors']
             while size < self.fw.sizes['kw_vectors']:
                 size *= 2

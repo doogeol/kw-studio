@@ -1,5 +1,7 @@
 /* Integer torture: every operator over every integer type, on edge values and on random values.
- * One checksum line per type and operator.  Built with -fwrapv, so signed overflow wraps. */
+ * One checksum line per type and operator.  Built with -fwrapv, so signed overflow wraps.
+ * 모든 정수 타입과 연산자를 경곗값과 난숫값으로 집중 검사한다. 타입과 연산자 조합마다 체크섬 한 줄을 출력한다. -fwrapv로
+ * 빌드해 부호 있는 정수가 넘치면 값이 순환한다. */
 #include "out.h"
 
 #define NEDGE 24
@@ -13,7 +15,8 @@ static const uint64_t edge[NEDGE] = {
 };
 static uint64_t val[NVAL];
 
-/* One function per type and operator: the operands come from val[], so nothing folds at compile time. */
+/* One function per type and operator: the operands come from val[], so nothing folds at compile time.
+ * 타입과 연산자 조합마다 함수를 하나 둔다. 피연산자를 val[]에서 가져와 컴파일 시 상수로 계산할 수 없다. */
 #define OP(T, name, op, expr)                                               \
     static NOINLINE void name##_##op(void)                                  \
     {                                                                       \
@@ -83,7 +86,7 @@ int test_main(void)
     for (int i = NEDGE; i < NVAL; i++) {
         uint64_t high = rnd(&seed);
         uint64_t low = rnd(&seed);
-        val[i] = (high << 32 | low) >> (rnd(&seed) % 48);           /* random values of every magnitude */
+        val[i] = (high << 32 | low) >> (rnd(&seed) % 48);           /* random values of every magnitude / 다양한 크기의 난숫값 */
     }
     u8_all(); s8_all(); u16_all(); s16_all(); u32_all(); s32_all(); u64_all(); s64_all();
     return 0;

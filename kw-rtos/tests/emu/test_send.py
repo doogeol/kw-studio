@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 from kwcli.run import end_group                                                 # noqa: E402
 
 STEPS = 2_000_000_000                                   # a limit only: the end of the link ends the program
+                                                        # 상한일 뿐이다. 링크가 끝나면 프로그램도 끝난다.
 ELF, DT = '', ''
 
 

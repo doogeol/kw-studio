@@ -31,6 +31,7 @@ def ports_md(ctx, path):
 
 
 # The runbook is written by hand, except its tables: what stands between two marks is made from the tables that the tools decode with.
+# 운영 안내서는 표를 제외하고 직접 쓴다. 두 표시 사이는 도구가 해석에 쓰는 표에서 생성한다.
 MARKS = re.compile(r'(<!-- kw doc: table (\w+) -->\n).*?(<!-- kw doc: end -->)', re.S)
 RUNBOOK_TABLES = ('reset', 'how', 'reject', 'crash', 'recovery', 'result')
 
@@ -40,6 +41,7 @@ def table_md(root, table):
     rows = [[str(number), f'`{name}`', text.replace('|', '\\|')]
             for number, (name, text) in tables.read(root, table).items()]
     if table == 'reject':                                                       # the name is the number in hex
+        # 번호의 16진수 표기가 이름이다.
         rows = [[name, text] for _, name, text in rows]
         head = ['Code', 'Meaning']
     else:
@@ -61,6 +63,7 @@ def runbook_md(ctx, path):
 
 
 # name below doc/: function(ctx, path) that writes the document to path
+# doc/ 아래 이름별로 문서를 path에 쓰는 function(ctx, path)를 둔다.
 DOCUMENTS = {'COMMANDS.md': commands_md, 'OPTIONS.md': options_md, 'porting/CONTRACT.md': contract_md,
              'porting/STATUS.md': ports_md, 'ops/RUNBOOK.md': runbook_md}
 
@@ -81,6 +84,7 @@ def doc(ctx, a):
             if ctx.dry:
                 ctx.say(f'doc/{name}')
                 if make is options_md:                                      # the only one that runs a command
+                    # 명령을 실행하는 유일한 항목
                     make(ctx, target)
                 continue
             new = os.path.join(scratch, name)

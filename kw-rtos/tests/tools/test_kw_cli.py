@@ -21,6 +21,7 @@ from tooltest import ROOT, SCRIPTS, ToolTest
 from kwcli import commands, run, tables                     # noqa: E402
 
 # Every command there has to be, with a call that is correct.
+# 필수 명령과 각 명령의 올바른 호출 예다.
 CALLS = {
     'doctor': ['--require', 'sim'], 'list boards': ['--tree'], 'list socs': [], 'list samples': [], 'list options': ['LOCK'],
     'list tests': [], 'show board': ['ref_m3'], 'diff board': ['ref_m3', 'ref_m4f'], 'affected': ['doc/BUILD.md'],
@@ -120,7 +121,9 @@ class Table(ToolTest):
             except run.Stop as e:
                 self.expect(kw(*c.name.split(), *CALLS[c.name]), 2, rf'{c.name}: not built yet: this tree has no ')
                 self.assertNotIn('package', str(e))             # a word for those who plan the work, not for a user
+                                                                # 사용자용이 아니라 작업을 계획할 때 쓰는 말이다.
             for text in (commands.overview(), commands.markdown()):          # who reads about a command learns it, too
+                # 명령 설명을 읽으면 이 내용도 알 수 있다.
                 row = next(line for line in text.split('\n') if re.match(rf'(  |\| \[`){c.name}(  |`)', line))
                 self.assertEqual('(not built yet)' in row, c.function() is None, row)
             self.assertEqual('(not built yet)' in commands.help_text(c), c.function() is None)
@@ -176,6 +179,7 @@ def ends(pid):
 
 
 # A program with a child of its own that takes no notice of SIGTERM; it writes the number of the child.
+# SIGTERM을 무시하는 자식 프로세스를 둔 프로그램이다. 자식의 번호를 출력한다.
 FAMILY = ('import subprocess, sys, time\n'
           'c = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(15, 1); print(1, flush=True); time.sleep(60)"],'
           ' stdout=subprocess.PIPE)\n'
@@ -265,6 +269,7 @@ class Lines(SmallTree):
                                                                   'cmake --build build/host --target check-all'])
             self.assertIn('build/host-make', self.lines(self.kw('-n', 'test', '--make'))[0])
             self.write('build/base-make/CMakeCache.txt', '')            # only this tree is there: it is used
+                # 이 트리만 있으므로 사용한다.
             self.assertIn("-B build/base-make -G 'Unix Makefiles'", self.lines(self.kw('-n', 'show', 'board', 'base'))[0])
             self.write('build/base/CMakeCache.txt', '')
             self.assertIn('-B build/base -G Ninja', self.lines(self.kw('-n', 'show', 'board', 'base'))[0])
@@ -299,14 +304,17 @@ class Lines(SmallTree):
         r = self.kw('-n', 'size', '--md', '-o', 'x.md')
         self.assertRegex(self.lines(r)[0], r'kwsize.py report --md -o x.md build/base-make/images/app/size.json$')
         self.write('build/base-make/images/app/modules/drv.size.json', '{}')    # the module of an image behind it
+            # 그 뒤에 있는 이미지의 모듈
         self.assertRegex(self.lines(self.kw('-n', 'size'))[0], r'images/app/size.json build/base-make/images/app/modules/drv.size.json$')
         self.assertIn('other: nothing measured yet', r.stderr)
         self.assertNotIn('riscy', r.stderr)                             # "all" leaves it out
+            # "all"에서는 제외한다.
 
     def test_clean(self):
         for name, home in (('base-make', self.tree), ('child', self.tree), ('foreign', '/elsewhere')):
             self.write(f'build/{name}/CMakeCache.txt', f'CMAKE_HOME_DIRECTORY:INTERNAL={home}\n')
         self.write('build/other-make/.kwbuild.args', f'-S\n{self.tree}\n-B\n')          # a configure step that failed early
+            # 초기에 실패한 구성 단계
         self.write('build/mine/notes.txt', '')
         self.write('out/CMakeCache.txt', f'CMAKE_HOME_DIRECTORY:INTERNAL={self.tree}\n')
         os.symlink(self.path('out'), self.path('build/link'))
@@ -337,6 +345,7 @@ class Lines(SmallTree):
 
 
 # A runner that writes its arguments, one per line.
+# 인수를 한 줄에 하나씩 쓰는 실행기다.
 SHOW = 'import sys\nprint("\\n".join(sys.argv[1:]))\n'
 
 
@@ -418,6 +427,7 @@ class Runners(SmallTree):
         self.expect(r, 0)
         self.assertEqual(r.stdout.split('\n')[:-1], [f'{folder}/app.elf', '--dt', f'{folder}/gen/devicetree_generated.json', '--cores', '2'])
         self.runner('base', 'DEBUG', 'kwemu')                           # built in for "run" only
+            # "run"에만 내장한다.
         self.expect(self.kw('debug', 'base'), 2, 'cannot run kwemu')
 
     def test_program_reads_the_keyboard(self):
@@ -425,6 +435,7 @@ class Runners(SmallTree):
         import pty
         self.image('base')
         # The program blocks SIGINT before it says that it is ready: a signal that comes before it waits is kept for it.
+        # 준비됐다고 알리기 전에 SIGINT를 차단한다. 기다리기 전에 신호가 와도 보류된다.
         self.program('prog', 'import signal\nsignal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGINT])\n'
                              'print("ready " + input(), flush=True)\nsignal.sigwait([signal.SIGINT])\n'
                              'print("caught", flush=True)\nraise SystemExit(5)')
@@ -440,6 +451,7 @@ class Runners(SmallTree):
             """What the terminal shows up to `word`, its end or the time limit; no read without data."""
             text = b''
             with contextlib.suppress(OSError):                          # end of the terminal
+                # 터미널의 끝
                 while word not in text and select.select([tty], [], [], max(limit - time.monotonic(), 0))[0]:
                     data = os.read(tty, 1000)
                     if not data:
@@ -454,12 +466,15 @@ class Runners(SmallTree):
             os.write(tty, b'\x03')
             self.assertIn(b'caught', until(b'caught'))
             until(b'\0')                                                # the rest: kw can end only when it is read
+                # 나머지 출력도 읽어야 kw가 끝날 수 있다.
             while status is None and time.monotonic() < limit:
                 done, code = os.waitpid(pid, os.WNOHANG)
                 status = code if done else time.sleep(0.05)
         finally:
             os.close(tty)                                               # first: output that nobody reads delays an exit
+                # 먼저 처리한다. 아무도 읽지 않는 출력이 종료를 늦춘다.
             if status is None:                                          # kw and the program are a session of their own
+                # kw와 프로그램은 별도 세션을 이룬다.
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(pid, signal.SIGKILL)
                 os.waitpid(pid, 0)
@@ -479,9 +494,11 @@ class ForReal(ToolTest):
         tests = os.path.join(ROOT, 'tests')
         kept = {tests: ('CMakeLists.txt', 'lib', 'build', 'target', 'harness', 'models', 'subsys'),
                 os.path.join(tests, 'subsys'): ('boot',), os.path.join(tests, 'subsys', 'boot'): ('vectors.h',)}      # of tests/lib/boot_share
+                    # tests/lib/boot_share의 항목
         shutil.copytree(ROOT, cls.src, ignore=lambda folder, names: [
             n for n in names if n in ('__pycache__', '.git') or (n == 'build' and folder == ROOT) or n not in kept.get(folder, names)])
         os.makedirs(os.path.join(cls.src, 'tests', 'doc'))                 # the top-level list names it; its examples need more of tests/
+            # 최상위 목록이 지정한 대상이다. 예제에는 tests/의 다른 부분도 필요하다.
         with open(os.path.join(cls.src, 'tests', 'doc', 'CMakeLists.txt'), 'w', encoding='utf-8'):
             pass
         cls.env = environment(CMAKE_BUILD_PARALLEL_LEVEL='2')

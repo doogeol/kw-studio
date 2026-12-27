@@ -1,6 +1,6 @@
 /*
  * What a board that is derived from the base states: a second port, of another kind. Nothing else differs.
- */
+ * 기반 보드에서 파생된 보드는 다른 종류의 두 번째 포트만 추가한다. 나머지는 같다. */
 / {
 	aliases { port1 = &p1; };
 };

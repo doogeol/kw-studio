@@ -1,7 +1,11 @@
 /* The register blocks that are closed to DMA (kw/drivers/dma.h): an eMMC host, an SPI controller with a flash and the DMA controller
  * itself, enabled or not. A transfer reaches them by no way: not by kw_dma_start(), not by start() of the driver called through
  * dev->api, not by software that goes on with a transfer whose addresses have changed. On the synthetic controller and on the three
- * real ones, with a judge at the bus of the controller (dma_bench_closed()) that knows nothing of the checks. One host thread. */
+ * real ones, with a judge at the bus of the controller (dma_bench_closed()) that knows nothing of the checks. One host thread.
+ * DMA 접근을 막은 레지스터 블록(kw/drivers/dma.h). 활성 여부와 관계없이 eMMC 호스트, 플래시가 있는 SPI 컨트롤러, DMA 컨트롤러
+ * 자체가 해당한다. kw_dma_start(), dev->api로 호출한 드라이버의 start(), 주소가 바뀐 전송을 이어 가는 소프트웨어 중 어느
+ * 경로로도 이곳에 전송이 도달하면 안 된다. 가상 컨트롤러와 실제 세 종류에서 검사한다. 컨트롤러 버스에 둔 dma_bench_closed()가
+ * 검사 코드와 독립적으로 판정한다. 호스트 스레드 하나를 쓴다. */
 #include <kw/dma_map.h>
 #include <kw/guard.h>
 #include "kw_sweep.h"
@@ -60,13 +64,14 @@ static struct kw_guard_trip trip(void)
     kw_guard_get(&t);
     return t;
 }
-static void forget(void)                        /* as after a reset */
+static void forget(void)                        /* as after a reset / 리셋 직후처럼 */
 {
     memset(&kw_guard_record, 0, sizeof kw_guard_record);
     memset(&ended, 0, sizeof ended);
     dma_bench_fault(DMA_FAULT_NONE, 0u);
 }
-/* What the judge has seen since the last call: a forbidden access that got through. */
+/* What the judge has seen since the last call: a forbidden access that got through.
+ * 마지막 호출 뒤 판정 함수가 발견한 사항. 금지된 접근이 통과했다. */
 static int quiet(void)
 {
     static uint32_t before;
@@ -97,7 +102,7 @@ static void fresh(void)
     CHECK(kw_dma_request(DMA, COPY, 0u, done, NULL) == KW_OK && kw_dma_request(DMA, PERIPH, dma_bench_caps.dev_tx_req, done, NULL) == KW_OK);
     CHECK(kw_dma_map(from, sizeof from, KW_DMA_TO_DEVICE, &from_bus) == KW_OK && kw_dma_map(to, sizeof to, KW_DMA_FROM_DEVICE, &to_bus) == KW_OK);
     dmadev_shape(&dma_bench_dev, 1u, DMADEV_DEPTH_MAX, 1u);
-    dmadev_requests(&dma_bench_dev, 0, 1);      /* the request line of the peripheral is high */
+    dmadev_requests(&dma_bench_dev, 0, 1);      /* the request line of the peripheral is high / 주변 장치의 요청선이 high다. */
     forget();
 }
 static void finish(void)
@@ -110,7 +115,9 @@ static void finish(void)
     kw_dma_unmap(to, sizeof to, KW_DMA_FROM_DEVICE, to_bus);
     kw_sim_violations = 0u;
 }
-/* Was the call refused by a trip of this site, before anything happened? If not, the transfer gets the time to do its harm. */
+/* Was the call refused by a trip of this site, before anything happened? If not, the transfer gets the time to do its harm.
+ * 아무 동작을 하기 전에 이 지점에서 보호 장치가 발동해 호출을 거부했는지 확인한다. 그러지 않았다면 전송의 잘못된 영향이 드러날
+ * 시간을 준다. */
 static int refused(int r, uint32_t site, uint32_t start, uint32_t count)
 {
     const struct kw_guard_trip t = trip();
@@ -128,7 +135,8 @@ static int refused(int r, uint32_t site, uint32_t start, uint32_t count)
     forget();
     return good;
 }
-/* 1: the first n bytes have been copied. */
+/* 1: the first n bytes have been copied.
+ * 1이면 처음 n바이트를 복사했다. */
 static int arrived(uint32_t n)
 {
     int r;
@@ -140,7 +148,8 @@ static int arrived(uint32_t n)
 }
 static uint32_t log2_of(uint32_t width) { return width == 1u ? 0u : width == 2u ? 1u : width == 4u ? 2u : 3u; }
 
-/* ---- kw_dma_start() ------------------------------------------------------------------------------------ */
+/* ---- kw_dma_start() ------------------------------------------------------------------------------------
+ * kw_dma_start() 검사 */
 static struct kw_dma_xfer periph(uint32_t reg, uint32_t width, uint32_t out)
 {
     return (struct kw_dma_xfer){ .src = out ? from_bus : reg, .dst = out ? reg : to_bus, .len = 16u, .width = (uint8_t)width, .burst = 1u,
@@ -151,7 +160,8 @@ static void test_entry(void)
     uint32_t i, k, width, out;
 
     for (i = 0; i < CLOSED; i++) {
-        const uint32_t at[] = { 0u, 8u, 0x10u, 0x28u, closed[i].size - 8u };    /* 8: the data register of the SPI controller */
+        const uint32_t at[] = { 0u, 8u, 0x10u, 0x28u, closed[i].size - 8u };    /* 8: the data register of the SPI controller
+             * 8은 SPI 컨트롤러의 데이터 레지스터다. */
 
         fresh();
         for (width = 1u; width <= dma_bench_caps.max_width; width *= 2u)
@@ -164,7 +174,8 @@ static void test_entry(void)
                 }
                 x = periph(closed[i].base + closed[i].size - width, width, out);
                 CHECK(refused(kw_dma_start(DMA, PERIPH, &x), KW_GUARD_SITE_DMA, closed[i].base + closed[i].size - width, 16u));
-                dma_bench_step(0u);                             /* the neighbours are open, and nothing moves */
+                dma_bench_step(0u);                             /* the neighbours are open, and nothing moves
+                                                                 * 이웃은 열려 있고 데이터 이동은 없다. */
                 dmadev_requests(&dma_bench_dev, 0, 0);
                 for (k = 0; k < 2u; k++) {
                     x = periph(k == 0u ? closed[i].base - width : closed[i].base + closed[i].size, width, out);
@@ -177,7 +188,8 @@ static void test_entry(void)
             }
         finish();
     }
-    /* A mistake of the caller stays one: no trip. */
+    /* A mistake of the caller stays one: no trip.
+     * 호출자 실수로만 처리한다. 보호 장치가 발동하지 않는다. */
     fresh();
     {
         struct kw_dma_xfer x = periph(0x5008u, 4u, 1u);
@@ -185,15 +197,19 @@ static void test_entry(void)
         x.len = 15u;
         CHECK(kw_dma_start(DMA, PERIPH, &x) == KW_EINVAL && trip().trips == 0u);
         x.len = 16u;
-        x.flags = 0x80u;                                        /* the mark of the SPI drivers' door is no flag of a caller */
+        x.flags = 0x80u;                                        /* the mark of the SPI drivers' door is no flag of a caller
+                                                                 * SPI 드라이버 진입점의 표시는 호출자가 줄 수 있는 플래그가
+                                                                 * 아니다. */
         CHECK(kw_dma_start(DMA, PERIPH, &x) == KW_ENOTSUP && trip().trips == 0u);
         x.flags = 0u;
-        CHECK(kw_dma_start(DMA, 5u, &x) == KW_EINVAL && trip().trips == 0u);    /* a channel that nobody has claimed */
+        CHECK(kw_dma_start(DMA, 5u, &x) == KW_EINVAL && trip().trips == 0u);    /* a channel that nobody has claimed
+             * 아무도 확보하지 않은 채널 */
     }
     finish();
 }
 
-/* ---- start() of the driver ------------------------------------------------------------------------------- */
+/* ---- start() of the driver -------------------------------------------------------------------------------
+ * 드라이버의 start() */
 static int direct(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
 {
     return KW_API(dev, struct kw_dma_ops)->start(dev, chan, x, log2_of(x->width));
@@ -203,14 +219,17 @@ static struct kw_dma_xfer copy(uint32_t src, uint32_t dst, uint32_t len)
     return (struct kw_dma_xfer){ .src = src, .dst = dst, .len = len, .width = 4u, .dir = KW_DMA_MEM_TO_MEM };
 }
 /* Nobody calls it past the class, whatever the addresses are; and if somebody did with the right pass, not with these. good: there is
- * nothing wrong with the addresses, else at and count are what the check of them reports. */
+ * nothing wrong with the addresses, else at and count are what the check of them reports.
+ * 주소가 무엇이든 클래스를 건너뛰고 직접 호출하면 안 된다. 올바른 허가 값이 있어도 이 주소들은 허용하지 않는다. good이면
+ * 주소에 문제가 없다. 아니면 at와 count는 주소 검사에서 보고할 값이다. */
 static void jump(const struct kw_dma_xfer *x, uint32_t chan, int good, uint32_t at, uint32_t count)
 {
     int r;
 
     CHECK(refused(direct(DMA, chan, x), KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)DMA, chan));
-    CTLR->pass = (uint16_t)kw_dma_pass_open(x, chan);           /* forged, or left open by a broken class core */
-    r = kw_dma_issue_cold(DMA, chan, x, log2_of(x->width));     /* the question alone */
+    CTLR->pass = (uint16_t)kw_dma_pass_open(x, chan);           /* forged, or left open by a broken class core
+                                                                 * 위조했거나 결함 있는 클래스 코어가 열린 채로 남겼다. */
+    r = kw_dma_issue_cold(DMA, chan, x, log2_of(x->width));     /* the question alone / 검사만 실행 */
     if (good) {
         CHECK(r == KW_OK && trip().trips == 0u && CTLR->pass == 0u);
     } else {
@@ -218,7 +237,8 @@ static void jump(const struct kw_dma_xfer *x, uint32_t chan, int good, uint32_t 
         CHECK(refused(r == KW_OK ? KW_EINVAL : r, KW_GUARD_SITE_DMA, at, count));
     }
     if (KW_SWEEP_MUTANT == 1)
-        return;                                                 /* with one layer gone and the other one forged nothing is left */
+        return;                                                 /* with one layer gone and the other one forged nothing is left
+                                                                 * 한 계층을 제거하고 나머지도 위조하면 막을 것이 없다. */
     CTLR->pass = (uint16_t)kw_dma_pass_open(x, chan);
     r = direct(DMA, chan, x);
     if (good) {
@@ -248,31 +268,39 @@ static void test_direct(void)
             x = periph(base + 0x2Cu, 4u, out);
             jump(&x, PERIPH, 0, base + 0x2Cu, 4u);
         }
-        x = copy(from_bus, base + 0x10u, 16u);                  /* a copy onto registers, and off them */
+        x = copy(from_bus, base + 0x10u, 16u);                  /* a copy onto registers, and off them
+                                                                 * 레지스터로 복사하거나 레지스터에서 복사한다. */
         jump(&x, COPY, 0, base + 0x10u, 16u);
         x = copy(base + 0x10u, to_bus, 16u);
         jump(&x, COPY, 0, base + 0x10u, 16u);
-        x = copy(from_bus, base - 32u, 36u);                    /* the last unit is the first register */
+        x = copy(from_bus, base - 32u, 36u);                    /* the last unit is the first register
+                                                                 * 마지막 단위가 첫 레지스터에 걸친다. */
         jump(&x, COPY, 0, base - 32u, 36u);
         x = copy(from_bus, base + size - 4u, 32u);
         jump(&x, COPY, 0, base + size - 4u, 32u);
-        x = copy(from_bus, base + 0x20u, 16u);                  /* one register again and again */
+        x = copy(from_bus, base + 0x20u, 16u);                  /* one register again and again
+                                                                 * 레지스터 하나를 반복해서 접근한다. */
         x.flags = KW_DMA_F_DST_FIXED;
         jump(&x, COPY, 0, base + 0x20u, 4u);
-        x.dst = base - 4u;                                      /* and the word in front of the block: not closed */
+        x.dst = base - 4u;                                      /* and the word in front of the block: not closed
+                                                                 * 블록 바로 앞 워드도 확인한다. 차단되지 않은 주소다. */
         CTLR->pass = (uint16_t)kw_dma_pass_open(&x, COPY);
         CHECK(kw_dma_issue_cold(DMA, COPY, &x, 2u) == KW_OK && trip().trips == 0u && CTLR->pass == 0u);
     }
-    x = copy(from_bus, 0xFFFFFFF0u, 0x6000u);                   /* around the end of the address space, into a block */
+    x = copy(from_bus, 0xFFFFFFF0u, 0x6000u);                   /* around the end of the address space, into a block
+                                                                 * 주소 공간 끝을 돌아 블록 안에 들어간다. */
     jump(&x, COPY, 0, 0xFFFFFFF0u, 0x6000u);
-    x.len = 0x40u;                                              /* the same, and no closed block is there: still no range */
+    x.len = 0x40u;                                              /* the same, and no closed block is there: still no range
+                                                                 * 같은 방식으로 넘어가되 그곳에 차단 블록이 없어도 유효한
+                                                                 * 범위가 아니다. */
     CTLR->pass = (uint16_t)kw_dma_pass_open(&x, COPY);
     CHECK(kw_dma_issue_cold(DMA, COPY, &x, 2u) == KW_EGUARD && trip().site == KW_GUARD_SITE_DMA && trip().start == 0xFFFFFFF0u);
     CTLR->pass = 0u;
     forget();
-    x = copy(from_bus, 0x5000u, 0u);                            /* no length at all */
+    x = copy(from_bus, 0x5000u, 0u);                            /* no length at all / 길이가 전혀 없다. */
     jump(&x, COPY, 0, from_bus, 0u);
-    x = copy(from_bus, to_bus, 16u);                            /* another log2(width) than that of x: the unit is what counts */
+    x = copy(from_bus, to_bus, 16u);                            /* another log2(width) than that of x: the unit is what counts
+                                                                 * x와 다른 log2(width) 값이다. 실제 단위가 중요하다. */
     CHECK(refused(DIRECT->start(DMA, COPY, &x, 9u), KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)DMA, COPY));
     x = periph(0x5000u - 4u, 1u, 1u);
     CTLR->pass = (uint16_t)kw_dma_pass_open(&x, PERIPH);
@@ -283,7 +311,8 @@ static void test_direct(void)
 }
 
 /* stop() and left() have an address, too: that of the registers of the channel. For a number that no channel has they are those of the
- * device behind the controller. */
+ * device behind the controller.
+ * stop()과 left()에도 채널 레지스터의 주소가 있다. 존재하지 않는 채널 번호를 주면 컨트롤러 뒤 장치의 레지스터를 가리킨다. */
 static void test_slot(void)
 {
     uint32_t c, op;
@@ -298,7 +327,9 @@ static void test_slot(void)
             const int good = kw_sim_access_count() == before && left == 77u;
 
             CHECK(good && refused(r, KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)DMA, chan));
-            if (!good) {                                        /* it has indexed its tables with it: the rest is not worth a crash */
+            if (!good) {                                        /* it has indexed its tables with it: the rest is not worth a crash
+                                                                 * 이 번호로 이미 표를 인덱싱했다. 나머지는 크래시 위험을
+                                                                 * 감수하며 검사할 필요가 없다. */
                 kw_sim_violations = 0u;
                 return;
             }
@@ -308,7 +339,9 @@ static void test_slot(void)
 }
 
 /* The words of the caller change while kw_dma_start() is at work, by a handler or by another core: right behind each register access of
- * it in turn. The transfer is the one that was judged. */
+ * it in turn. The transfer is the one that was judged.
+ * kw_dma_start() 실행 중에 핸들러나 다른 코어가 호출자의 워드를 바꾼다. 각 레지스터 접근 직후를 차례로 시험한다. 실제 전송은
+ * 검사한 내용과 같아야 한다. */
 static struct kw_dma_xfer changing;
 static void change_dst(void *arg) { (void)arg; changing.dst = 0x5010u; }
 static void change_src(void *arg) { (void)arg; changing.src = 0x8020u; }
@@ -330,7 +363,8 @@ static void test_changing(void)
         }
 }
 
-/* A copy of the device object with data of its own, all of it zero: no class core has opened it. */
+/* A copy of the device object with data of its own, all of it zero: no class core has opened it.
+ * 자체 데이터를 가진 장치 객체 사본이다. 데이터가 모두 0이며 어떤 클래스 코어도 이를 열지 않았다. */
 static void test_twin(void)
 {
 #if CLOSED_ON == 80
@@ -357,19 +391,22 @@ static void test_twin(void)
     finish();
 }
 
-/* ---- the pass -------------------------------------------------------------------------------------------- */
-/* A driver between the class and the real one: what the pass is worth while the class core is inside start(). */
+/* ---- the pass --------------------------------------------------------------------------------------------
+ * 허가 값 */
+/* A driver between the class and the real one: what the pass is worth while the class core is inside start().
+ * 클래스와 실제 드라이버 사이에 드라이버를 끼워 클래스 코어가 start() 안에 있는 동안 허가 값의 효력을 확인한다. */
 static struct { uint32_t calls; int answer, ask; struct kw_dma_xfer other; int results[3]; } between;
 static int between_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
 {
     between.calls++;
-    if (between.ask) {                          /* somebody else comes, with a transfer or a channel of his own */
+    if (between.ask) {                          /* somebody else comes, with a transfer or a channel of his own
+                                                 * 다른 호출자가 자기 전송이나 채널로 진입한다. */
         between.other = *x;
         between.results[0] = DIRECT->start(dev, chan, &between.other, wl);
         between.results[1] = DIRECT->start(dev, chan ^ 1u, x, wl);
         return between.results[2] = DIRECT->start(dev, chan, x, wl);
     }
-    return between.answer;                      /* it has not asked at all */
+    return between.answer;                      /* it has not asked at all / 검사를 전혀 요청하지 않았다. */
 }
 static void test_pass(void)
 {
@@ -388,7 +425,8 @@ static void test_pass(void)
     CHECK(kw_dma_start(DMA, COPY, &x) == KW_EBUSY && CTLR->pass == 0u);
     CHECK(kw_dma_stop(DMA, COPY, NULL) == KW_OK);
     forget();
-    CHECK(refused(direct(DMA, COPY, &x), KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)DMA, COPY));      /* the same words, right behind it */
+    CHECK(refused(direct(DMA, COPY, &x), KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)DMA, COPY));      /* the same words, right behind it
+         * 바로 뒤에 같은 워드를 쓴다. */
     for (i = 0; i < sizeof answers / sizeof answers[0]; i++) {
         memset(&between, 0, sizeof between);
         between.answer = answers[i];
@@ -400,7 +438,8 @@ static void test_pass(void)
     }
     memset(&between, 0, sizeof between);
     between.ask = 1;
-    CHECK(kw_dma_start(&dev, COPY, &x) == KW_OK && between.results[2] == KW_OK);                /* the one that is meant still runs */
+    CHECK(kw_dma_start(&dev, COPY, &x) == KW_OK && between.results[2] == KW_OK);                /* the one that is meant still runs
+         * 원래 의도한 전송은 여전히 실행된다. */
     CHECK(between.results[0] == KW_EGUARD && between.results[1] == KW_EGUARD && trip().trips == 2u && trip().site == KW_GUARD_SITE_DMA_PASS);
     dma_bench_run();
     CHECK(ended.calls == 1u && ended.status == KW_OK && arrived(16u) && quiet());
@@ -408,9 +447,11 @@ static void test_pass(void)
     finish();
 }
 
-/* ---- a transfer that software continues -------------------------------------------------------------------- */
+/* ---- a transfer that software continues --------------------------------------------------------------------
+ * 소프트웨어가 이어 가는 전송 */
 #if CLOSED_ON == 250
-/* The next command goes on from the address registers for as long as a word in RAM says. */
+/* The next command goes on from the address registers for as long as a word in RAM says.
+ * 다음 명령은 주소 레지스터의 위치에서 RAM의 한 워드가 지정하는 길이만큼 이어 간다. */
 static void test_again(void)
 {
     static uint8_t big_from[0x21000] __attribute__((aligned(4096))), big_to[0x21000] __attribute__((aligned(4096)));
@@ -427,15 +468,17 @@ static void test_again(void)
         x = (struct kw_dma_xfer){ .src = src, .dst = dst, .len = 0x10000u, .width = 1u, .dir = KW_DMA_MEM_TO_MEM };
         CHECK(kw_dma_start(DMA, COPY, &x) == KW_OK && d->left[COPY] == 0x10000u - 65280u);
         dma_bench_hold(1);
-        dma_bench_run();                                        /* the first command has ended, its interrupt waits */
+        dma_bench_run();                                        /* the first command has ended, its interrupt waits
+                                                                 * 첫 명령이 끝났고 인터럽트가 대기 중이다. */
         CHECK(ended.calls == 0u && dma_bench_written() == 65280u);
-        if (k == 1u) {                                          /* the address lies in front of a block, and the length grows into it */
+        if (k == 1u) {                                          /* the address lies in front of a block, and the length grows into it
+                                                                 * 주소는 블록 앞에 있지만 길이가 늘어나 블록 안까지 들어간다. */
             kw_reg_write32(ch + 0x18u, 0x5000u - 0x100u);
             d->left[COPY] = 0x101u;
         } else if (k == 2u) {
             kw_reg_write32(ch + 0x18u, 0xA008u);
         } else if (k == 3u) {
-            kw_reg_write32(ch + 0x10u, 0x8020u);                /* the other side */
+            kw_reg_write32(ch + 0x10u, 0x8020u);                /* the other side / 반대쪽 */
         }
         dma_bench_hold(0);
         dma_bench_run();
@@ -450,7 +493,8 @@ static void test_again(void)
     }
 }
 #elif CLOSED_ON == 330
-/* A ring runs its program again, and the addresses are operands in RAM: 8 for the source, 14 for the destination. */
+/* A ring runs its program again, and the addresses are operands in RAM: 8 for the source, 14 for the destination.
+ * 링이 프로그램을 다시 실행한다. 주소는 RAM의 피연산자이며 원본은 8, 목적지는 14다. */
 static void operand(uint32_t chan, uint32_t at, uint32_t v)
 {
     uint32_t i;
@@ -472,10 +516,12 @@ static void test_again(void)
         x.flags = KW_DMA_F_CYCLIC;
         CHECK(kw_dma_start(DMA, chan, &x) == KW_OK);
         dma_bench_hold(1);
-        dma_bench_run();                                        /* the first round has ended, its event waits */
+        dma_bench_run();                                        /* the first round has ended, its event waits
+                                                                 * 첫 바퀴가 끝났고 이벤트가 대기 중이다. */
         CHECK(ended.calls == 0u);
         if (k == 1u)
-            operand(chan, 14u, 0x5000u + 0x2Cu);                /* the command register of the host in the place of the peripheral */
+            operand(chan, 14u, 0x5000u + 0x2Cu);                /* the command register of the host in the place of the peripheral
+                                                                 * 주변 장치 대신 호스트의 명령 레지스터를 지정한다. */
         else if (k == 3u)
             operand(chan, 14u, 0x8010u);
         else if (k == 4u)
@@ -498,7 +544,9 @@ static void test_again(void)
 }
 #elif CLOSED_ON == 80
 /* THE LIMIT. The controller fetches the items of a chain itself, and no software stands in between: whoever changes one while the chain
- * runs sends it to any address. doc/drivers/mmc.md says so. When this test fails somebody has found a way: change the text, too. */
+ * runs sends it to any address. doc/drivers/mmc.md says so. When this test fails somebody has found a way: change the text, too.
+ * 보호 한계. 컨트롤러가 체인의 항목을 직접 가져오며 소프트웨어는 개입하지 않는다. 실행 중에 항목을 바꾸면 임의의 주소로 전송할
+ * 수 있다. doc/drivers/mmc.md에도 적혀 있다. 이 테스트가 실패하면 누군가 이를 막을 방법을 찾은 것이니 문서도 수정한다. */
 static void test_again(void)
 {
     static uint8_t big_from[0x3000] __attribute__((aligned(4096))), big_to[0x3000] __attribute__((aligned(4096)));
@@ -512,7 +560,7 @@ static void test_again(void)
     x = (struct kw_dma_xfer){ .src = src, .dst = dst, .len = 0x1800u, .width = 1u, .dir = KW_DMA_MEM_TO_MEM };
     dma_bench_step(0u);
     CHECK(kw_dma_start(DMA, COPY, &x) == KW_OK);
-    dma_bench_step(16u);                                        /* in the middle of the first block */
+    dma_bench_step(16u);                                        /* in the middle of the first block / 첫 블록 중간 */
     for (i = 0; i < KW_CFG_PL080_LLI && (d->lli_used[COPY] >> i & 1u) == 0u; i++)
         ;
     CHECK(i < KW_CFG_PL080_LLI && trip().trips == 0u);
@@ -525,17 +573,19 @@ static void test_again(void)
     kw_dma_unmap(big_from, sizeof big_from, KW_DMA_TO_DEVICE, src);
     kw_dma_unmap(big_to, sizeof big_to, KW_DMA_FROM_DEVICE, dst);
     dma_bench_run();
-    dma_bench_reset(0u);                                        /* the judge forgets, too */
+    dma_bench_reset(0u);                                        /* the judge forgets, too / 판정에 쓰는 기록도 지운다. */
     (void)quiet();
     kw_sim_violations = 0u;
     fresh();
     finish();
 }
 #else
-static void test_again(void) { }                                /* this controller goes on by itself */
+static void test_again(void) { }                                /* this controller goes on by itself
+                                                                 * 이 컨트롤러는 스스로 계속 진행한다. */
 #endif
 
-/* ---- the life cycle ---------------------------------------------------------------------------------------- */
+/* ---- the life cycle ----------------------------------------------------------------------------------------
+ * 수명 주기 */
 enum { PROBE, RESUME, SUSPEND, REMOVE, CALLS };
 static int life(const struct kw_device *dev, uint32_t what)
 {
@@ -562,12 +612,13 @@ static void test_life(void)
                 int r;
 
                 if (!copied && (states[s] == KW_DEV_STARTING || (what >= SUSPEND && states[s] == KW_DEV_STOPPING)))
-                    continue;                                   /* that is the driver core itself */
+                    continue;                                   /* that is the driver core itself / 드라이버 코어 자체다. */
                 fresh();
                 x = copy(from_bus, to_bus, sizeof from);
                 dma_bench_step(0u);
                 CHECK(kw_dma_start(DMA, COPY, &x) == KW_OK);
-                dma_bench_step(8u);                             /* a transfer that somebody waits for */
+                dma_bench_step(8u);                             /* a transfer that somebody waits for
+                                                                 * 누군가 완료를 기다리는 전송 */
                 forget();
                 own = *DMA->state;
                 twin.state = &own;
@@ -575,16 +626,18 @@ static void test_life(void)
                 r = life(dev, what);
                 CHECK(r == KW_EGUARD && trip().trips == 1u && trip().site == KW_GUARD_SITE_DMA_PASS && trip().count == count &&
                       trip().start == (uint32_t)(uintptr_t)dev && dma_bench_accesses() == 0u);
-                kw_sweep_harm += dma_bench_accesses() != 0u;    /* without the check the channels are halted */
+                kw_sweep_harm += dma_bench_accesses() != 0u;    /* without the check the channels are halted
+                                                                 * 이 검사가 없으면 채널이 정지한다. */
                 DMA->state->state = KW_DEV_READY;
                 forget();
                 dma_bench_run();
                 CHECK(ended.calls == 1u && ended.status == KW_OK && arrived(sizeof from));
                 if (KW_SWEEP_MUTANT == 2)
-                    return;                                     /* the world is not what it was */
+                    return;                                     /* the world is not what it was / 이전과 상태가 달라졌다. */
                 finish();
             }
-    fresh();                                                    /* the driver core does all four */
+    fresh();                                                    /* the driver core does all four
+                                                                 * 네 가지 모두 드라이버 코어에서 처리한다. */
     CHECK(kw_dma_release(DMA, COPY) == KW_OK && kw_dma_release(DMA, PERIPH) == KW_OK);
     CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && kw_dev_is_ready(DMA) && trip().trips == 0u);
     CHECK(kw_dma_request(DMA, COPY, 0u, done, NULL) == KW_OK && kw_dma_request(DMA, PERIPH, 0u, done, NULL) == KW_OK);

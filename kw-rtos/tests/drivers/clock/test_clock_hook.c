@@ -5,7 +5,11 @@
  * That the reset code calls the hook at every start is tested where machine code runs: emu.kern_hook_*.
  *
  * HOOK_KEEPS_SOURCE: the hook with the defect that the first rule of the header is about. It works once, from the reset
- * state, and stops the CPU at the next start. */
+ * state, and stops the CPU at the next start.
+ * 보드의 클록 훅(kw/board_clock.h)을 호스트에서 시험한다. 가상 클록 트리의 훅 예제를 리셋 직후와 앞선 단계가 남길 수 있는 모든
+ * 트리 상태에서 시작한다. 이전 상태와 관계없이 훅 실행 뒤 장치에는 devicetree(hook.overlay.dts)에 지정한 클록이 보여야 한다.
+ * 시작할 때마다 리셋 코드가 훅을 호출하는지는 기계어로 실행하는 emu.kern_hook_*에서 확인한다. HOOK_KEEPS_SOURCE는 헤더의 첫
+ * 규칙에 나온 결함이 있는 훅이다. 리셋 상태에서는 한 번 동작하지만 다음 시작에서 CPU를 멈춘다. */
 #include <stdio.h>
 #include "clk_reg_model.h"
 #include "clkuser.h"
@@ -21,19 +25,24 @@
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-/* The invented registers. */
-#define CPU_MUX     0x00u               /* [0] 0 oscillator, 1 PLL */
-#define BUS_DIV     0x04u               /* [3:0] bus = CPU / (value + 1), at most 24 MHz */
-#define UART        0x08u               /* [4] 0 bus, 1 oscillator; [3:0] divider - 1 */
+/* The invented registers.
+ * 가상 레지스터 */
+#define CPU_MUX     0x00u               /* [0] 0 oscillator, 1 PLL / [0]은 0이면 발진기, 1이면 PLL이다. */
+#define BUS_DIV     0x04u               /* [3:0] bus = CPU / (value + 1), at most 24 MHz
+                                         * [3:0]에서 버스 = CPU / (값 + 1)이며 최대 24 MHz다. */
+#define UART        0x08u               /* [4] 0 bus, 1 oscillator; [3:0] divider - 1
+                                         * [4]는 0이면 버스, 1이면 발진기다. [3:0]은 분주값 - 1이다. */
 #define GATES       0x10u
-#define PLL         0x20u               /* output = oscillator x MULT */
-#define PLL_EN          KW_BIT(0)       /* change MULT only while it is 0 */
+#define PLL         0x20u               /* output = oscillator x MULT / 출력 = 발진기 x MULT */
+#define PLL_EN          KW_BIT(0)       /* change MULT only while it is 0 / 이 값이 0일 때만 MULT를 바꾼다. */
 #define PLL_MULT        KW_MASK(12, 8)
-#define PLL_LOCK        KW_BIT(31)      /* the hardware sets it when the output is stable */
+#define PLL_LOCK        KW_BIT(31)      /* the hardware sets it when the output is stable
+                                         * 출력이 안정되면 하드웨어가 설정한다. */
 #define OSC_HZ      12000000u
 #define BUS_MAX_HZ  24000000u
 
-/* ---- the hook, as a board writes it ----------------------------------------------------------------------- */
+/* ---- the hook, as a board writes it -----------------------------------------------------------------------
+ * 보드에서 작성하는 방식의 훅 */
 static uint32_t hook_calls;
 
 int kw_board_clock_init(void)
@@ -43,24 +52,27 @@ int kw_board_clock_init(void)
 
     hook_calls++;
 #ifndef HOOK_KEEPS_SOURCE
-    kw_reg_write32(base + CPU_MUX, 0u);                 /* the oscillator runs in every state of the chip */
+    kw_reg_write32(base + CPU_MUX, 0u);                 /* the oscillator runs in every state of the chip
+                                                         * 발진기는 칩의 모든 상태에서 동작한다. */
 #endif
     kw_reg_write32(base + PLL, 0u);
     kw_reg_write32(base + PLL, KW_FIELD_PREP(PLL_MULT, KW_CFG_CPU_HZ / OSC_HZ) | PLL_EN);
     r = kw_reg_poll32(base + PLL, PLL_LOCK, PLL_LOCK, 1000u);
     if (r != KW_OK)
         return r;
-    kw_reg_write32(base + BUS_DIV, 1u);                 /* before the CPU gets faster */
+    kw_reg_write32(base + BUS_DIV, 1u);                 /* before the CPU gets faster / CPU 속도가 올라가기 전 */
     kw_reg_write32(base + UART, KW_BIT(4));
     kw_reg_write32(base + CPU_MUX, 1u);
     return KW_OK;
 }
 
-/* ---- the hardware: a PLL that needs time, and what must never happen ----------------------------------------- */
+/* ---- the hardware: a PLL that needs time, and what must never happen -----------------------------------------
+ * 하드웨어에서 시간이 걸리는 PLL과 절대 일어나면 안 되는 동작 */
 static struct clk_reg_model m;
 static uint64_t lock_at;
-static int locks;                       /* 0: a PLL that never gets stable */
-static uint32_t crashes;                /* the CPU ran from a clock that stopped or was changed, or a bus was too fast */
+static int locks;                       /* 0: a PLL that never gets stable / 0이면 PLL이 끝내 안정되지 않는다. */
+static uint32_t crashes;                /* the CPU ran from a clock that stopped or was changed, or a bus was too fast
+                                         * CPU가 쓰던 클록이 멈추거나 바뀌었거나 버스가 너무 빨랐다. */
 
 static uint32_t reg(uint32_t off) { return clk_reg_model_get(&m, off); }
 
@@ -85,7 +97,8 @@ static void hardware(void *arg, uintptr_t addr, uint32_t width, uint32_t value, 
         crashes++;
 }
 
-/* A start of the chip with these registers: the hook, then the devices. */
+/* A start of the chip with these registers: the hook, then the devices.
+ * 이 레지스터 값으로 칩을 시작한다. 훅을 먼저 실행하고 장치를 시작한다. */
 static void start(uint32_t mux, uint32_t bus_div, uint32_t uart, uint32_t gates, uint32_t pll)
 {
     static const struct kw_sim_region region = { KW_DT_CLKC_REG_BASE, KW_DT_CLKC_REG_SIZE, &clk_reg_model_ops, &m, "clkc" };
@@ -114,8 +127,9 @@ static void start(uint32_t mux, uint32_t bus_div, uint32_t uart, uint32_t gates,
     CHECK(kw_clk_get_rate(uart_clk) == OSC_HZ && clk_reg_model_bit(&m, GATES, 2));
     CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);
     CHECK(kw_clk_get_rate(uart_clk) == OSC_HZ && clk_reg_model_bit(&m, GATES, 2));
-    CHECK(hook_calls == before + 1u);                   /* not by kw_pm_resume(): the clocks have stayed on */
-    CHECK(kw_board_clock_init() == KW_OK && crashes == 0u && kw_clk_get_rate(uart_clk) == OSC_HZ);      /* once more */
+    CHECK(hook_calls == before + 1u);                   /* not by kw_pm_resume(): the clocks have stayed on
+                                                         * 클록이 계속 켜져 있었으므로 kw_pm_resume()에서는 실행하지 않는다. */
+    CHECK(kw_board_clock_init() == KW_OK && crashes == 0u && kw_clk_get_rate(uart_clk) == OSC_HZ);      /* once more / 한 번 더 */
     CHECK(kw_sim_violations == 0u);
 }
 
@@ -125,9 +139,10 @@ int main(void)
 
     clkuser_on = 1;
     locks = 1;
-    start(0, 0, 0, 0, 0);                               /* the reset state */
+    start(0, 0, 0, 0, 0);                               /* the reset state / 리셋 직후 상태 */
     printf("reset state: %d failures\n", failures);
-    /* the tree of a loader: any PLL, on or in use, any divider, the UART on any source, all gates open */
+    /* the tree of a loader: any PLL, on or in use, any divider, the UART on any source, all gates open
+     * 로더의 클록 트리다. 임의의 PLL이 켜졌거나 사용 중이며 분주값과 UART의 클록 소스도 임의로 정하고 게이트는 모두 연다. */
     for (mult = 1; mult <= 4u && failures == 0; mult++) {
         for (div = 0; div < 16u; div += 3u) {
             for (uart = 0; uart < 32u; uart += 5u) {
@@ -136,7 +151,8 @@ int main(void)
             }
         }
     }
-    /* a PLL that does not start: an error, and the CPU still has a clock */
+    /* a PLL that does not start: an error, and the CPU still has a clock
+     * 시작하지 않는 PLL은 오류로 처리하되 CPU에는 계속 클록이 공급된다. */
     if (failures == 0) {
         locks = 0;
         CHECK(kw_board_clock_init() == KW_ETIMEOUT && crashes == 0u && reg(CPU_MUX) == 0u);

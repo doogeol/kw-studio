@@ -23,8 +23,10 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 IMAGE, MEDIUM, STREAM = 'subsys/boot/rom_image.c', 'subsys/boot/rom_medium.c', 'subsys/stream/stream.c'
 MMC, NOR = 'drivers/mmc/mmc_core.c', 'drivers/flash/spi_nor.c'
 SECONDS = 1800                          # wall clock, only for a program that hangs
+                                        # 실제 경과 시간으로, 프로그램이 멈췄을 때만 쓴다
 
 # name -> [(file, text of the condition that becomes 0)]; a third text takes the place of a guard that is no condition
+# 이름 -> [(파일, 0으로 바꿀 조건의 텍스트)]. 가드가 조건식이 아니면 세 번째 텍스트로 가드를 교체한다
 GUARDS = {
     'R1 sizes': [(IMAGE, 'h->payload_size - 8u > max - 8u || h->sig_size > 4096u')],
     'R1 window': [(IMAGE, '''total > max || (h->load_addr & 3u) || h->load_addr - KW_DT_CODE_RAM_BASE > KW_DT_CODE_RAM_SIZE ||
@@ -51,6 +53,7 @@ GUARDS = {
     'stream end': [(STREAM, 'blk >= KW_SLOT_FW >> 9')],
 }
 ALONE = {               # name -> (guard, layouts in which T13 has a start that shows it)
+                        # 이름 -> (가드, T13의 시동 사례로 이 가드를 확인할 수 있는 배치 목록)
     'eMMC byte test': ([(MMC, '!block(dev, KW_ROM_LBA_ODD, rom_blk)')], ('boot areas', 'user area')),
     'eMMC sector test': ([(MMC, '(mmc_state[0] & BY_SECTOR) && !(lba & 511u) && block(dev, lba + 2u, dst)')], ('user area',)),
 }
@@ -136,6 +139,7 @@ class Mutants(unittest.TestCase):
                     self.assertNotEqual(alone[0], 0, 'no test notices that it is missing')
                     self.assertEqual('forbidden accesses' in through[1], layout in shown, through[1])
                     self.assertNotIn('outcome', through[1])     # nothing started, and nothing else went wrong
+                                                                # 아무것도 시동하지 않았고 다른 문제도 없었다
 
 
 if __name__ == '__main__':

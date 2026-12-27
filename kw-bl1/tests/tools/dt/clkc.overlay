@@ -1,4 +1,5 @@
-/* The clock controller in use, with the clock of the reset as its target. */
+/* The clock controller in use, with the clock of the reset as its target.
+ * 리셋 클록을 목표로 클록 컨트롤러를 사용한다. */
 / {
     chosen { kw,clock = &clkc; };
 };

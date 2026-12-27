@@ -25,6 +25,8 @@ OUT = None
 FLAGS = {1: 'kw,heap = "off"', 2: 'kw,no-dma', 4: 'kw,one-core', 8: 'kw,lost-in-sleep'}
 # What the devicetrees say. ram: (base, size) of every RAM; whole: pieces of the heap that have nothing of the image in them;
 # out: what stays out, and why; lost: bytes of these RAMs at an address or of a size that is no multiple of 8.
+# devicetree의 정보다. ram은 각 RAM의 (시작 주소, 크기), whole은 이미지가 전혀 들어 있지 않은 힙 조각, out은 제외된 부분과 이유다.
+# lost는 이 RAM에서 주소나 크기가 8의 배수가 아니어서 잃는 바이트다.
 BOARDS = {
     'heap_m3': {'ram': [(0, 0x20000), (0x20000000, 0x9000), (0x20010000, 0x3000), (0x21000005, 0x1003)],
                 'whole': [(0x20010000, 0x20013000), (0x21000008, 0x21001008)], 'out': [], 'lost': 3},
@@ -60,6 +62,7 @@ class Boards(unittest.TestCase):
         self.assertEqual([(n['base'], n['size']) for n in heap['nodes']], want['ram'])
         parts = [p for n in heap['nodes'] for p in n['parts']]
         for n in heap['nodes']:                                 # no byte twice, none forgotten
+                                                                # 중복되거나 빠진 바이트가 없다.
             at = n['base']
             for p in n['parts']:
                 self.assertEqual(p['start'], at, p)
@@ -71,6 +74,7 @@ class Boards(unittest.TestCase):
         self.assertLessEqual(set(want['whole']), {(p['start'], p['end']) for p in parts if p['kind'] == 'heap'})
         self.assertEqual([(p['start'], p['end'], p['what']) for p in parts if p['kind'] == 'out'], want['out'])
         # Lost is what alignment takes: under 8 bytes at each end of a section or a piece.
+        # 잃는 공간은 정렬에 드는 양이다. 섹션이나 조각의 양 끝에서 각각 8바이트 미만이다.
         lost = [p for p in parts if p['kind'] == 'lost']
         self.assertTrue(all(p['what'] == 'alignment' and p['end'] - p['start'] < 8 for p in lost), lost)
         self.assertEqual(sum(p['end'] - p['start'] for p in lost if p['start'] >= 0x20010000), want['lost'])
@@ -94,6 +98,7 @@ class Boards(unittest.TestCase):
             text = self.good('cmake', '--build', tree, '-j', jobs, '--target', *TARGETS)
             with open(os.path.join(tree, 'tests', 'target', 'qemu', 'CMakeFiles', 'kern_malloc_tlsf.normal.dir', 'flags.make'),
                       encoding='utf-8') as f:                   # board.cmake of heap_m3 gives this file an option of its own
+                                                                # heap_m3의 board.cmake가 이 파일에 전용 옵션을 준다.
                 self.assertEqual(['kw_heap.c.obj_' in line for line in f if '_OPTIONS = ' in line and '-O2' in line], [True])
             for image in IMAGES:
                 with self.subTest(board, image=image):
@@ -101,10 +106,12 @@ class Boards(unittest.TestCase):
                     t = heap['total']
                     line = f'{t["ram"]} bytes of RAM = {t["image"]} image + {t["heap"]} heap + {t["out"]} kept out + {t["lost"]} lost'
                     if f'RAM of {image}:' in text:              # the first build prints it, a tree of --out may be up to date
+                                                                # 첫 빌드에서 출력한다. --out의 트리는 이미 최신일 수 있다.
                         self.assertIn(line, text)
                     print(f'{board} {image}: {line}', flush=True)
                     if image == 'smp_demo':
                         continue                                # it never ends
+                                                                # 끝나지 않는다.
                     runner = os.path.join(ROOT, 'tests', 'emu', 'qemu', 'run_qemu.py')
                     out = sum(o[2] != 'kw,heap-keep-out' for o in want['out'])
                     self.good(sys.executable, '-B', runner, 'mps2-an385', os.path.join(tree, 'images', image, image + '.elf'),

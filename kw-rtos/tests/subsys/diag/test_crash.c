@@ -1,11 +1,14 @@
-/* The crash record: what it holds, who may write it, what survives a reset, the copy in a partition and the command. */
+/* The crash record: what it holds, who may write it, what survives a reset, the copy in a partition and the command.
+ * 크래시 기록의 내용, 쓰기 권한, 리셋 후 남는 내용, 파티션 사본과 명령을 검사한다. */
 #include <setjmp.h>
 #include <pthread.h>
 #include <sched.h>
 #include <unistd.h>
 #include <kw/kw_arch.h>
-static uint32_t env_race;                               /* the cores are host threads, which the host interrupts */
-__attribute__((unused)) static void env_relax(void)     /* the record of a single core does not wait */
+static uint32_t env_race;                               /* the cores are host threads, which the host interrupts
+                                                         * 코어는 호스트 스레드이며 호스트가 인터럽트를 건다 */
+__attribute__((unused)) static void env_relax(void)     /* the record of a single core does not wait
+                                                         * 단일 코어의 기록은 기다리지 않는다 */
 {
     if (env_race)
         usleep(20);
@@ -17,8 +20,9 @@ __attribute__((unused)) static void env_relax(void)     /* the record of a singl
 #include <stdlib.h>
 #include "crash_env.h"
 
-int kw_mod_ref(const void *addr, int delta) { (void)addr; (void)delta; return KW_EINVAL; }      /* the shell calls it */
-void kw_boot_reset(void) { abort(); }                   /* so does its command reset */
+int kw_mod_ref(const void *addr, int delta) { (void)addr; (void)delta; return KW_EINVAL; }      /* the shell calls it
+     * 셸이 호출한다 */
+void kw_boot_reset(void) { abort(); }                   /* so does its command reset / reset 명령도 마찬가지다 */
 #undef kw_arch_cpu_relax
 
 #define MODULE_LO 0x20008000u
@@ -36,13 +40,15 @@ static kw_thread_t faulty = { .name = "a name of 20 letters" };
 
 static struct {
     struct kw_partition part;
-    uint32_t unit, erase, calls, fail_at;       /* fail_at: the power fails in that call, which does half of its work */
+    uint32_t unit, erase, calls, fail_at;       /* fail_at: the power fails in that call, which does half of its work
+                                                 * fail_at에 지정한 호출이 작업을 절반 마치면 전원이 끊긴다 */
     uint8_t mem[8192];
 } store = { .unit = 1, .erase = 256 };
 
 static const uint32_t *regs_of(const struct kw_crash_head *h) { return (const uint32_t *)(const void *)(h + 1); }
 
-/* ---- the fields ---------------------------------------------------------------------------------------- */
+/* ---- the fields ----------------------------------------------------------------------------------------
+ * 필드 */
 static void test_fault_fields(void)
 {
     kw_fault_info_t f = env_fault(&faulty, 0x20001234u, KW_DT_DATA_RAM_BASE + 0x400u);
@@ -112,7 +118,8 @@ static void test_causes(void)
     const struct kw_crash_head *h = crash(&f);
 
     CHECK(h != NULL && h->cause == KW_CRASH_FAULT_MODULE);
-    /* The lock of the registry may be held by whom the fault hit. */
+    /* The lock of the registry may be held by whom the fault hit.
+     * 폴트가 발생한 스레드가 레지스트리 잠금을 잡고 있을 수 있다. */
     f.recoverable = 0;
     module_asked = 0;
     h = crash(&f);
@@ -139,7 +146,8 @@ static void test_causes(void)
     CHECK(kw_crash_get(NULL) != NULL && kw_crash_get(NULL)->flags == KW_CRASH_F_TRIAL);
 }
 
-/* ---- what is a record ------------------------------------------------------------------------------------ */
+/* ---- what is a record ------------------------------------------------------------------------------------
+ * 유효한 기록의 조건 */
 static void test_damage(void)
 {
     kw_fault_info_t f = env_fault(&faulty, 0x20001234u, KW_DT_DATA_RAM_BASE + 0x400u);
@@ -180,7 +188,7 @@ static void test_sizes(void)
     env_tail()->size = 64;
     env_tail()->format = 2;
     env_tail()->crc = kw_crc32(0, (const uint8_t *)(KW_CRASH_TOP - 68u), 56);
-    CHECK(kw_crash_get(NULL) == NULL);          /* a format of the future */
+    CHECK(kw_crash_get(NULL) == NULL);          /* a format of the future / 향후 버전의 형식 */
     env_power_on(0);
 }
 
@@ -190,7 +198,8 @@ uint32_t big_crash_boot(uint32_t abnormal_reset);
 void big_crash_set_action(uint32_t action);
 int big_crash_sync(void);
 
-/* The save and the read-back of the other image. First of all: in the next test its core keeps the claim. */
+/* The save and the read-back of the other image. First of all: in the next test its core keeps the claim.
+ * 다른 이미지에서 저장하고 다시 읽는다. 다음 테스트에서는 그 코어가 점유권을 유지하므로 이 테스트를 맨 먼저 한다. */
 static void test_other_image_saves(void)
 {
     kw_fault_info_t f = env_fault(&faulty, 0x20001234u, KW_DT_DATA_RAM_BASE + 0x400u);
@@ -224,20 +233,23 @@ static void test_other_image(void)
     h = kw_crash_get(&size);
     CHECK(h != NULL && size == 508 && (uintptr_t)h == KW_CRASH_TOP - 512u && memcmp(regs_of(h), &f, 56) == 0);
     CHECK(kw_crash_boot(0) == 1);
-    /* It reaches below the area of this image: half of it in the partition is worth nothing, and what lies there stays. */
+    /* It reaches below the area of this image: half of it in the partition is worth nothing, and what lies there stays.
+     * 이 이미지의 영역 아래까지 이어진다. 파티션에 절반만 저장해도 쓸 수 없으므로 기존 내용을 유지한다. */
     memset(store.mem, 0x3C, sizeof(store.mem));
     store.calls = 0;
     CHECK(kw_crash_sync() == KW_ENOSPC && env_tail()->magic == KW_CRASH_NEW && store.calls == 0 && kw_crash_get(NULL) == h);
     env_power_on(0);
 }
 
-/* ---- who may write ---------------------------------------------------------------------------------------- */
+/* ---- who may write ----------------------------------------------------------------------------------------
+ * 기록할 수 있는 주체 */
 static void test_second_crash(void)
 {
     kw_fault_info_t a = env_fault(&faulty, 0x20001000u, 0), b = env_fault(&faulty, 0x20002000u, 0);
     const struct kw_crash_head *h = crash(&a);
 
-    /* The first of a run that ends is the one that counts, and so is its action. */
+    /* The first of a run that ends is the one that counts, and so is its action.
+     * 실행이 끝날 때는 첫 번째 기록과 그 조치가 유효하다. */
     kw_crash_set_action(KW_RECOVER_RESET);
     kw_crash_capture_fault(&b);
     kw_crash_set_action(KW_RECOVER_KILL);
@@ -245,12 +257,14 @@ static void test_second_crash(void)
     kw_crash_set_action(KW_RECOVER_HALT);
     CHECK(kw_crash_get(NULL) == h && regs_of(h)[6] == a.pc && h->action == KW_RECOVER_RESET && kw_crash_resets() == 1);
 
-    /* The same without an action: no recovery is configured. */
+    /* The same without an action: no recovery is configured.
+     * 복구 설정이 없어 조치하지 않는 경우에도 같다. */
     h = crash(&a);
     kw_crash_capture_fault(&b);
     CHECK(kw_crash_get(NULL) == h && regs_of(h)[6] == a.pc && h->action == 0xFF && kw_crash_resets() == 1);
 
-    /* A crash that was survived makes room, and the run counts once. */
+    /* A crash that was survived makes room, and the run counts once.
+     * 크래시 뒤에도 실행이 계속되면 다음 기록을 남길 수 있고 실행 횟수는 한 번만 센다. */
     h = crash(&a);
     kw_crash_set_action(KW_RECOVER_KILL);
     CHECK(kw_crash_get(NULL) == h && h->action == KW_RECOVER_KILL && kw_crash_resets() == 0 && !(h->flags & KW_CRASH_F_LATER));
@@ -259,22 +273,25 @@ static void test_second_crash(void)
     CHECK(kw_crash_resets() == 1 && h->resets == 0);
     kw_crash_set_action(KW_RECOVER_UNLOAD);
     CHECK(kw_crash_resets() == 0 && h->action == KW_RECOVER_UNLOAD);
-    /* The unload failed, and somebody who did not write the record says so. */
+    /* The unload failed, and somebody who did not write the record says so.
+     * 언로드에 실패했고 기록을 작성하지 않은 쪽이 그 사실을 알린다. */
     kw_crash_set_action(KW_RECOVER_RESET);
     CHECK(kw_crash_get(NULL) == h && h->action == KW_RECOVER_RESET && regs_of(h)[6] == b.pc && kw_crash_resets() == 1);
     kw_crash_capture_fault(&a);
     CHECK(regs_of(h)[6] == b.pc);
 
-    /* The next run writes over it. */
+    /* The next run writes over it.
+     * 다음 실행이 덮어쓴다. */
     env_reset(KW_BOOT_RESET_SOFTWARE);
     CHECK(kw_crash_boot(0) == 1);
     kw_crash_set_action(KW_RECOVER_HALT);
-    CHECK(h->action == KW_RECOVER_RESET);                   /* not a record of this run */
+    CHECK(h->action == KW_RECOVER_RESET);                   /* not a record of this run / 이번 실행의 기록이 아니다 */
     kw_crash_capture_fault(&a);
     CHECK(kw_crash_get(NULL) == h && regs_of(h)[6] == a.pc && !(h->flags & KW_CRASH_F_LATER) && h->resets == 1 && kw_crash_resets() == 2);
 }
 
-/* A fault while the record is written, over the one of a crash that was survived: half a record is none. */
+/* A fault while the record is written, over the one of a crash that was survived: half a record is none.
+ * 이전 크래시에서 살아남아 그 기록을 덮어쓰던 중 폴트가 발생한다. 절반만 쓴 기록은 무효다. */
 static void fault_inside(void)
 {
     kw_fault_info_t f = env_fault(&faulty, 0x20003000u, 0);
@@ -322,11 +339,13 @@ static void *race_core(void *arg)
 }
 
 #define ENDS_RUN(action) ((action) == KW_RECOVER_RESET || (action) == KW_RECOVER_HALT)
-/* Two cores fault at the same moment, `rounds` times: there is one record, and all of it belongs to one of them. */
+/* Two cores fault at the same moment, `rounds` times: there is one record, and all of it belongs to one of them.
+ * 두 코어에서 동시에 폴트가 나는 상황을 `rounds`번 반복한다. 기록은 하나이고 전부 한 코어의 내용이어야 한다. */
 static uint32_t race(uint32_t low, uint32_t high, uint32_t act_low, uint32_t act_high, uint32_t rounds)
 {
     struct racer r[2] = { { low, 0x20001000u, act_low }, { high, 0x20002000u, act_high } };
-    uint32_t bad = 0, i, round, survived = !ENDS_RUN(act_low) && !ENDS_RUN(act_high);   /* else the run counts once, whoever wins */
+    uint32_t bad = 0, i, round, survived = !ENDS_RUN(act_low) && !ENDS_RUN(act_high);   /* else the run counts once, whoever wins
+         * 그 외에는 어느 쪽이 이겨도 실행은 한 번만 센다 */
     pthread_t t[2];
 
     race_go = race_ready = 0;
@@ -365,7 +384,8 @@ static uint32_t race(uint32_t low, uint32_t high, uint32_t act_low, uint32_t act
 
 static void test_two_cores(void)
 {
-    uint32_t top = KW_CFG_NUM_CORES - 1u, n = KW_CFG_NUM_CORES > 4 ? 1000 : 5000;     /* many idle cores make the host slow */
+    uint32_t top = KW_CFG_NUM_CORES - 1u, n = KW_CFG_NUM_CORES > 4 ? 1000 : 5000;     /* many idle cores make the host slow
+         * 유휴 코어가 많으면 호스트가 느려진다 */
 
     if (KW_CFG_NUM_CORES == 1)
         return;
@@ -376,14 +396,16 @@ static void test_two_cores(void)
     CHECK(race(0, top, KW_RECOVER_RESET, KW_RECOVER_UNLOAD, n) == 0);
 }
 
-/* A lower core waits for the verdict of a higher one, but not for ever; a higher one gives way at once. */
+/* A lower core waits for the verdict of a higher one, but not for ever; a higher one gives way at once.
+ * 번호가 낮은 코어는 높은 코어의 판정을 기다리되 무한정 기다리지 않는다. 높은 쪽은 즉시 양보한다. */
 static void test_claim_rules(void)
 {
     if (KW_CFG_NUM_CORES == 1)
         return;
     env_power_on(0);
     env_core = 1;
-    claims[1] = 1;                          /* core 1 died between claim and verdict */
+    claims[1] = 1;                          /* core 1 died between claim and verdict
+                                             * 코어 1이 점유권을 얻고 판정하기 전에 멈췄다 */
     kw_crash_capture(KW_CRASH_FATAL, 1, NULL, NULL, 0, 0);
     CHECK(kw_crash_get(NULL) != NULL && kw_crash_get(NULL)->core == 0);
     env_power_on(0);
@@ -400,7 +422,8 @@ static void test_claim_rules(void)
     env_power_on(0);
 }
 
-/* ---- the count of abnormal starts ---------------------------------------------------------------------------- */
+/* ---- the count of abnormal starts ----------------------------------------------------------------------------
+ * 비정상 시동 횟수 */
 static uint32_t start(uint32_t reason)
 {
     env_reset(reason);
@@ -422,10 +445,12 @@ static void test_ledger(void)
         CHECK(kw_crash_resets() == i && age() == 0 && kw_crash_get(NULL)->resets == i - 1u);
         CHECK(start(KW_BOOT_RESET_SOFTWARE) == i && age() == 1);
     }
-    /* Nobody could write a record: the reason of the reset counts. */
+    /* Nobody could write a record: the reason of the reset counts.
+     * 아무도 기록하지 못했으므로 리셋 원인으로 판단한다. */
     CHECK(start(KW_BOOT_RESET_WATCHDOG) == 8 && age() == 2);
     CHECK(start(KW_BOOT_RESET_LOCKUP) == 9 && age() == 3);
-    /* A crash before a watchdog reset is one abnormal start. */
+    /* A crash before a watchdog reset is one abnormal start.
+     * 크래시 후 워치독이 리셋하면 비정상 시동 한 번으로 센다. */
     kw_crash_capture_fault(&f);
     CHECK(start(KW_BOOT_RESET_WATCHDOG) == 10 && age() == 1);
     CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0 && age() == 2 && kw_crash_get(NULL) != NULL);
@@ -438,23 +463,28 @@ static void test_ledger(void)
         (void)start(KW_BOOT_RESET_WATCHDOG);
     CHECK(kw_crash_resets() == 255);
     kw_crash_capture_fault(&f);
-    CHECK(kw_diag_crash_starts() == 255);           /* KW_CFG_RECOVERY_HALT_AFTER may be 255 */
+    CHECK(kw_diag_crash_starts() == 255);           /* KW_CFG_RECOVERY_HALT_AFTER may be 255
+                                                     * KW_CFG_RECOVERY_HALT_AFTER는 255일 수 있다 */
     CHECK(kw_crash_resets() == 255 && start(KW_BOOT_RESET_SOFTWARE) == 255);
 
     kw_crash_healthy();
     CHECK(kw_crash_resets() == 0 && age() == 1 && start(KW_BOOT_RESET_WATCHDOG) == 1);
-    /* Healthy, and a crash afterwards: counted from the beginning. */
+    /* Healthy, and a crash afterwards: counted from the beginning.
+     * 정상으로 판정한 뒤 크래시가 나면 처음부터 다시 센다. */
     kw_crash_capture_fault(&f);
     CHECK(kw_diag_crash_starts() == 1);
     kw_crash_healthy();
-    CHECK(kw_diag_crash_starts() == 0);             /* a run that has a record does not count itself out twice */
+    CHECK(kw_diag_crash_starts() == 0);             /* a run that has a record does not count itself out twice
+                                                     * 기록이 있는 실행을 두 번 차감하지 않는다 */
     CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0);
-    /* Garbage, with a record that is good: its age is not known. */
+    /* Garbage, with a record that is good: its age is not known.
+     * 나머지 값이 잘못됐지만 기록은 유효하다. 얼마나 오래된 기록인지는 알 수 없다. */
     kw_crash_capture_fault(&f);
     env_tail()->ledger ^= 0x100u;
     env_clean((const void *)(KW_CRASH_TOP - KW_CFG_CRASH_SIZE), KW_CFG_CRASH_SIZE);
     CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0 && kw_crash_get(NULL) != NULL && age() == 127);
-    /* Without the information block there is no reason, so nothing is abnormal. */
+    /* Without the information block there is no reason, so nothing is abnormal.
+     * 정보 블록이 없으면 원인도 없으므로 비정상으로 보지 않는다. */
     env_reset(KW_BOOT_RESET_WATCHDOG);
     env_block.version = 0;
     kw_diag_crash_init();
@@ -462,7 +492,8 @@ static void test_ledger(void)
     CHECK(kw_crash_clear() == KW_OK && kw_crash_get(NULL) == NULL && age() == 0);
 }
 
-/* A run that ends without a record of its own counts all the same, once. */
+/* A run that ends without a record of its own counts all the same, once.
+ * 자체 기록 없이 끝난 실행도 한 번 센다. */
 static void test_end_without_record(void)
 {
     kw_fault_info_t f = env_fault(&faulty, 0x20001000u, KW_DT_DATA_RAM_BASE);
@@ -488,7 +519,8 @@ static void test_end_without_record(void)
         kw_crash_set_action(i % 2u ? KW_RECOVER_HALT : KW_RECOVER_RESET);
     }
 
-    /* An older record stays as it is. */
+    /* An older record stays as it is.
+     * 더 오래된 기록은 그대로 둔다. */
     env_power_on(0);
     (void)start(KW_BOOT_RESET_POWER);
     kw_crash_capture_fault(&f);
@@ -499,7 +531,8 @@ static void test_end_without_record(void)
     CHECK(kw_crash_resets() == 2 && age() == 1 && memcmp(area, record, sizeof(record) - 4u) == 0 && kw_crash_get(NULL) != NULL);
     CHECK(start(KW_BOOT_RESET_SOFTWARE) == 2 && age() == 2);
 
-    /* The record of this run was cleared; and the run had been called healthy. */
+    /* The record of this run was cleared; and the run had been called healthy.
+     * 이번 실행의 기록은 지워졌고 실행은 정상으로 판정된 상태였다. */
     env_power_on(0);
     (void)start(KW_BOOT_RESET_WATCHDOG);
     kw_crash_capture_fault(&f);
@@ -515,8 +548,9 @@ static void test_end_without_record(void)
     kw_crash_set_action(KW_RECOVER_RESET);
     CHECK(kw_crash_resets() == 1);
 
-    if (KW_CFG_NUM_CORES > 1) {                     /* another core has the area, so the crash of this one has no record */
-        for (i = 0; i < 2; i++) {                   /* 1: its run is counted already */
+    if (KW_CFG_NUM_CORES > 1) {                     /* another core has the area, so the crash of this one has no record
+                                                     * 다른 코어가 영역을 점유해 이 코어의 크래시는 기록되지 않는다 */
+        for (i = 0; i < 2; i++) {                   /* 1: its run is counted already / 1이면 이 실행은 이미 셌다 */
             env_power_on(0);
             claims[0] = 1;
             verdict[0] = OWNER;
@@ -537,14 +571,16 @@ static void test_cache(void)
 {
     kw_fault_info_t f = env_fault(&faulty, 0x20001000u, KW_DT_DATA_RAM_BASE);
 
-    /* env_reset() compares RAM with what the core has stored. */
+    /* env_reset() compares RAM with what the core has stored.
+     * env_reset()은 RAM과 코어가 저장한 내용을 비교한다. */
     env_power_on(0);
     env_cleans = 0;
     (void)kw_crash_boot(1);
     env_log_syncs = 0;
     CHECK(env_cleans == 1);
     kw_crash_capture_fault(&f);
-    CHECK(env_log_syncs == 1);                      /* and the last lines of the log, once the record is there */
+    CHECK(env_log_syncs == 1);                      /* and the last lines of the log, once the record is there
+                                                     * 기록이 생기면 로그의 마지막 줄들도 비교한다 */
     CHECK(env_cleans == 3 && memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
     kw_crash_set_action(KW_RECOVER_KILL);
     CHECK(memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0 && env_log_syncs == 2);
@@ -554,7 +590,8 @@ static void test_cache(void)
     env_power_on(0);
 }
 
-/* ---- the copy in the partition ----------------------------------------------------------------------------------- */
+/* ---- the copy in the partition -----------------------------------------------------------------------------------
+ * 파티션의 사본 */
 
 const struct kw_partition *kw_part_find(uint32_t index)
 {
@@ -569,12 +606,16 @@ int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g
     return KW_OK;
 }
 
-static jmp_buf store_reset;                         /* where a reset in the middle of a call leads to */
-static uint32_t store_reset_at;                     /* the call; 0: none */
-static void (*store_during)(void);                  /* what another core does during the next write */
-static void (*read_during)(void);                   /* what happens in the next read, when the device has put its bytes there */
+static jmp_buf store_reset;                         /* where a reset in the middle of a call leads to
+                                                     * 호출 도중 리셋했을 때 이동할 곳 */
+static uint32_t store_reset_at;                     /* the call; 0: none / 해당 호출이며 0이면 없다 */
+static void (*store_during)(void);                  /* what another core does during the next write
+                                                     * 다음 쓰기 도중 다른 코어가 할 동작 */
+static void (*read_during)(void);                   /* what happens in the next read, when the device has put its bytes there
+                                                     * 다음 읽기에서 장치가 바이트를 채운 뒤에 일어날 일 */
 static int cut(void) { return ++store.calls == store.fail_at || store.calls == store_reset_at; }
-/* The end of a call: the reset hits it when it has done half of its work. */
+/* The end of a call: the reset hits it when it has done half of its work.
+ * 호출을 끝낸다. 작업을 절반 마친 시점에 리셋이 발생한다. */
 static int stored(int r)
 {
     if (store.calls == store_reset_at) {
@@ -592,7 +633,8 @@ int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_
     int r = cut() ? KW_EIO : KW_OK;
 
     CHECK(p == &store.part && unit == 0);
-    /* The device never writes where a crash writes its record. */
+    /* The device never writes where a crash writes its record.
+     * 장치는 크래시 기록이 쓰이는 위치에 절대 쓰지 않는다. */
     CHECK(at + n <= area || at >= area + sizeof(kw_crash_host_area));
     if (r == KW_OK)
         memcpy(buf, store.mem, n);
@@ -658,7 +700,8 @@ static uint32_t pc_of_record(void) { return kw_crash_get(NULL) != NULL ? regs_of
 
 #define PC_A 0x20001000u
 #define PC_B 0x20002000u
-/* The partition holds the record of a crash at `pc`, and the power was gone since. */
+/* The partition holds the record of a crash at `pc`, and the power was gone since.
+ * 파티션에 `pc`에서 발생한 크래시 기록이 있으며 그 뒤 전원이 끊겼다. */
 static void saved_and_off(uint32_t pc)
 {
     kw_fault_info_t f = env_fault(&faulty, pc, KW_DT_DATA_RAM_BASE);
@@ -675,7 +718,8 @@ static void saved_and_off(uint32_t pc)
     CHECK(start(KW_BOOT_RESET_POWER) == 0 && kw_crash_get(NULL) == NULL);
 }
 
-/* What the partition holds comes back at the next power-on. */
+/* What the partition holds comes back at the next power-on.
+ * 다음에 전원을 켜면 파티션의 내용이 복원된다. */
 static uint32_t pc_in_partition(void)
 {
     env_power_on(0x5A);
@@ -690,7 +734,8 @@ static void other_core_writes(void)
     verdict[KW_CFG_NUM_CORES - 1u] = OWNER;
 }
 
-/* A crash or a reset while the copy is read back. */
+/* A crash or a reset while the copy is read back.
+ * 사본을 다시 읽는 도중 크래시 또는 리셋이 발생한다. */
 static void check_read_back(void)
 {
     static uint32_t before[KW_CRASH_MAX / 4u + 1u];
@@ -698,7 +743,8 @@ static void check_read_back(void)
     kw_fault_info_t f = env_fault(&faulty, 0x20003000u, KW_DT_DATA_RAM_BASE);
     volatile uint32_t i;
 
-    /* Survived: the new record stays, and is the one that the next call saves. */
+    /* Survived: the new record stays, and is the one that the next call saves.
+     * 계속 실행된 경우 새 기록이 남고 다음 호출에서 그 기록을 저장한다. */
     during_fault = env_fault(&faulty, PC_B, KW_DT_DATA_RAM_BASE);
     saved_and_off(PC_A);
     read_during = crash_during_read;
@@ -706,7 +752,8 @@ static void check_read_back(void)
     CHECK(env_tail()->magic == KW_CRASH_NEW && age() == 0 && kw_crash_resets() == 0);
     CHECK(kw_crash_sync() == KW_OK && env_tail()->magic == KW_CRASH_SAVED && pc_in_partition() == PC_B);
 
-    /* It ends the run: record and count are there after the reset. */
+    /* It ends the run: record and count are there after the reset.
+     * 실행이 끝난 경우 리셋 후에 기록과 횟수가 남는다. */
     saved_and_off(PC_A);
     read_during = reset_during_read;
     if (setjmp(store_reset) == 0) {
@@ -716,7 +763,8 @@ static void check_read_back(void)
     CHECK(start(KW_BOOT_RESET_SOFTWARE) == 1 && pc_of_record() == PC_B && env_tail()->magic == KW_CRASH_NEW);
     CHECK(kw_crash_sync() == KW_OK && pc_in_partition() == PC_B);
 
-    /* A reset in the read: nothing has changed, the count least of all. */
+    /* A reset in the read: nothing has changed, the count least of all.
+     * 읽는 도중 리셋하면 아무것도 바뀌지 않는다. 특히 횟수가 그대로여야 한다. */
     saved_and_off(PC_A);
     CHECK(copy->ledger != env_tail()->ledger);
     memcpy(before, kw_crash_host_area, sizeof(before));
@@ -729,7 +777,8 @@ static void check_read_back(void)
     CHECK(memcmp(before, kw_crash_host_area, sizeof(before)) == 0 && start(KW_BOOT_RESET_WATCHDOG) == 1);
 
     /* Nothing comes back: a read that fails, a partition that was erased, a record that decayed, one that says it is larger than
-     * the copy. */
+     * the copy.
+     * 읽기 실패, 지워진 파티션, 손상된 기록, 사본보다 크다고 표시된 기록은 모두 복원하지 않는다. */
     for (i = 0; i < 4; i++) {
         saved_and_off(PC_A);
         if (i == 1)
@@ -747,7 +796,8 @@ static void check_read_back(void)
     }
 
     if (KW_CFG_NUM_CORES > 1) {
-        for (i = 0; i < 2; i++) {                           /* the other core writes its record; 1: it is the lower one */
+        for (i = 0; i < 2; i++) {                           /* the other core writes its record; 1: it is the lower one
+                                                             * 다른 코어가 자기 기록을 쓴다. 1이면 그 코어의 번호가 더 낮다 */
             saved_and_off(PC_A);
             memcpy(before, kw_crash_host_area, sizeof(before));
             env_core = i + 1u;
@@ -759,7 +809,7 @@ static void check_read_back(void)
             CHECK(verdict[i] == UNDECIDED && claims[i] == 0 && writing[i] == 0);
             env_core = 0;
         }
-        for (i = 0; i < 2; i++) {                           /* the reader has given the area back */
+        for (i = 0; i < 2; i++) {                           /* the reader has given the area back / 읽던 쪽이 영역을 반환했다 */
             saved_and_off(PC_A);
             CHECK(kw_crash_sync() == KW_OK && pc_of_record() == PC_A && claims[0] == 0 && writing[0] == 0);
             env_core = i + 1u;
@@ -771,7 +821,8 @@ static void check_read_back(void)
     env_power_on(0);
 }
 
-/* The power fails while a new record replaces a saved one: neither is left, and the partition is good for the next. */
+/* The power fails while a new record replaces a saved one: neither is left, and the partition is good for the next.
+ * 저장된 기록을 새 기록으로 교체하던 중 전원이 끊긴다. 둘 다 남지 않고 파티션은 다음 저장에 쓸 수 있다. */
 static void check_cut_loses_both(uint32_t steps)
 {
     kw_fault_info_t b = env_fault(&faulty, PC_B, KW_DT_DATA_RAM_BASE), c = env_fault(&faulty, 0x20003000u, KW_DT_DATA_RAM_BASE);
@@ -794,7 +845,8 @@ static void check_cut_loses_both(uint32_t steps)
     }
 }
 
-/* A reset, not a loss of power, in every step of a save: RAM keeps the record and must not say that the copy is there. */
+/* A reset, not a loss of power, in every step of a save: RAM keeps the record and must not say that the copy is there.
+ * 저장의 각 단계에서 전원은 유지한 채 리셋한다. RAM에 기록이 남아야 하며 사본이 있다고 표시하면 안 된다. */
 static void check_reset_in_save(uint32_t steps)
 {
     kw_fault_info_t f = env_fault(&faulty, 0x20001000u, KW_DT_DATA_RAM_BASE);
@@ -811,9 +863,10 @@ static void check_reset_in_save(uint32_t steps)
         store_reset_at = at;
         if (setjmp(store_reset) == 0) {
             (void)kw_crash_sync();
-            CHECK(0);                                       /* it does not come back */
+            CHECK(0);                                       /* it does not come back / 복원되지 않는다 */
         }
-        memcpy(env_ram_area, kw_crash_host_area, sizeof(env_ram_area));     /* a CPU without a data cache */
+        memcpy(env_ram_area, kw_crash_host_area, sizeof(env_ram_area));     /* a CPU without a data cache
+             * 데이터 캐시가 없는 CPU */
         (void)start(KW_BOOT_RESET_WATCHDOG);
         CHECK(env_tail()->magic == KW_CRASH_NEW && kw_crash_get(NULL) != NULL);
         CHECK(kw_crash_sync() == KW_OK && env_tail()->magic == KW_CRASH_SAVED);
@@ -821,7 +874,8 @@ static void check_reset_in_save(uint32_t steps)
         (void)start(KW_BOOT_RESET_POWER);
         CHECK(kw_crash_sync() == KW_OK && kw_crash_get(NULL) != NULL && env_tail()->magic == KW_CRASH_SAVED);
     }
-    /* A crash that is survived while the older record is stored: the new one is not in the partition. */
+    /* A crash that is survived while the older record is stored: the new one is not in the partition.
+     * 이전 기록을 저장하는 동안 크래시가 났지만 실행은 이어졌다. 새 기록은 파티션에 없다. */
     env_power_on(0);
     (void)start(KW_BOOT_RESET_POWER);
     kw_crash_capture_fault(&f);
@@ -839,7 +893,8 @@ static void check_save(void)
     uint8_t record[KW_CFG_CRASH_SIZE], *area = (uint8_t *)(KW_CRASH_TOP - KW_CFG_CRASH_SIZE);
     uint32_t steps, cut_at;
 
-    /* Nothing to save, nothing saved. */
+    /* Nothing to save, nothing saved.
+     * 저장할 내용도 없고 저장된 내용도 없다. */
     memset(store.mem, 0xFF, sizeof(store.mem));
     store.fail_at = 0;
     env_power_on(0xA5);
@@ -851,24 +906,27 @@ static void check_save(void)
     CHECK(kw_crash_sync() == KW_OK && env_tail()->magic == KW_CRASH_SAVED && kw_crash_get(NULL) != NULL);
     steps = store.calls;
     CHECK(steps == (store.erase != 0u ? 3u : 2u));
-    CHECK(kw_crash_sync() == KW_OK && store.calls == steps);        /* it is saved */
+    CHECK(kw_crash_sync() == KW_OK && store.calls == steps);        /* it is saved / 저장된 상태다 */
     memcpy(record, area, sizeof(record));
     CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0 && kw_crash_sync() == KW_OK && store.calls == steps);
 
-    /* The power was gone: it comes back, and the count is that of this start. */
+    /* The power was gone: it comes back, and the count is that of this start.
+     * 전원이 끊겼다가 돌아오면 기록이 복원되고 횟수는 이번 시동의 값이다. */
     env_power_on(0x5A);
     CHECK(start(KW_BOOT_RESET_WATCHDOG) == 1 && start(KW_BOOT_RESET_WATCHDOG) == 2 && kw_crash_get(NULL) == NULL);
     CHECK(kw_crash_sync() == KW_OK && kw_crash_get(NULL) != NULL && memcmp(area, record, sizeof(record) - 4u) == 0);
     CHECK(kw_crash_resets() == 2 && age() == 127 && env_tail()->magic == KW_CRASH_SAVED);
 
-    /* A read that fails leaves no record and the count. */
+    /* A read that fails leaves no record and the count.
+     * 읽기가 실패하면 기록은 없고 횟수는 남는다. */
     env_power_on(0x5A);
     CHECK(start(KW_BOOT_RESET_WATCHDOG) == 1);
     store.calls = 0;
     store.fail_at = 1;
     CHECK(kw_crash_sync() == KW_EIO && kw_crash_get(NULL) == NULL && kw_crash_resets() == 1);
 
-    /* The power fails in every step of a save. */
+    /* The power fails in every step of a save.
+     * 저장의 각 단계에서 전원을 끊는다. */
     for (cut_at = 1; cut_at <= steps; cut_at++) {
         env_power_on(0);
         (void)start(KW_BOOT_RESET_POWER);
@@ -889,7 +947,8 @@ static void check_save(void)
     check_reset_in_save(steps);
     CHECK(start(KW_BOOT_RESET_POWER) == 0 && kw_crash_sync() == KW_OK);
 
-    /* Clear: both are gone. An error of the partition is told, the record in RAM is gone all the same. */
+    /* Clear: both are gone. An error of the partition is told, the record in RAM is gone all the same.
+     * 지우면 둘 다 사라진다. 파티션 오류는 보고하지만 RAM의 기록은 지운다. */
     CHECK(kw_crash_get(NULL) != NULL && kw_crash_clear() == KW_OK && kw_crash_get(NULL) == NULL);
     env_power_on(0);
     CHECK(kw_crash_sync() == KW_OK && kw_crash_get(NULL) == NULL);
@@ -908,7 +967,8 @@ static void test_save_action(void)
     kw_crash_capture_fault(&f);
     kw_crash_set_action(KW_RECOVER_UNLOAD);
     CHECK(kw_crash_sync() == KW_OK);
-    kw_crash_set_action(KW_RECOVER_RESET);     /* the worker could not unload the module */
+    kw_crash_set_action(KW_RECOVER_RESET);     /* the worker could not unload the module
+                                                * 작업 스레드가 모듈을 언로드하지 못했다 */
     CHECK(kw_crash_resets() == 1 && env_tail()->magic == KW_CRASH_NEW);
     CHECK(start(KW_BOOT_RESET_SOFTWARE) == 1 && kw_crash_get(NULL)->action == KW_RECOVER_RESET);
 }
@@ -916,7 +976,8 @@ static void test_save_action(void)
 static volatile uint32_t read_round, crash_round;
 static void let_it_crash(void) { __atomic_store_n(&read_round, read_round + 1u, __ATOMIC_RELEASE); }
 
-/* A second core faults, sooner or later after the read, and survives it. */
+/* A second core faults, sooner or later after the read, and survives it.
+ * 읽은 뒤 얼마 지나지 않아 또는 한참 뒤에 두 번째 코어에서 폴트가 발생하고 실행은 계속된다. */
 static void *crash_beside_read(void *arg)
 {
     kw_fault_info_t f = env_fault(NULL, PC_B, KW_DT_DATA_RAM_BASE);
@@ -938,7 +999,8 @@ static void *crash_beside_read(void *arg)
     }
 }
 
-/* The record comes back while another core crashes: it is one of the two, whole. */
+/* The record comes back while another core crashes: it is one of the two, whole.
+ * 다른 코어에서 크래시가 나는 동안 기록을 복원한다. 결과는 두 기록 중 하나의 온전한 내용이다. */
 static void test_read_back_race(void)
 {
     static uint8_t copy[KW_CFG_CRASH_SIZE];
@@ -981,7 +1043,7 @@ static void test_save_nor(void)
     store.unit = 1;
     store.erase = 4096;
     check_save();
-    store.erase = 128;                          /* several blocks for one area */
+    store.erase = 128;                          /* several blocks for one area / 영역 하나에 블록 여러 개 */
     check_save();
 }
 
@@ -990,14 +1052,16 @@ static void test_save_blocks(void)
     store.unit = KW_CFG_CRASH_SIZE;
     store.erase = 0;
     check_save();
-    store.unit = 512;                           /* the area is not a block: said, and nothing touched */
+    store.unit = 512;                           /* the area is not a block: said, and nothing touched
+                                                 * 영역이 블록과 맞지 않으면 이를 알리고 아무것도 건드리지 않는다 */
     store.calls = 0;
     kw_crash_capture(KW_CRASH_PANIC, 0, NULL, "x", 0, 0);
     CHECK(kw_crash_sync() == KW_EINVAL && kw_crash_clear() == KW_EINVAL && kw_crash_get(NULL) == NULL && store.calls == 0);
     store.unit = 1;
 }
 
-/* ---- the command -------------------------------------------------------------------------------------------------- */
+/* ---- the command --------------------------------------------------------------------------------------------------
+ * 명령 */
 static char out[2048];
 static uint32_t out_len;
 
@@ -1020,7 +1084,8 @@ static int run(const char *command)
     return kw_shell_exec(&shell, strcpy(line, command));
 }
 
-/* The records that tests/tools/test_crashdec.py decodes: what the device sends for them. */
+/* The records that tests/tools/test_crashdec.py decodes: what the device sends for them.
+ * tests/tools/test_crashdec.py가 해독하는 기록에 대해 장치가 보내는 내용. */
 static const char golden[] =
 #include "../../tools/data/crash_golden.inc"
     ;
@@ -1057,7 +1122,7 @@ static void test_command(void)
 
 void kw_test_area_init(void)
 {
-    CHECK(kw_thread_set_affinity(NULL, 1u) == KW_OK);       /* a handler, too, stays on its core */
+    CHECK(kw_thread_set_affinity(NULL, 1u) == KW_OK);       /* a handler, too, stays on its core / 핸들러도 자기 코어에 남는다 */
 }
 
 KW_TESTS_BEGIN

@@ -1,4 +1,5 @@
-/* doc/kernel/poll.md: one thread, several sources. */
+/* doc/kernel/poll.md: one thread, several sources.
+ * doc/kernel/poll.md의 예제다. 스레드 하나가 여러 곳을 살핀다. */
 #include "doc_snip.h"
 
 static kw_msgq_t commands;
@@ -17,9 +18,12 @@ static void server_main(void *arg)
     kw_poll_event_init(&ev[0], KW_POLL_MSGQ, &commands, 0);
     kw_poll_event_init(&ev[1], KW_POLL_SEM, &stop, 0);
     for (;;) {
-        (void)kw_poll(ev, 2, KW_FOREVER);                   /* sleeps until one of them is ready */
+        (void)kw_poll(ev, 2, KW_FOREVER);                   /* sleeps until one of them is ready
+                                                             * 하나라도 준비될 때까지 잠든다. */
         while (ev[0].ready && kw_msgq_recv(&commands, &command, KW_NO_WAIT) == KW_OK)
-            doc_print("command %u\n", command);             /* poll takes nothing: we do, without waiting */
+            doc_print("command %u\n", command);             /* poll takes nothing: we do, without waiting
+                                                             * poll은 아무것도 가져가지 않는다. 호출자가 대기 없이 직접
+                                                             * 가져간다. */
         if (ev[1].ready && kw_sem_take(&stop, KW_NO_WAIT) == KW_OK)
             break;
     }

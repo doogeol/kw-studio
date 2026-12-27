@@ -141,8 +141,10 @@ class Elf:
                     return value, i
 
         i = 1                                               # d[0] is the format version 'A'
+                                                            # d[0]은 형식 버전 'A'다.
         while i < len(d):
             end = i + struct.unpack_from('<I', d, i)[0]     # a length counts itself: one that is too small never ends
+                                                            # 길이에 길이 필드 자체도 포함한다. 너무 작으면 끝나지 않는다.
             if not i + 4 < end <= len(d):
                 raise ValueError('.ARM.attributes: length of a vendor part')
             j = d.index(b'\0', i + 4) + 1
@@ -153,10 +155,13 @@ class Elf:
                 if not k <= stop <= end:
                     raise ValueError('.ARM.attributes: length of a scope')
                 while vendor == b'aeabi' and scope == 1 and k < stop:       # Tag_File
+                    # Tag_File 태그
                     tag, k = uleb(k)
                     if tag == 32:                           # Tag_compatibility: a number, then a string
+                                                            # Tag_compatibility는 숫자 다음에 문자열이 온다.
                         _, k = uleb(k)
                     if tag in (4, 5, 32, 65, 67):           # values that are strings
+                                                            # 문자열인 값
                         zero = d.index(b'\0', k)
                         found[tag], k = d[k:zero].decode('latin-1'), zero + 1
                     else:
@@ -179,7 +184,9 @@ def read_archive(path):
             raise ElfError(f'{path}: damaged archive (member at byte {at})')
         body = d[at + 60:at + 60 + int(size)]
         at += 60 + len(body) + (len(body) & 1)              # members start at even offsets
+                                                            # 멤버는 짝수 오프셋에서 시작한다.
         if name == b'//':                                   # the names that are too long for the field
+                                                            # 필드에 다 들어가지 않는 긴 이름
             names = body
         elif name[:1] == b'/' and name[1:].isdigit():
             name = names[int(name[1:]):].split(b'\n')[0]

@@ -1,9 +1,10 @@
 /*
  * An SPMI controller for a board of the simulator, whose driver is a loadable module: tests/emu/run_drvmod.py attaches the C
  * model of the placeholder IP at spmi0, and plain memory as the registers of the clock controller.
- */
+ * 시뮬레이터 보드에 드라이버를 모듈로 로드하는 SPMI 컨트롤러를 둔다. tests/emu/run_drvmod.py가 spmi0에 임시 IP의 C 모델을
+ * 연결하고 클록 컨트롤러 레지스터로 일반 메모리를 연결한다. */
 / {
-	kw,placeholder;				/* the controller is a model IP */
+	kw,placeholder;				/* the controller is a model IP / 컨트롤러는 모델 IP다. */
 	aliases { spmi0 = &spmi0; };
 
 	osc: clock-6000000 {

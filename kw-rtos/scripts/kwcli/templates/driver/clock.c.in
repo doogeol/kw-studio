@@ -2,11 +2,11 @@ Four clocks of 1 MHz with a gate each: bit id of VALUE0.
 == include
 #include <kw/drivers/clock.h>
 == members
-    uint8_t users[4];               /* enables per clock */
+    uint8_t users[4];               /* enables per clock / 클록별 활성화 횟수 */
 == proto
 
 #define @UP@_CLOCKS 4u
-#define @UP@_HZ     1000000u        /* rate of every clock */
+#define @UP@_HZ     1000000u        /* rate of every clock / 각 클록의 주파수 */
 == ops
 static int @NAME@_gate(const struct kw_device *dev, uint32_t id, int on)
 {
@@ -25,7 +25,7 @@ static int @NAME@_gate(const struct kw_device *dev, uint32_t id, int on)
         r = KW_EBUSY;
     if (r == KW_OK) {
         d->users[id] = (uint8_t)(on ? d->users[id] + 1u : d->users[id] - 1u);
-        if (d->users[id] == (on ? 1u : 0u))             /* the first user, or the last */
+        if (d->users[id] == (on ? 1u : 0u))             /* the first user, or the last / 첫 사용자 또는 마지막 사용자 */
             wr(dev, @UP@_VALUE0, on ? rd(dev, @UP@_VALUE0) | KW_BIT(id) : rd(dev, @UP@_VALUE0) & ~KW_BIT(id));
     }
     kw_drv_spin_unlock(&d->irq_lock, key);
@@ -52,7 +52,7 @@ struct kw_clock_ops
     uint32_t id, gates = 0;
     int r = @NAME@_hw_init(dev);
 
-    for (id = 0; id < @UP@_CLOCKS; id++)      /* what was on goes on again */
+    for (id = 0; id < @UP@_CLOCKS; id++)      /* what was on goes on again / 켜져 있던 항목을 다시 켠다. */
         gates |= d->users[id] != 0u ? KW_BIT(id) : 0u;
     if (r == KW_OK)
         wr(dev, @UP@_VALUE0, gates);

@@ -8,7 +8,10 @@ from tooltest import ROOT, SCRIPTS, ToolTest
 
 KW = os.path.join(SCRIPTS, 'kw')
 DROP = ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'KW_APP', 'CMAKE_GENERATOR', 'CFLAGS', 'LDFLAGS')      # of a surrounding build
+    # 상위 빌드의 값
 LIMIT = 1800                                        # seconds for one command; `kw check` of a small tree needs minutes on a busy machine
+                                                    # 명령 하나의 제한 시간(초)이다. 바쁜 머신에서는 작은 트리의 kw check에도 몇
+                                                    # 분이 걸린다.
 
 
 def environment(**more):
@@ -25,6 +28,7 @@ def kw(*args, cwd=None, env=None, limit=LIMIT, stdin=None):
             out, err = child.communicate(timeout=limit)
         except BaseException:
             child.terminate()                       # kw ends what it has started
+                                                    # kw가 자신이 시작한 것을 종료한다.
             raise
     return subprocess.CompletedProcess(args, child.returncode, out, err)
 

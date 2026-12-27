@@ -11,10 +11,13 @@ import sys
 from .errors import EmuError, Fault
 
 if sys.byteorder != 'little':                     # the halfword / word views use the host byte order
+                                                  # 하프워드와 워드 뷰는 호스트 바이트 순서를 쓴다.
     raise ImportError("kwemu needs a little-endian host")
 
 PAGE = 8                                          # log2 of the lookup page size
+                                                  # 조회 페이지 크기의 log2
 SCS_BASE, SCS_END = 0xE000E000, 0xE000F000        # system control space, private to each core
+                                                  # 코어별 전용 시스템 제어 공간
 
 
 class Region:
@@ -29,13 +32,21 @@ class Bus:
     def __init__(self):
         self.regions = []
         self.rpages = {}             # page number -> (byte, halfword, word) views of a readable memory page
+                                     # 페이지 번호별로 읽을 수 있는 메모리 페이지의 바이트, 하프워드, 워드 뷰를 둔다.
         self.wpages = {}             # the same views, only for RAM pages that hold no decoded instructions
+                                     # 같은 뷰를 디코딩한 명령이 없는 RAM 페이지에만 둔다.
         self.code_pages = set()      # pages that hold decoded instructions
+                                     # 디코딩한 명령이 있는 페이지
         self.code_written = None     # callback(addr, size): a write hit such a page
+                                     # 이런 페이지에 쓰면 callback(addr, size)을 호출한다.
         self.monitor = None          # the GlobalMonitor of the machine, if it has one (ARMv7-M)
+                                     # 머신에 GlobalMonitor가 있으면 그 객체를 쓴다(ARMv7-M).
         self.watched = set()         # pages it wants to see the writes to: they stay out of wpages
+                                     # 쓰기를 감시할 페이지는 wpages에 넣지 않는다.
         self.caller = None           # core that is in the middle of an instruction while host code (a device callback
                                      # or a hook) runs, or None; that core cannot be reset or moved, see Cpu
+                                     # 호스트 코드(장치 콜백이나 훅)가 실행되는 동안 명령을 처리 중이던 코어나 None이다. 해당
+                                     # 코어를 리셋하거나 옮기면 안 된다(Cpu 참조).
 
     def map(self, region):
         if region.base < 0 or region.end > 1 << 32 or region.end <= region.base:

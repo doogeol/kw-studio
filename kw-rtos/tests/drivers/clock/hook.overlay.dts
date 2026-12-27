@@ -1,7 +1,8 @@
 /*
  * A board with a clock hook: the devicetree describes the clocks as the firmware runs, after kw_board_clock_init().
  * Everything here is invented for test_clock_hook.c, which has the registers of the PLL.
- */
+ * 클록 훅이 있는 보드다. devicetree는 kw_board_clock_init() 뒤 펌웨어 실행 중의 클록을 기술한다. 여기의 값은 모두 PLL
+ * 레지스터를 갖춘 test_clock_hook.c용 가상 값이다. */
 / {
 	osc: clock-12000000 {
 		compatible = "fixed-clock";
@@ -10,7 +11,8 @@
 	};
 
 	pll: clock-48000000 {
-		compatible = "fixed-clock";		/* what the hook programs: change both together */
+		compatible = "fixed-clock";		/* what the hook programs: change both together
+                                                         * 훅이 설정하는 값이다. 두 값은 함께 바꾼다. */
 		#clock-cells = <0>;
 		clock-frequency = <48000000>;
 	};
@@ -25,7 +27,7 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		clock@0 {				/* CPU: oscillator or PLL */
+		clock@0 {				/* CPU: oscillator or PLL / CPU는 발진기 또는 PLL을 쓴다. */
 			reg = <0>;
 			kw,parent = <255>;
 			kw,parent1 = <254>;
@@ -33,14 +35,14 @@
 			kw,mux-width = <1>;
 			kw,critical;
 		};
-		clock@1 {				/* bus */
+		clock@1 {				/* bus / 버스 */
 			reg = <1>;
 			kw,parent = <0>;
 			kw,div-reg = <0x04>;
 			kw,div-width = <4>;
 			kw,critical;
 		};
-		clock@2 {				/* UART: bus or oscillator */
+		clock@2 {				/* UART: bus or oscillator / UART는 버스 또는 발진기를 쓴다. */
 			reg = <2>;
 			kw,parent = <1>;
 			kw,parent1 = <255>;

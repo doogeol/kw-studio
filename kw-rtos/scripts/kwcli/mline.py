@@ -12,6 +12,7 @@ START = re.compile(rb'\$K[A-Z][,*]')
 ESCAPE = re.compile(rb'\\([0-9a-f]{2})')
 FIELD = re.compile(rb'"((?:[^"\\]|\\[0-9a-f]{2})*)"(~?)|([^",]*)')
 LONGEST = 1 << 16                               # text without a line feed is handed on after so many bytes
+                                                # 줄바꿈이 없는 텍스트는 이 바이트 수에 이르면 넘긴다.
 
 
 def check(body):
@@ -101,8 +102,10 @@ class Reader:
             if not starts:
                 return [line]
             self.damaged += len(starts)                         # the end was lost
+                                                                # 끝부분이 유실됐다.
             return [line[:starts[0]]] if starts[0] else []
         for i in range(len(starts) - 1, -1, -1):                # the last one first: it may stand inside another line
+                                                                # 다른 행 안에 있을 수 있으므로 마지막 것부터 본다.
             body = line[starts[i] + 1:end.start()]
             if check(body) == end.group(1):
                 found = split(body)
@@ -110,6 +113,7 @@ class Reader:
                     self.damaged += i
                     return ([line[:starts[0]]] if starts[0] else []) + [found]
         self.damaged += len(starts) or 1                        # no start: the rest of a line that another one cut
+                                                                # 시작이 없으면 다른 행이 끊은 행의 나머지다.
         return [line[:starts[0]]] if starts and starts[0] else []
 
 

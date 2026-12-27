@@ -1,14 +1,19 @@
 /* Host test: kw_serial_write_text(), kw_serial_printf(), kw_printf() and kw_console_dev() on the real kernel and the model
  * UART: line ends, results, whole lines from several threads, threads that are ended while they print, by an unload and by
- * a fault, and callers that cannot wait. */
+ * a fault, and callers that cannot wait.
+ * 실제 커널과 모델 UART에서 kw_serial_write_text(), kw_serial_printf(), kw_printf(), kw_console_dev()를 호스트로 테스트한다.
+ * 줄 끝 처리와 반환값, 여러 스레드가 출력한 온전한 줄, 출력 중 언로드나 결함으로 종료되는 스레드, 기다릴 수 없는 호출자를
+ * 검사한다. */
 #include <limits.h>
 #include "serial_bench.h"
-#include "kw_internal.h"                /* kw_thread_scan_range(), as the loader calls it */
+#include "kw_internal.h"                /* kw_thread_scan_range(), as the loader calls it
+                                         * 로더가 호출하는 방식의 kw_thread_scan_range() */
 #include <kw/fmt.h>
 #include <kw/kw_fault.h>
 
 const void *kw_mod_base(const void *addr);
-const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
+     * 모든 호출자가 펌웨어다. */
 
 #define UART0 (&kw_dev_uart0)
 #define UART1 (&kw_dev_uart1)
@@ -16,10 +21,12 @@ const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* e
 static struct xuart_model m0, m1, m2, m3, mp;
 static char got[60000];
 
-/* Without the attribute of the prototypes: the texts of the formatter hold formats that the compiler warns of. */
+/* Without the attribute of the prototypes: the texts of the formatter hold formats that the compiler warns of.
+ * 포매터의 테스트 문자열에 컴파일러가 경고하는 형식이 들어 있으므로 함수 원형에서 속성을 뺀다. */
 static int (*print)(const char *fmt, ...) = kw_printf;
 
-/* What the far end has got since the last call, as a string. */
+/* What the far end has got since the last call, as a string.
+ * 지난 호출 이후 반대편에서 받은 내용을 문자열로 반환한다. */
 static const char *text_at(struct xuart_model *m)
 {
     CHECK(kw_serial_flush(m == &m0 ? UART0 : UART1, 5000) == KW_OK);
@@ -45,20 +52,22 @@ void kw_test_boot(void)
     CHECK(kw_console_dev() == UART0);
     CHECK(kw_printf("%d\n", 1) == KW_ENODEV && kw_serial_write_text(UART0, "a\n", 2) == KW_ENODEV);
     CHECK(kw_dev_init(0) == 0);
-    /* Nothing schedules yet: polled, without the lock, and longer than the FIFO. */
+    /* Nothing schedules yet: polled, without the lock, and longer than the FIFO.
+     * 아직 스케줄링을 하지 않는다. 잠금 없이 폴링하며 FIFO보다 긴 데이터를 보낸다. */
     CHECK(kw_serial_line_lock() == 0);
     CHECK(kw_printf("boot %d %40s|\n", 5, "") == 49);
     kw_sim_time_advance(20000);
     n = xuart_model_take(&m0, (uint8_t *)got, 100);
     CHECK(n == (TX > 0 ? n : 50u) && memcmp(got, "boot 5 ", 7) == 0);
-    if (n < 50u) {                      /* the last bytes wait in the ring for the interrupts */
+    if (n < 50u) {                      /* the last bytes wait in the ring for the interrupts
+                                         * 마지막 바이트들은 링 버퍼에서 인터럽트를 기다린다. */
         CHECK(n >= 50u - (uint32_t)TX);
     }
 }
 
 static void test_devices(void)
 {
-    CHECK(kw_dev_init(1) == 2);         /* badclk and uart3, as the overlay says */
+    CHECK(kw_dev_init(1) == 2);         /* badclk and uart3, as the overlay says / 오버레이에 지정된 badclk와 uart3 */
     (void)text_at(&m0);
 }
 
@@ -75,19 +84,23 @@ static void test_write_text(void)
         CHECK(strcmp(text_at(&m1), t[i].out) == 0);
     }
     CHECK(kw_serial_write_text(UART1, "ab\ncd", 3) == 3 && strcmp(text_at(&m1), "ab\r\n") == 0);
-    CHECK(kw_serial_write(UART1, "\n", 1) == 1 && strcmp(text_at(&m1), "\n") == 0);     /* the plain call changes nothing */
+    CHECK(kw_serial_write(UART1, "\n", 1) == 1 && strcmp(text_at(&m1), "\n") == 0);     /* the plain call changes nothing
+         * 일반 호출은 아무것도 바꾸지 않는다. */
 }
 
 static void test_errors(void)
 {
     CHECK(kw_serial_write_text(&kw_dev_uart2, "a\nb", 3) == KW_ENODEV && kw_serial_write_text(&kw_dev_uart2, "\n", 1) == KW_ENODEV);
     CHECK(kw_serial_printf(&kw_dev_uart3, "%d", 1) == KW_ENODEV);
-    /* An error does not keep the lock: the next one gets it. */
+    /* An error does not keep the lock: the next one gets it.
+     * 오류가 나도 잠금이 남지 않아 다음 호출이 획득한다. */
     CHECK(kw_serial_printf(UART1, "%s", "after") == 5 && strcmp(text_at(&m1), "after") == 0);
 #if TX == 0
-    /* The transmitter stops in the middle of a text: the call says so, although a part is out. */
+    /* The transmitter stops in the middle of a text: the call says so, although a part is out.
+     * 문자열 전송 도중 송신기가 멈춘다. 일부를 내보냈더라도 호출 결과에 이 사실을 알린다. */
     freeze(&m1, 1);
-    CHECK(kw_serial_write_text(UART1, "0123456789012345678901234567890123456789", 40) == KW_ETIMEOUT);     /* 16 were taken */
+    CHECK(kw_serial_write_text(UART1, "0123456789012345678901234567890123456789", 40) == KW_ETIMEOUT);     /* 16 were taken
+         * 16개를 가져갔다. */
     CHECK(kw_serial_write_text(UART1, "0123456789012345678901234567890123456789\n", 41) == KW_ETIMEOUT);
     CHECK(kw_serial_printf(UART1, "%80s\n", "") == KW_ETIMEOUT);
     freeze(&m1, 0);
@@ -102,8 +115,10 @@ static void test_console(void)
     CHECK(kw_printf("%s", "") == 0 && strcmp(text_at(&m0), "") == 0);
 }
 
-/* ---- two threads at once ---------------------------------------------------------------------------- */
-/* Every line is longer than the pieces of kw_vprint(). */
+/* ---- two threads at once ----------------------------------------------------------------------------
+ * 두 스레드가 동시에 실행 */
+/* Every line is longer than the pieces of kw_vprint().
+ * 모든 줄이 kw_vprint()의 조각보다 길다. */
 #define FRONT "0123456789 0123456789 0123456789 0123456789 "
 
 static const char *expected[100];
@@ -134,21 +149,25 @@ static int (*print_to)(const struct kw_device *dev, const char *fmt, ...) = kw_s
 #define PRINT print_to
 #endif
 
-/* The argument behind the last one is for a format without any: it is never read. */
+/* The argument behind the last one is for a format without any: it is never read.
+ * 마지막 인자 다음에 둔 인자는 인자를 쓰지 않는 형식용이므로 읽지 않는다. */
 #define ONE_LINE(want, format, ...) do { \
         int n_ = who == 0u ? PRINT(UART1, FRONT "A" format "\n", __VA_ARGS__) : PRINT(UART1, FRONT "B" format "\n", __VA_ARGS__); \
         CHECK(n_ == (int)(sizeof FRONT + 1u + strlen(want))); \
-        kw_thread_yield();              /* one core, no ring: nothing else would change the thread */ \
+        kw_thread_yield();              /* one core, no ring: nothing else would change the thread
+                                         * 코어가 하나이고 링 버퍼가 없으면 달리 스레드를 전환할 일이 없다. */ \
     } while (0)
 
-static uint32_t arrived;                /* threads that are ready to print */
+static uint32_t arrived;                /* threads that are ready to print / 출력할 준비가 된 스레드 */
 
 static void print_texts(void *arg)
 {
     uint32_t who = (uint32_t)(uintptr_t)arg;
 
     (void)kw_atomic_add(&arrived, 1);
-    while (value(&arrived) < 2u)        /* on a busy computer one of them would else be done before the other has begun */
+    while (value(&arrived) < 2u)        /* on a busy computer one of them would else be done before the other has begun
+                                         * 바쁜 컴퓨터에서는 이렇게 하지 않으면 하나가 시작하기도 전에 다른 하나가 끝날 수
+                                         * 있다. */
         kw_thread_yield();
 #define EXPECT_TEXT(want, ...) ONE_LINE(want, __VA_ARGS__, 0)
 #include "../../lib/fmt/fmt_texts.h"
@@ -158,7 +177,7 @@ static void print_texts(void *arg)
 
 static uint32_t finished;
 
-static void collect(void *arg)          /* the far end takes everything all the time */
+static void collect(void *arg)          /* the far end takes everything all the time / 반대편은 모든 데이터를 계속 가져간다. */
 {
     uint32_t *n = arg, quiet = 0;
 
@@ -210,13 +229,15 @@ static void test_two_threads(void)
     }
     CHECK(broken == 0u && lines == 2u * nexpected);
     CHECK(next[0] == nexpected && next[1] == nexpected);
-    CHECK(changes > 2u);                /* they did run at the same time */
+    CHECK(changes > 2u);                /* they did run at the same time / 실제로 동시에 실행됐다. */
 }
 
-/* ---- a program that is unloaded while it prints -------------------------------------------------------- */
+/* ---- a program that is unloaded while it prints --------------------------------------------------------
+ * 출력 중 언로드되는 프로그램 */
 #define ROUNDS 12u
 
-/* Memory of a program: thread objects and stacks. */
+/* Memory of a program: thread objects and stacks.
+ * 프로그램 메모리에 스레드 객체와 스택을 둔다. */
 static struct program {
     kw_thread_t t[2];
     uint32_t stack[2][4096];
@@ -236,7 +257,8 @@ static void firmware_line(void *arg)
         (void)kw_sem_give(&done);
 }
 
-/* 1 if `got` holds whole lines of both threads, each counted from 0, and then the line of the firmware. */
+/* 1 if `got` holds whole lines of both threads, each counted from 0, and then the line of the firmware.
+ * got에 두 스레드가 각각 0부터 번호를 매긴 온전한 줄들이 있고 그 뒤에 펌웨어의 줄이 오면 1이다. */
 static int whole_lines(uint32_t round)
 {
     uint32_t next[2] = { 0, 0 }, i;
@@ -255,7 +277,9 @@ static int whole_lines(uint32_t round)
 }
 
 /* As the unload does it: the thread that has the line writes it to the end, the one that waits for the line goes at once,
- * and the line is free for the next one. */
+ * and the line is free for the next one.
+ * 언로드할 때와 같이 처리한다. 출력 라인을 점유한 스레드는 줄 끝까지 쓰고 대기 중인 스레드는 즉시 종료된다. 다음 호출은 빈
+ * 라인을 쓸 수 있다. */
 static void test_unload(void)
 {
     static uint32_t n, round;
@@ -277,7 +301,7 @@ static void test_unload(void)
             left--;
         }
         CHECK(left != 0u);
-        memset(&program, 0x5A, sizeof program);             /* the block has gone back to the heap */
+        memset(&program, 0x5A, sizeof program);             /* the block has gone back to the heap / 블록이 힙으로 반환됐다. */
         spawn("firmware", firmware_line, &round, 12, KW_AFFINITY_ANY);
         wait_done(1);
         CHECK(kw_serial_flush(UART1, 10000) == KW_OK);
@@ -289,7 +313,8 @@ static void test_unload(void)
     }
 }
 
-/* ---- a fault while the thread has the line -------------------------------------------------------------- */
+/* ---- a fault while the thread has the line --------------------------------------------------------------
+ * 스레드가 라인을 점유한 동안 발생하는 결함 */
 int kw_fault_hook(const kw_fault_info_t *info) { (void)info; return KW_FAULT_KILL_THREAD; }
 
 static uint32_t crasher_has_it;
@@ -302,7 +327,8 @@ static void crasher(void *arg)
     (void)kw_thread_sleep(KW_FOREVER);
 }
 
-/* What the handler of a fault does. The thread with the line goes: one that waits gets the line, and after it the next. */
+/* What the handler of a fault does. The thread with the line goes: one that waits gets the line, and after it the next.
+ * 결함 핸들러의 동작이다. 라인을 점유하던 스레드가 종료되면 대기하던 스레드가 라인을 얻고 그 뒤에 다음 스레드가 얻는다. */
 static void test_fault(void)
 {
     static uint32_t round = 7;
@@ -316,7 +342,8 @@ static void test_fault(void)
         memset(&f, 0, sizeof f);
         f.vector = KW_FAULT_MEM;
         f.from_thread = f.frame_valid = 1;
-        f.thread = t;                                       /* a fault of a thread that has not got the line */
+        f.thread = t;                                       /* a fault of a thread that has not got the line
+                                                             * 라인을 얻지 못한 스레드의 결함 */
         f.sp = (uint32_t)(uintptr_t)t->stack_base + t->stack_size - 64u;
         t = spawn("crasher", crasher, NULL, 12, KW_AFFINITY_ANY);
         UNTIL(value(&crasher_has_it) == 1u);
@@ -325,11 +352,12 @@ static void test_fault(void)
             spawn("waits", firmware_line, &round, 12, KW_AFFINITY_ANY);
             spawn("waits", firmware_line, &round, 12, KW_AFFINITY_ANY);
             (void)kw_thread_sleep(5);
-            CHECK(kw_sem_take(&done, 0) == KW_EAGAIN);      /* the line is still taken */
+            CHECK(kw_sem_take(&done, 0) == KW_EAGAIN);      /* the line is still taken / 라인은 여전히 사용 중이다. */
         }
         f.thread = t;
         f.sp = (uint32_t)(uintptr_t)t->stack_base + t->stack_size - 64u;
-        CHECK(kw_fault_handle(&f, 1) == KW_FAULT_HALT);     /* in a critical section: nothing may be touched */
+        CHECK(kw_fault_handle(&f, 1) == KW_FAULT_HALT);     /* in a critical section: nothing may be touched
+                                                             * 임계 구역에서는 아무것도 건드리면 안 된다. */
         CHECK(t->mutexes == 1u);
         CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD);
         CHECK(t->mutexes == 0u);
@@ -341,7 +369,8 @@ static void test_fault(void)
     }
 }
 
-/* ---- callers that cannot wait ------------------------------------------------------------------------ */
+/* ---- callers that cannot wait ------------------------------------------------------------------------
+ * 기다릴 수 없는 호출자 */
 static uint32_t in_handler;
 static int handler_lock, handler_result;
 
@@ -353,7 +382,8 @@ static void in_tick(void *arg)
     set(&in_handler, 1);
 }
 
-/* A thread holds the line: the handler prints all the same, and at once. */
+/* A thread holds the line: the handler prints all the same, and at once.
+ * 스레드가 라인을 점유해도 핸들러는 즉시 출력한다. */
 static void test_handler(void)
 {
     kw_timer_t t;
@@ -367,7 +397,7 @@ static void test_handler(void)
     CHECK(handler_lock == 0 && handler_result == 10);
     kw_serial_line_unlock(held);
     CHECK(strcmp(text_at(&m0), "handler 7\r\n") == 0);
-    held = kw_serial_line_lock();                       /* nobody has left it closed */
+    held = kw_serial_line_lock();                       /* nobody has left it closed / 아무도 라인을 잠근 채로 두지 않았다. */
     CHECK(held == 1);
     kw_serial_line_unlock(held);
 

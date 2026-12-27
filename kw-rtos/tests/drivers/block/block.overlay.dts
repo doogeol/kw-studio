@@ -1,6 +1,6 @@
 /*
  * Two RAM disks, and a device whose driver arrives at run time. An overlay of boards/sim/board.dts.
- */
+ * RAM 디스크 두 개와 실행 중에 드라이버가 들어오는 장치다. boards/sim/board.dts의 오버레이다. */
 / {
 	aliases {
 		ram0 = &ramdisk0;

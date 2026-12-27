@@ -1,5 +1,7 @@
 /* kw-bl1 host tests T10: SPI NOR. The model fails the test for an opcode that is not in the list, for a program that is
- * not 4 bytes of a state record, and for a second program of a 16-byte unit; here is what BL1 must send, and when. */
+ * not 4 bytes of a state record, and for a second program of a 16-byte unit; here is what BL1 must send, and when.
+ * kw-bl1 호스트 테스트 T10은 SPI NOR를 검사한다. 목록에 없는 opcode, 상태 기록의 4바이트가 아닌 프로그램, 같은 16바이트 단위의
+ * 두 번째 프로그램을 만나면 모델이 테스트를 실패로 처리한다. 여기서는 BL1이 언제 무엇을 보내야 하는지 확인한다. */
 #include "host.h"
 
 static uint32_t opcode(uint32_t code)
@@ -27,7 +29,9 @@ static void start(uint32_t slot, uint32_t how)
 }
 
 /* The controller loses one byte, anywhere in a trial start: a transfer that is not complete is given up as a whole (the model
- * fails the test for a byte or a read of the data register after it), and a trial image runs only when its start is counted. */
+ * fails the test for a byte or a read of the data register after it), and a trial image runs only when its start is counted.
+ * 시험 시작 중 어느 위치에서든 컨트롤러가 한 바이트를 잃는다. 불완전한 전송은 통째로 포기해야 한다. 이후 한 바이트라도
+ * 전송하거나 데이터 레지스터를 읽으면 모델이 테스트를 실패로 처리한다. 시험 이미지는 시작 횟수를 기록한 경우에만 실행한다. */
 static void lost_byte(void)
 {
     uint32_t n, total, slot;
@@ -51,7 +55,8 @@ static void lost_byte(void)
     rom_block(3, 1, 1, 0);
     nor_k.stall_at = 0;
     run();
-    for (n = 0; spi_programs_at && n < 9; n++) {                /* 0x06, 0x02, three address bytes, the four bytes */
+    for (n = 0; spi_programs_at && n < 9; n++) {                /* 0x06, 0x02, three address bytes, the four bytes
+                                                                 * 0x06, 0x02, 주소 3바이트와 해당 4바이트 */
         t_case("byte %u of the program never ends", n);
         put_trial_pair(3, 4, 0);
         nor_k.stall_at = spi_programs_at + n;
@@ -79,7 +84,8 @@ void t10_nor(void)
     for (trials = 1; trials < 5; trials++)
         for (slot = 3; use_trials(trials) && slot < 5; slot++) {
             put_trial_pair(3, slot, 0);
-            for (n = 0; n < trials; n++) {                      /* each start programs a 16-byte unit of its own */
+            for (n = 0; n < trials; n++) {                      /* each start programs a 16-byte unit of its own
+                                                                 * 시작할 때마다 별도의 16바이트 단위를 프로그램한다. */
                 t_case("trials %u, slot %u, trial start %u", trials, slot, n + 1);
                 start(slot, 2);
                 CHECK(tried_words(3, slot) == n + 1, "%u tried words", tried_words(3, slot));

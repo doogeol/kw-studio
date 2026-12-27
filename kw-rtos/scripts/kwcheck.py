@@ -38,9 +38,13 @@ from kwelf import remove_report, write_report
 
 # Section names of arch/common/image.ld.in (kw/linker.h). .kw_noinit holds ordinary objects: ld may collect
 # them like any other object. .kw_logstr holds the texts of log calls: those of a function that nobody calls go with it.
+# arch/common/image.ld.in의 섹션 이름이다(kw/linker.h). .kw_noinit에는 일반 객체가 있어 ld가 다른 객체처럼 제거할 수 있다.
+# .kw_logstr에는 로그 호출의 텍스트가 있다. 호출되지 않는 함수의 텍스트는 함수와 함께 제거된다.
 COLLECTED = re.compile(r'\.kw_(noinit|logstr)(\..*)?$')
 USED = re.compile(r'^(?:static\s+)?KW_USED\b((?:[^;{=(\[]*\(\s*\*)?[^;{=(\[]*)[;{=(\[]', re.M)      # (*name[]): a table of functions
+    # (*name[])은 함수 테이블이다.
 ATTRIBUTE = re.compile(r'__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)')     # may stand between KW_USED and the name
+    # KW_USED와 이름 사이에 올 수 있다.
 
 
 class CheckError(Exception):
@@ -83,6 +87,7 @@ def discarded(a):
         print(f'kwcheck: error: {line}', file=sys.stderr)
     findings, count = [], 0
     # " <section> <address> <size> <object>"; a long name stands alone and the rest follows on the next line
+    # " <섹션> <주소> <크기> <오브젝트>" 형식이다. 긴 이름은 한 줄을 차지하고 나머지는 다음 줄에 온다.
     entries = re.findall(r'^ (\S+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S.*)$', text[start:end], re.M) if start >= 0 else []
     for section, size, where in entries:
         if not int(size, 16):
@@ -109,6 +114,7 @@ FUNCTION = re.compile(r'^(?:static\s+)?(?:const\s+)?[A-Za-z_][\w\s\*]*?\b(\w+)\s
 
 
 # "if (0)" or "while (0 && ...)": the statement behind it is compiled but never runs
+# "if (0)" 또는 "while (0 && ...)" 뒤의 문장은 컴파일되지만 실행되지 않는다.
 NEVER = re.compile(r'\b(?:if|while)\s*\(\s*(?:0|false)\s*(?:&&[^;{}]*?)?\)\s*')
 
 
@@ -116,6 +122,7 @@ def active(text):
     """The text with blanks for what "#if 0" (or the #else of "#if 1") and "if (0)" switch off. Every other condition
     counts as true: it depends on the variant of the test."""
     out, levels = [], []                        # per open #if: [this branch is hidden, the next #else or #elif is hidden]
+                                                # 열린 #if마다 [현재 분기 숨김 여부, 다음 #else 또는 #elif 숨김 여부]를 둔다.
     for line in text.split('\n'):
         m = re.match(r'\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b\s*(.*)', line)
         word, condition = m.groups() if m else ('', '')
@@ -134,9 +141,11 @@ def active(text):
         while plain.endswith('\\\n', 0, start):
             start = plain.rfind('\n', 0, start - 1) + 1
         if re.match(r'\s*#', plain[start:]):     # do { ... } while (0) of a macro: what follows is not its statement
+                                                 # 매크로의 do { ... } while (0) 다음에 오는 문장은 이 루프에 속하지 않는다.
             continue
         end, depth = m.end(), 0
         while end < len(plain):                 # to the end of the statement or of the block
+                                                # 문장 또는 블록의 끝까지
             depth += (plain[end] == '{') - (plain[end] == '}')
             end += 1
             if depth <= 0 and plain[end - 1] in ';}':
@@ -165,6 +174,7 @@ def check_sites(path):
             while depth:
                 c = text[i]
                 if c in '"\'':                              # skip a string or character literal
+                                                            # 문자열 또는 문자 리터럴을 건너뛴다.
                     i += 1
                     while text[i] != c:
                         i += 2 if text[i] == '\\' else 1
@@ -247,6 +257,7 @@ RULES = {
 
 
 # The rule removed-names looks at scripts and documents, too, but not at the lists that have to name what is gone.
+# removed-names 규칙은 스크립트와 문서도 살펴보지만 없어진 이름을 적어야 하는 목록은 제외한다.
 REMOVED = 'removed-names'
 REMOVED_LIST = 'tests/removed-names.txt'
 REMOVED_TOPS = (*TOPS, 'doc', 'dts', 'scripts')
@@ -288,11 +299,13 @@ def export_place(path, text):
             yield number(m.start()), 'an export line stands in a C source, behind its function; those of assembly in a C file of its component'
         return
     items, start, depth = [], 0, 0              # what stands at file scope: (kind, names, offset)
+                                                # 파일 범위의 항목은 (종류, 이름들, 오프셋)이다.
     for m in re.finditer(r'[{};()]', text):
         c, body = m.group(), text[start:m.end()]
         depth += (c in '({') - (c in ')}')
         if c == '}' and text[m.start() - 1:m.start()] == '\n':
             depth = 0                           # the end of a function, whatever the branches of an #if in it did to the count
+                                                # 내부 #if 분기 때문에 개수가 어떻게 바뀌든 함수의 끝이다.
         head = ATTRIBUTE.sub('', body.split('{')[0])
         function = c == '}' and '(' in head and '=' not in head
         if depth or not (c == ';' or function):
@@ -323,16 +336,19 @@ def export_place(path, text):
         places = [around[number(where) - 1] for k, n, where in items if k == 'code' and name in n]
         here = around[number(at) - 1]
         # KW_EXPORT_THIN makes the function itself, out of a body in a header: a body in this file belongs to other sets
+        # KW_EXPORT_THIN은 헤더 본문으로 직접 함수를 만든다. 이 파일에 있는 본문은 다른 집합용이다.
         if kind != 'thin' and len(places) == 1 and not set(places[0]) <= set(here):
             yield number(at), f'{name} is compiled only with "{places[0][-1]}", its export line without: write it inside the same #if'
 
 
 # Storage code (include/kw/guard.h): the sources whose range checks have to be those of kw/span.h ...
+# 저장 장치 코드(include/kw/guard.h) 중 kw/span.h의 범위 검사를 써야 하는 소스와
 STORAGE = re.compile(r'^(drivers/(flash|block|mmc)/.*|subsys/(emmc|storage)/.*|subsys/fs/kw_fs\.c|subsys/boot/kw_update\.c|lib/guard/.*)$')
 NAME = r'[A-Za-z_][\w.]*(?:->[\w.]+)*'
 SUM_COMPARED = re.compile(rf'{NAME}\s\+\s{NAME}\)?\s(?:<=?|>=?)\s')
 SIZE_COMPARED = re.compile(r'(?:<=|(?<![->])>(?![>=]))\s*\(?\s*(?:\w+(?:->|\.))+(?:size|sec_count|boot_blocks|block_count|count|total|v)\b')
 # ... and the functions through which every address leaves for a device: file: {function: (who may call it, what it calls itself)}.
+# 장치로 가는 모든 주소가 거치는 함수다. 파일별로 {함수: (호출할 수 있는 곳, 자체 호출 대상)}을 둔다.
 ISSUE = {
     'drivers/flash/spi_nor.c': {'kw_spi_mem_owner': ('nor_raw', ''), 'nor_raw': ('nor_io nor_addr_io nor_begin', 'kw_spi_mem_owner'),
                                 'nor_addr_io': (None, 'nor_issue'), 'nor_begin': (None, 'nor_issue'), 'nor_issue': (None, 'nor_judge'),
@@ -361,6 +377,7 @@ ISSUE = {
 }
 BODY = re.compile(r'^(?=[A-Za-z_])[^\n;{}=]*?\b(\w+)\s*\([^;{}]*\)\s*\{([^\n]*\}[ \t]*$|.*?^\})', re.M | re.S)
 # Who may open an area that is closed for writing. A board that has such a command names its file here.
+# 쓰기 차단 영역을 열 수 있는 곳이다. 이런 명령이 있는 보드는 여기에 파일을 적는다.
 OPENERS = re.compile(r'^(lib/guard/|include/kw/guard\.h$|subsys/boot/kw_update\.c$|tests/)')
 UNGUARDED = re.compile(r'^(include/kw/guard\.h$|arch/sim/|tests/)')
 
@@ -389,6 +406,7 @@ def storage_guard(path, text):
     if not storage:
         return
     if path != 'lib/guard/kw_guard.c':          # there it is a range of memory behind kw_span_mem()
+                                                # 여기서는 kw_span_mem() 검사를 거친 메모리 범위다.
         for rule, message in ((SUM_COMPARED, 'a sum that is compared can wrap around: kw_span_ok() of kw/span.h'),
                               (SIZE_COMPARED, 'the end of a range is compared with a size by hand: kw_span_ok() of kw/span.h')):
             for m in rule.finditer(text):
@@ -408,6 +426,8 @@ def storage_guard(path, text):
 
 # The chip select of a flash (drivers/spi/spi_owner.h): who may name the door of its driver and the pass, and who may look past the
 # class core of spi. Tests may do all of it.
+# 플래시의 칩 선택(drivers/spi/spi_owner.h)과 관련해 드라이버 진입점과 접근 허가를 참조할 수 있는 곳, spi 클래스 코어 안쪽을 볼 수
+# 있는 곳을 정한다. 테스트는 모두 허용한다.
 SPI_CORE, SPI_DOOR, SPI_HEADER = 'drivers/spi/spi_core.c', 'drivers/spi/spi_owner.h', 'include/kw/drivers/spi.h'
 SPI_DRIVER = re.compile(r'\bstruct\s+kw_driver\s+\w+\s*=\s*\{([^}]*)\}')
 SPI_TABLE = re.compile(r'\bstruct\s+kw_spi_ops\s+\w+\s*(?:\[[^\]]*\]\s*)?=\s*\{(.*?)\}\s*;', re.S)
@@ -447,6 +467,7 @@ def spi_flash_cs(path, text, doors=frozenset()):
         for m in re.finditer(r'\bkw_spi_(pass|issue|held|not_held|life)\b', text):
             yield number(m.start()), f'{m[0]}() is a part of KW_SPI_{ {"pass": "ISSUE", "not_held": "HELD"}.get(m[1], m[1].upper()) }()'
         # A driver of a controller defines a table; whoever takes one, or a pointer to one, wants to call it.
+        # 컨트롤러 드라이버는 테이블을 정의한다. 테이블이나 그 포인터를 받는 쪽은 호출하려는 것이다.
         use = r'\bKW_API\s*\([^;]*?\bstruct\s+kw_spi_ops\s*\)|\bstruct\s+kw_spi_ops\s*(?:const\s*)?\*' if path.startswith('drivers/') else r'\bstruct\s+kw_spi_ops\b'
         for m in re.finditer(use, text):
             yield number(m.start()), 'only the class core calls the operations of an SPI controller: it checks the chip select first and holds the lock'
@@ -462,6 +483,7 @@ def spi_flash_cs(path, text, doors=frozenset()):
     for name, at, body in functions(text):
         bodies.setdefault(name, (at, body))
     writers, before = set(), None                   # functions that write a register, directly or not
+                                                    # 직간접적으로 레지스터에 쓰는 함수
     while before != len(writers):
         before = len(writers)
         writers |= {name for name, (_, body) in bodies.items()
@@ -496,6 +518,9 @@ def spi_flash_cs(path, text, doors=frozenset()):
 
 # A DMA channel reaches registers past every other check (kw/drivers/dma.h): who may look past the class core of dma, who may use the
 # door of the SPI controllers (drivers/dma/dma_owner.h), and what a driver of a DMA controller asks first. Tests may do all of it.
+# DMA 채널은 다른 모든 검사를 거치지 않고 레지스터에 접근할 수 있다(kw/drivers/dma.h). dma 클래스 코어 안쪽을 볼 수 있는 곳, SPI
+# 컨트롤러 진입점(drivers/dma/dma_owner.h)을 쓸 수 있는 곳과 DMA 컨트롤러 드라이버가 먼저 확인할 항목을 정한다. 테스트는 모두
+# 허용한다.
 DMA_CORE, DMA_DOOR, DMA_HEADER, DMA_USER = 'drivers/dma/dma_core.c', 'drivers/dma/dma_owner.h', 'include/kw/drivers/dma.h', 'drivers/spi/spi_dma.c'
 DMA_TABLE = re.compile(r'\bstruct\s+kw_dma_ops\s+\w+\s*(?:\[[^\]]*\]\s*)?=\s*\{(.*?)\}\s*;', re.S)
 CALL = re.compile(r'\b(?!(?:if|for|while|switch|return|sizeof)\b)([A-Za-z_]\w*)\s*\(')
@@ -538,6 +563,7 @@ def dma_direct(path, text):
         for m in re.finditer(r'\bkw_dma_(?:issue|reissue|issue_cold|no_slot|life|pass_open|near)\b|\bKW_DMA_(?:F|PASS)_OWNER\b', text):
             yield number(m.start()), f'{m[0]} belongs to KW_DMA_ISSUE(), KW_DMA_REISSUE(), KW_DMA_SLOT() and KW_DMA_LIFE() of kw/drivers/dma.h'
         # A driver defines a table; whoever takes one, or a pointer to one, wants to call it.
+        # 드라이버는 테이블을 정의한다. 테이블이나 그 포인터를 받는 쪽은 호출하려는 것이다.
         use = (r'\bKW_API\s*\([^;]*?\bstruct\s+kw_dma_ops\s*\)|\bstruct\s+kw_dma_ops\s*(?:const\s*)?\*' if path.startswith('drivers/')
                else r'\bstruct\s+kw_dma_ops\b')
         for m in re.finditer(use, text):
@@ -561,6 +587,8 @@ def dma_direct(path, text):
 
 # The commands of an eMMC (drivers/mmc/mmc_owner.h): who may name the door of the subsystem and what belongs to it, which operations of a
 # host have to ask for the pass, and which functions of its life cycle whether the driver core calls. Tests may do all of it.
+# eMMC 명령(drivers/mmc/mmc_owner.h)에 대해 하위 시스템의 진입점과 관련 항목을 참조할 수 있는 곳, 접근 허가를 확인해야 하는 호스트
+# 연산, 드라이버 코어가 호출했는지 확인해야 하는 수명 주기 함수를 정한다. 테스트는 모두 허용한다.
 MMC_CORE, MMC_DOOR = 'drivers/mmc/mmc_core.c', 'drivers/mmc/mmc_owner.h'
 MMC_STACK = re.compile(r'^(drivers/mmc|subsys/emmc)/')
 MMC_NAMES = re.compile(r'\bkw_mmc_(?:owner_\w+|pass|life|host_(?:init|lock|unlock|stuck)|door_\w+|test_host)\b|\bkw_emmc_(?:attach|detach)\b|'
@@ -589,6 +617,7 @@ def emmc_commands(path, text, hosts=frozenset()):
         bodies.setdefault(name, (at, body))
     register = r'\b(?:kw_reg_\w+|KW_REG_\w+)\s*\('
     users, before = set(), None                     # functions that touch a register, directly or not
+                                                    # 직간접적으로 레지스터에 접근하는 함수
     while before != len(users):
         before = len(users)
         users |= {name for name, (_, body) in bodies.items()
@@ -611,19 +640,23 @@ def emmc_commands(path, text, hosts=frozenset()):
 
 
 # Rules that need more than one line: {name: function(path, text) -> [(line, message)]}
+# 여러 줄을 봐야 하는 규칙은 {이름: function(path, text) -> [(줄 번호, 메시지)]} 형식이다.
 PLACES = {'export-place': export_place, 'storage-guard': storage_guard, 'spi-flash-cs': spi_flash_cs, 'emmc-commands': emmc_commands,
           'dma-direct': dma_direct}
 
 
 # The rules about the last check in front of a storage device. They hold for the drivers of an image wherever they come from.
+# 저장 장치 직전의 마지막 검사에 관한 규칙이다. 출처와 관계없이 이미지 안의 드라이버에 적용한다.
 DOORS = ('spi-flash-cs', 'emmc-commands', 'dma-direct')
 
 
 def drivers_without_check(listed, roots):
     """Findings of DOORS in those sources of an image that lie in the directory drivers/ of one of the trees."""
     roots = sorted({os.path.realpath(r) for r in roots}, key=len, reverse=True)       # a tree inside another one comes first
+        # 다른 트리 안에 있는 트리를 먼저 본다.
     doors, hosts = set(), set()
     for root in roots:                          # the binding and the driver may be in different trees
+                                                # 바인딩과 드라이버는 서로 다른 트리에 있을 수 있다.
         doors |= flash_sources(root)
         hosts |= class_sources(root, 'mmc')
     known = {'spi-flash-cs': {'doors': doors}, 'emmc-commands': {'hosts': hosts}}
@@ -681,11 +714,13 @@ def removed_names(root, asked):
 
 def sources(a):
     if not any(os.path.isdir(os.path.join(a.root, top)) for top in TOPS):       # else nothing would be a clean result
+        # 그렇지 않으면 아무것도 없는 경우도 정상 결과가 된다.
         raise CheckError(f'{a.root}: none of the directories {", ".join(TOPS)}: give the root directory of a tree')
     chips = {name for kind in ('soc', 'boards') for name in (os.listdir(os.path.join(a.root, kind))
                                                              if os.path.isdir(os.path.join(a.root, kind)) else ())
              if os.path.isdir(os.path.join(a.root, kind, name))}
     chips = '|'.join(sorted(re.escape(n) for n in chips - {'sim'})) or '(?!)'         # sim: also arch/sim, kw_sim_*
+        # sim에는 arch/sim과 kw_sim_*도 포함한다.
     findings, texts = [], {}
 
     def lines_of(path):
@@ -721,6 +756,8 @@ def sources(a):
 
 # Names in the directory of a chip or board that no source includes. Any other name counts: a file with an unusual
 # ending is rather compiled once too often than missed.
+# 칩이나 보드 디렉터리에서 어떤 소스도 포함하지 않는 이름이다. 그 밖의 이름은 모두 센다. 확장자가 특이한 파일도 빠뜨리기보다 한 번
+# 더 컴파일하는 편이 낫다.
 NOT_INCLUDED = re.compile(r'(^|/)[.]|(^|/)README$|~$|[.](c|S|cmake|conf|keys|md|txt|orig|rej|bak|swp)$')
 SET = re.compile(r'^[ \t]*set[ \t\n]*\([ \t\n]*(kw_\w*)', re.M | re.I)
 QUOTED = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', re.M)
@@ -735,6 +772,7 @@ def nearest(name, names):
 
 
 QUOTED_DTS = re.compile(r'^[ \t]*(?:#[ \t]*|/)include/?[ \t]*"([^"\n]+)"', re.M)      # /include/, too
+    # /include/도 포함한다.
 
 
 def chain(a):
@@ -747,6 +785,7 @@ def chain(a):
         findings.append(f'{short(path)}:{text.count(chr(10), 0, at) + 1}: {message}')
 
     trees = []                                  # per chain: [(directory, {name below it: text without comments})]
+                                                # 체인별로 [(디렉터리, {그 아래 이름: 주석을 뺀 텍스트})]를 둔다.
     for kind, folders, variables in (('soc', a.soc, a.soc_variables), ('board', a.board, a.board_variables)):
         names, tree = variables.split(','), []
         for folder in folders:
@@ -785,6 +824,7 @@ def chain(a):
                 for m in (QUOTED_DTS if dts else QUOTED).finditer(text):
                     beside = os.path.normpath(os.path.join(os.path.dirname(name), m.group(1)))
                     # A board.dts names the soc.dtsi of the chip with quotes: no file beside it can come first.
+                    # board.dts는 칩의 soc.dtsi를 따옴표로 지정한다. 옆에 있는 파일이 먼저 선택되면 안 된다.
                     hit = next((n for n in ((beside,) if dts else (beside, m.group(1))) if n in owner and (not dts or
                                 os.path.isfile(os.path.join(folder, n)))), None)
                     if hit:

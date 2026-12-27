@@ -5,7 +5,8 @@ A host that sends commands without data: the answer of command n is cell n. No c
 #include <kw/drivers/mmc.h>
 #include "mmc/mmc_owner.h"
 == part
-    struct kw_mmc_host host;        /* first member: the class finds it at dev->data */
+    struct kw_mmc_host host;        /* first member: the class finds it at dev->data
+                                     * 첫 멤버다. 클래스가 dev->data에서 찾는다. */
 == members
     struct kw_drv_wait wait;
 == run
@@ -18,8 +19,10 @@ static int @NAME@_request(const struct kw_device *dev, struct kw_mmc_req *req)
     req->err = 0;
     memset(req->resp, 0, sizeof req->resp);
     if (req->flags & (KW_MMC_DATA_READ | KW_MMC_DATA_WRITE))
-        return KW_ENOTSUP;                  /* the invented block moves no data */
-    r = kw_mmc_pass(dev, req->opcode);      /* before the first register, in request, set_ios and hw_reset: only the subsystem comes in */
+        return KW_ENOTSUP;                  /* the invented block moves no data / 가상의 블록은 데이터를 옮기지 않는다. */
+    r = kw_mmc_pass(dev, req->opcode);      /* before the first register, in request, set_ios and hw_reset: only the subsystem comes in
+                                             * request, set_ios, hw_reset에서 첫 레지스터 접근 전에 하위 시스템만 진입하게
+                                             * 한다. */
     if (r != KW_OK) {
         req->err = KW_MMC_ERR_HOST;
         return r;
@@ -33,7 +36,13 @@ static int @NAME@_request(const struct kw_device *dev, struct kw_mmc_req *req)
      *     not confirmed: handler masked, clocks off, kw_mmc_host_stuck(dev, <the bus clock is off>, req->flags),
      *     kw_dma_unmap() only if that clock is off, req->err |= KW_MMC_ERR_HOST, return KW_ENODEV.
      * From then on, while d->host.stuck is not 0, no register is touched: request, set_ios and hw_reset return
-     * KW_ENODEV first of all, card_busy 0, probe and resume KW_EIO. */
+     * KW_ENODEV first of all, card_busy 0, probe and resume KW_EIO.
+     * 자체 DMA가 버퍼를 잡고 있는 호스트(KW_CFG_MMC_DMA)는 요청 실패 시 다음 순서로 마무리한다. DMA를 끄고 리셋한 뒤 리셋
+     * 비트가 0으로 읽힐 때까지 기다리고 절대 0이 아닌 레지스터를 읽는다. 확인되면 kw_dma_unmap()을 호출하고 오류를 반환한다.
+     * 확인되지 않으면 핸들러를 막고 클록을 끈 뒤 kw_mmc_host_stuck(dev, <버스 클록 꺼짐 여부>, req->flags)를 호출한다. 버스
+     * 클록이 꺼졌을 때만 kw_dma_unmap()을 호출하고 req->err |= KW_MMC_ERR_HOST를 설정한 뒤 KW_ENODEV를 반환한다. 이후
+     * d->host.stuck이 0이 아닌 동안은 어떤 레지스터도 건드리지 않는다. request, set_ios, hw_reset은 즉시 KW_ENODEV,
+     * card_busy는 0, probe와 resume은 KW_EIO를 반환한다. */
     return r;
 }
 
@@ -71,23 +80,27 @@ struct kw_mmc_ops
   CONFIG KW_CFG_EMMC=1
 == probe
     struct @NAME@_data *d = dev->data;
-    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);     /* first in probe() and resume(): only the driver core starts a host */
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);     /* first in probe() and resume(): only the driver core starts a host
+                                                      * probe()와 resume()에서 가장 먼저 확인한다. 드라이버 코어만 호스트를
+                                                      * 시작한다. */
 
     if (r != KW_OK)
         return r;
     kw_mmc_host_init(dev);
     d->host.f_max = 25000000u;
     d->host.max_blocks = 1;
-    return @NAME@_hw_init(dev);             /* a real host ends with kw_emmc_attach(dev), here and in resume() */
+    return @NAME@_hw_init(dev);             /* a real host ends with kw_emmc_attach(dev), here and in resume()
+                                             * 실제 호스트는 여기와 resume() 끝에 kw_emmc_attach(dev)를 호출한다. */
 == resume
     int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
 
     return r == KW_OK ? @NAME@_hw_init(dev) : r;
 == suspend
-    int r = kw_mmc_host_lock(dev);          /* waits for the command that runs */
+    int r = kw_mmc_host_lock(dev);          /* waits for the command that runs / 진행 중인 명령이 끝나기를 기다린다. */
 
     if (r != KW_OK)
-        return r;                           /* a real host calls kw_emmc_detach(dev, 1) here, before it switches off */
+        return r;                           /* a real host calls kw_emmc_detach(dev, 1) here, before it switches off
+                                             * 실제 호스트는 끄기 전에 여기서 kw_emmc_detach(dev, 1)을 호출한다. */
     @NAME@_off(dev);
     kw_mmc_host_unlock(dev);
     return KW_OK;
@@ -102,7 +115,8 @@ static void test_class(void)
     CHECK(kw_mmc_owner_set_ios(DEV, &ios) == KW_OK && ((struct kw_mmc_host *)DEV->data)->actual_hz == 400000u);
     CHECK(kw_mmc_owner_request(DEV, &req) == KW_OK && req.resp[0] == 0x900u);
     CHECK(!kw_mmc_owner_busy(DEV));
-    CHECK(((const struct kw_mmc_ops *)DEV->api)->set_ios(DEV, &ios) == KW_EGUARD);      /* nobody comes in but through the door */
+    CHECK(((const struct kw_mmc_ops *)DEV->api)->set_ios(DEV, &ios) == KW_EGUARD);      /* nobody comes in but through the door
+         * 지정된 진입점을 통해서만 들어온다. */
     CHECK(((const struct kw_mmc_ops *)DEV->api)->request(DEV, &req) == KW_EGUARD && req.err == KW_MMC_ERR_HOST);
     kw_mmc_host_unlock(DEV);
 }

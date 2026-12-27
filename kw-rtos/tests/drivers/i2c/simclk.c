@@ -1,4 +1,5 @@
-/* Clock controller of the bus tests: counters instead of gates. */
+/* Clock controller of the bus tests: counters instead of gates.
+ * 버스 테스트의 클록 컨트롤러다. 게이트 대신 카운터를 쓴다. */
 #include "simclk.h"
 #include <kw/drivers/clock.h>
 #include <kw/dtcfg/simclk.h>

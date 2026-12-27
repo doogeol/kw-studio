@@ -16,6 +16,7 @@ from fnmatch import fnmatchcase
 
 END_RECORD = '.romend'
 SECTIONS = ('.vectors', '.text', '.rodata', '.data', END_RECORD)       # what takes room in the ROM
+    # ROM에서 공간을 차지하는 항목
 
 
 def read_map(text):
@@ -24,11 +25,13 @@ def read_map(text):
     if head not in text:
         raise ValueError('this is no map file of GNU ld')
     # A long section name stands alone in its line: join it with the next one.
+    # 긴 섹션 이름은 한 줄을 혼자 차지하므로 다음 행과 합친다.
     body = re.sub(r'^( ?[.\w][^\s]*)\n +(0x)', r'\1 \2', text[text.index(head):], flags=re.M)
     outs, items, pad, cur = {}, [], 0, None
     for line in body.splitlines():
         m = re.match(r'(\.\S+)(?:\s+0x([0-9a-f]+)\s+0x([0-9a-f]+))?', line)
         if m:                                           # an output section starts in the first column
+                                                        # 출력 섹션은 첫 열에서 시작한다
             cur = m[1] if m[1] in SECTIONS else None
             if cur:
                 outs[cur] = (int(m[2] or '0', 16), int(m[3] or '0', 16))
@@ -94,6 +97,7 @@ def check(map_text, budget_text, limit, gate):
             errors.append('part "%s" has %d bytes, its budget is %d' % (part, n, most))
     total = sum(size for _, size in outs.values())
     # Gaps between two sections count too: what matters is where the last byte in front of the end record lies.
+    # 끝 레코드 앞 마지막 바이트의 위치가 중요하므로 섹션 사이의 간격도 센다.
     start = outs['.vectors'][0] if '.vectors' in outs else 0
     top = max((a + n for s, (a, n) in outs.items() if n and s not in (END_RECORD, '.data')), default=start) - start
     gaps = top + outs.get(END_RECORD, (0, 0))[1] - total

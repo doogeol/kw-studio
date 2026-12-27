@@ -1,4 +1,5 @@
-/* Every option of component diag is on: the start of the component, its shell commands, and what the shell offers for them. */
+/* Every option of component diag is on: the start of the component, its shell commands, and what the shell offers for them.
+ * diag 구성 요소의 모든 옵션을 켜고 초기화, 셸 명령, 이를 위해 셸이 제공하는 기능을 시험한다. */
 #include <stdlib.h>
 #include <kw/boot.h>
 #include <kw/counters.h>
@@ -15,14 +16,16 @@
 #include "../../../subsys/diag/diag.h"
 #include "kw_test.h"
 
-/* ---- stand-ins for the boot information ------------------------------------------------------------- */
+/* ---- stand-ins for the boot information -------------------------------------------------------------
+ * 부트 정보 대체 구현 */
 static uint32_t request;
 const struct kw_boot_info *kw_boot_info(void) { return NULL; }
 uint32_t kw_boot_cores(void) { return KW_CFG_NUM_CORES; }
 uint32_t kw_boot_request_bits(void) { return request; }
 void kw_boot_reset(void) { abort(); }
 
-/* ---- a stream that keeps the output and how it came ------------------------------------------------ */
+/* ---- a stream that keeps the output and how it came ------------------------------------------------
+ * 출력 내용과 출력 방식을 보관하는 스트림 */
 static char out[1024];
 static uint32_t out_len, writes;
 
@@ -72,18 +75,21 @@ static uint32_t count(const char *in, const char *what)
     return n;
 }
 
-/* ---- tests ----------------------------------------------------------------------------------------- */
+/* ---- tests -----------------------------------------------------------------------------------------
+ * 테스트 */
 static void test_diag_init(void)
 {
     char line[16];
     const char *o;
 
     begin(1);
-    CHECK(kw_shell_exec(&shell, strcpy(line, "version")) == KW_EINVAL);     /* nobody has registered it */
+    CHECK(kw_shell_exec(&shell, strcpy(line, "version")) == KW_EINVAL);     /* nobody has registered it
+         * 아직 아무도 등록하지 않았다 */
     CHECK(kw_log_level == 0 && kw_diag_init() == KW_RECOVERY_NORMAL && kw_log_level == KW_CFG_LOG_LEVEL);
     o = type("help\n");
     CHECK(strstr(o, "version") && strstr(o, "status") && strstr(o, "log") && strstr(o, "crash") && strstr(o, "reset"));
-    CHECK(kw_diag_init() == KW_RECOVERY_NORMAL);            /* the commands stay registered once */
+    CHECK(kw_diag_init() == KW_RECOVERY_NORMAL);            /* the commands stay registered once
+                                                             * 명령은 한 번만 등록된 상태를 유지한다 */
     CHECK(count(type("help\n"), "reset") == 1);
     CHECK(kw_build_word() == 0x1d010203u && kw_build_id() == __kw_build_id);
 }
@@ -94,7 +100,7 @@ static void test_shell_write(void)
 
     begin(1);
     kw_shell_write(&shell, line, sizeof(line) - 1u);
-    CHECK(strcmp(out, line) == 0 && writes == 1);           /* one piece, no carriage return */
+    CHECK(strcmp(out, line) == 0 && writes == 1);           /* one piece, no carriage return / 캐리지 리턴 없이 한 번에 보낸다 */
     kw_shell_puts(&shell, "x\n");
     CHECK(writes == 1 && strcmp(out + sizeof(line) - 1u, "x\r\n") == 0);
     begin(0);
@@ -102,7 +108,8 @@ static void test_shell_write(void)
     CHECK(strcmp(out, line) == 0 && writes == 0);
 }
 
-/* A command that receives, and one that runs another command and feeds it. */
+/* A command that receives, and one that runs another command and feeds it.
+ * 입력을 받는 명령과 다른 명령을 실행해 입력을 전달하는 명령. */
 static uint8_t got[64];
 static uint32_t got_len, ends;
 static int write_fails_at = -1, end_result, last_complete;
@@ -172,23 +179,27 @@ static void test_shell_receive(void)
     CHECK(got_len == 10 && ends == 1 && last_complete == 1 && outer_result == KW_OK);
     for (i = 0; i < got_len; i++)
         CHECK(got[i] == i);
-    CHECK(count(o, "kw> ") == 1 && strstr(o, "last\r\nkw> ") != NULL);      /* one prompt, behind the handler */
+    CHECK(count(o, "kw> ") == 1 && strstr(o, "last\r\nkw> ") != NULL);      /* one prompt, behind the handler
+         * 핸들러 뒤에 프롬프트 하나 */
 
     (void)transfer("outer\n", -1, KW_EVERSION);
     CHECK(outer_result == KW_EVERSION);
     (void)transfer("outer\n", 4, KW_OK);
-    CHECK(outer_result == KW_EIO && got_len == 10);         /* later bytes that went well do not hide it */
+    CHECK(outer_result == KW_EIO && got_len == 10);         /* later bytes that went well do not hide it
+                                                             * 뒤에 온 바이트를 정상 처리해도 앞선 오류는 숨기지 않는다 */
     (void)transfer("outer\n", 4, KW_EVERSION);
-    CHECK(outer_result == KW_EIO);                          /* the first error */
+    CHECK(outer_result == KW_EIO);                          /* the first error / 첫 오류 */
 
-    o = transfer("inner\n", -1, KW_OK);                     /* as ever: fed from outside, the shell prints the prompt */
+    o = transfer("inner\n", -1, KW_OK);                     /* as ever: fed from outside, the shell prints the prompt
+                                                             * 평소처럼 외부에서 입력을 주면 셸이 프롬프트를 출력한다 */
     CHECK(count(o, "kw> ") == 0 && kw_shell_receive_pending(&shell) == 10);
     o = type("0123456789");
     CHECK(count(o, "kw> ") == 1 && kw_shell_receive_pending(&shell) == 0 && kw_shell_receive_result(&shell) == KW_OK);
     CHECK(kw_shell_unregister(&inner) == KW_OK && kw_shell_unregister(&outer) == KW_OK);
 }
 
-/* One spelling for every compiler, types that are long on some, and all numbers of arguments. */
+/* One spelling for every compiler, types that are long on some, and all numbers of arguments.
+ * 모든 컴파일러에서 같은 표기를 사용한다. 일부 컴파일러에서 long인 타입과 가능한 모든 인수 개수를 시험한다. */
 KW_COUNTER(loops);
 
 static void test_macros(void)
@@ -211,7 +222,8 @@ static void test_macros(void)
     CHECK(loops == 2);
 }
 
-/* ---- the start after crashes -------------------------------------------------------------------------- */
+/* ---- the start after crashes --------------------------------------------------------------------------
+ * 크래시 이후 시동 */
 static uint32_t refused;
 static void note_refused(void *ctx, const char *path, int error, uint32_t key)
 {
@@ -222,7 +234,8 @@ static void note_refused(void *ctx, const char *path, int error, uint32_t key)
     refused++;
 }
 
-/* The modules of the start are left out after several crashes and when the request says so. */
+/* The modules of the start are left out after several crashes and when the request says so.
+ * 여러 번 크래시가 나거나 요청에서 지정하면 시동 모듈을 생략한다. */
 static void test_start_list(void)
 {
     static uint8_t mem[32 * 512];
@@ -253,7 +266,8 @@ static void test_start_list(void)
     CHECK(kw_fs_unmount(&fs) == KW_OK);
 }
 
-/* An application that has no table of its own. */
+/* An application that has no table of its own.
+ * 자체 표가 없는 애플리케이션. */
 static void test_default_policy(void)
 {
     CHECK(kw_recovery_rules[0].cause == KW_CRASH_FAULT_MODULE && kw_recovery_rules[0].action == KW_RECOVER_UNLOAD);

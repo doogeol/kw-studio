@@ -1,5 +1,7 @@
 /* PLACEHOLDER test chip "kwref_rv32": the memory map of kwref_arm with an RV32IMC core. It exists for the RISC-V drafts of
- * BL1 and is never a real part (chip ids 0x4B70..0x4B7F, contract 9.2). */
+ * BL1 and is never a real part (chip ids 0x4B70..0x4B7F, contract 9.2).
+ * 가상 테스트 칩 "kwref_rv32"는 kwref_arm의 메모리 맵에 RV32IMC 코어를 적용한 구성이다. BL1의 RISC-V 초안용이며 실제 부품이
+ * 아니다(칩 ID 0x4B70..0x4B7F, 규약 9.2). */
 #include <kwref_arm/soc.dtsi>
 
 / {
@@ -7,14 +9,16 @@
     kw,cpu-accept = <0x00010000>;
 };
 &cpus {
-    /delete-property/ kw,vector-relay;          /* the CPU has mtvec */
+    /delete-property/ kw,vector-relay;          /* the CPU has mtvec / CPU에 mtvec가 있다. */
     kw,cpu-kind = <0x10>;
-    kw,poll-cycles = <3>;                       /* estimate, low on purpose: a bound may only get longer */
+    kw,poll-cycles = <3>;                       /* estimate, low on purpose: a bound may only get longer
+                                                 * 일부러 낮게 잡은 추정치다. 시간 한도는 길어지기만 해야 한다. */
     kw,loop-cycles = <4>;
 };
 &cpu0 { compatible = "riscv"; };
 &soc {
-    sys: syscon@40050000 {                      /* writing 1 to its first register resets the system */
+    sys: syscon@40050000 {                      /* writing 1 to its first register resets the system
+                                                 * 첫 레지스터에 1을 쓰면 시스템이 리셋된다. */
         compatible = "kw,placeholder-sys";
         reg = <0x40050000 0x1000>;
     };

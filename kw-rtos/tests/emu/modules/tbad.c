@@ -1,4 +1,5 @@
-/* Imports two functions that only the firmware of its SDK exports. The loader reports the first. */
+/* Imports two functions that only the firmware of its SDK exports. The loader reports the first.
+ * 자체 SDK의 펌웨어만 내보내는 함수 두 개를 가져온다. 로더는 첫 번째를 보고한다. */
 #include <kw/kw_module.h>
 #include "fwapi.h"
 

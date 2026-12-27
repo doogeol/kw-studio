@@ -1,7 +1,9 @@
 /*
  * What is closed for writing, on a NOR flash and on a RAM disk: boot slots at the places of the boot contract, a partition with
  * kw,guarded, a read-only one; beside them open ones and gaps. Behind boards/sim/board.dts and tests/drivers/spi/spi.overlay.dts.
- */
+ * NOR 플래시와 RAM 디스크에서 쓰기를 금지한 영역이다. 부트 규약 위치의 부트 slot, kw,guarded가 있는 파티션과 읽기 전용
+ * 파티션을 둔다. 옆에는 쓰기 가능한 파티션과 빈틈을 둔다. boards/sim/board.dts와 tests/drivers/spi/spi.overlay.dts 뒤에
+ * 적용한다. */
 / {
 	ramdisk0: ramdisk {
 		compatible = "kw,ramdisk";
@@ -13,7 +15,8 @@
 
 			partition@0 { label = "ram-open"; kw,index = <30>; reg = <0x0000 0x1000>; };
 			partition@1000 { label = "ram-closed"; kw,index = <31>; reg = <0x1000 0x1000>; kw,guarded; };
-			/* 0x2000 to 0x2FFF: nobody */
+			/* 0x2000 to 0x2FFF: nobody
+			 * 0x2000부터 0x2FFF까지는 소유자가 없다 */
 			partition@3000 { label = "ram-fixed"; kw,index = <32>; reg = <0x3000 0x1000>; read-only; };
 		};
 	};
@@ -24,7 +27,8 @@
 		compatible = "jedec,spi-nor";
 		reg = <0>;
 		spi-max-frequency = <50000000>;
-		kw,user-opcodes = <0x00052002>;		/* page program, erase of 4 KiB, status */
+		kw,user-opcodes = <0x00052002>;		/* page program, erase of 4 KiB, status
+                                                         * 페이지 프로그램, 4 KiB 지우기, 상태 */
 
 		partitions {
 			compatible = "fixed-partitions";
@@ -35,11 +39,13 @@
 			partition@10000 { label = "bl1-b"; kw,index = <2>; reg = <0x10000 0x10000>; };
 			partition@20000 { label = "fw-a"; kw,index = <3>; reg = <0x20000 0x70000>; };
 			partition@90000 { label = "fw-b"; kw,index = <4>; reg = <0x90000 0x70000>; };
-			/* 0x100000 to 0x10FFFF: nobody */
+			/* 0x100000 to 0x10FFFF: nobody
+			 * 0x100000부터 0x10FFFF까지는 소유자가 없다 */
 			partition@110000 { label = "factory"; kw,index = <20>; reg = <0x110000 0x10000>; kw,guarded; };
 			partition@120000 { label = "facts"; kw,index = <21>; reg = <0x120000 0x10000>; read-only; };
 			partition@130000 { label = "free"; kw,index = <22>; reg = <0x130000 0x10000>; };
-			/* 0x140000 to the end: nobody */
+			/* 0x140000 to the end: nobody
+			 * 0x140000부터 끝까지는 소유자가 없다 */
 		};
 	};
 };

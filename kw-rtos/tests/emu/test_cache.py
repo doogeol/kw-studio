@@ -84,6 +84,7 @@ buffer: .space 256
 
 
 # Every access mode has a decode cache of its own: name, code that enters the mode, options of the machine.
+# 접근 모드마다 별도 디코드 캐시가 있다. 이름, 모드 진입 코드, 머신 옵션 순이다.
 MODES = (("privileged", "", {}),
          ("unprivileged", "movs r0, #1\n    msr control, r0", {'unprivileged': True}),
          ("MPU on", "ldr r0, =0xE000ED94\n    movs r1, #5\n    str r1, [r0]", {'mpu': True}))
@@ -156,6 +157,7 @@ def test_reuse(group, out):
         rounds = advance(3000)
         group.check(rounds > 50 and not fetched, f"{what}: {len(fetched)} instructions decoded again in {rounds} rounds of a loop")
         machine.write16(elf.symbol("leaf"), 0x4770)         # BX lr, as before: the whole page is forgotten
+                                                            # 앞과 같은 BX lr이다. 페이지 전체를 캐시에서 버린다.
         rounds = advance(3000)
         group.check(rounds > 50 and len(set(fetched)) == len(fetched) == ncores * LOOP_INSTRUCTIONS,
                     f"{what}: {len(fetched)} instructions decoded in {rounds} rounds after a write to their page, not "
@@ -196,24 +198,30 @@ two_end:
     machine.write_bytes(RAM_CODE, code["two"])
     group.equal(cpu.call(RAM_CODE), 42, "cache (host): write_bytes over executed code")
     machine.write16(RAM_CODE + 2, 0x3050)               # ADDS r0, #80
+                                                        # ADDS r0, #80 명령
     group.equal(cpu.call(RAM_CODE), 82, "cache (host): write16 patches one instruction")
     machine.write8(RAM_CODE, 7)                         # MOVS r0, #7
+                                                        # MOVS r0, #7 명령
     group.equal(cpu.call(RAM_CODE), 87, "cache (host): write8 patches half an instruction")
     machine.write8(RAM_CODE + 1, 0x30)                  # the other half: ADDS r0, #7
+                                                        # 나머지 반쪽은 ADDS r0, #7이다.
     group.equal(cpu.call(RAM_CODE, 1), 88, "cache (host): write8 at an odd address")
     cpu.call(elf.symbol("poke8"), RAM_CODE + 1, 0x20)
     group.equal(cpu.call(RAM_CODE, 1), 87, "cache (guest): STRB at an odd address")
 
     # A BL that straddles two pages: PUSH {lr} at ..FC, BL at ..FE/..100, POP {pc} at ..102.
+    # BL이 두 페이지에 걸친다. ..FC에 PUSH {lr}, ..FE/..100에 BL, ..102에 POP {pc}가 있다.
     base = RAM_CODE + 0x100
     machine.write16(base - 4, 0xB500)
     machine.write16(base + 2, 0xBD00)
     machine.write_bytes(base + 0x10, code["one"])       # BL offset is relative to base + 2
+                                                        # BL 오프셋의 기준은 base + 2다.
     machine.write_bytes(base + 0x20, code["two"])
     for i, half in enumerate(bl(0x10 - 2)):
         machine.write16(base - 2 + 2 * i, half)
     group.equal(cpu.call(base - 4), 1, "cache (host): BL across a page boundary")
     machine.write16(base, bl(0x20 - 2)[1])              # only the second half, on the second page
+                                                        # 두 번째 페이지의 뒷부분만 해당한다.
     group.equal(cpu.call(base - 4), 42, "cache (host): rewriting the second half of a straddling BL")
     cpu.call(elf.symbol("poke16"), base, bl(0x10 - 2)[1])
     group.equal(cpu.call(base - 4), 1, "cache (guest): the same change made by a store instruction")
@@ -221,11 +229,16 @@ two_end:
 
     # Once more with a BL that is the only decoded instruction on both of its pages: it is called directly, and
     # its callees do not return to it, but through r5.  Both halves have to be watched.
+    # 두 페이지에서 유일하게 디코딩한 명령이 BL일 때 한 번 더 검사한다. BL을 직접 호출하며 호출된 함수들은 그곳으로 돌아오지 않고
+    # r5를 통해 반환한다. 양쪽 절반을 모두 감시해야 한다.
     base = RAM_CODE + 0x300
     callees = {base + 0x200: 1, base + 0x220: 2, base + 0x1220: 3}      # address -> result
+        # 주소별 결과
     for addr, result in callees.items():
         machine.write16(addr, 0x2000 | result)              # MOVS r0, #result
+                                                            # MOVS r0, #result 명령
         machine.write16(addr + 2, 0x4728)                   # BX r5
+                                                            # BX r5 명령
     poke16 = elf.symbol("poke16")
     first, second, third = (bl(addr - (base + 2)) for addr in callees)
     machine.write16(base - 2, first[0])
@@ -242,12 +255,15 @@ two_end:
         group.equal(cpu.call(base - 2), result, f"cache: a lone BL across a page boundary, {what}")
 
     # Replacing one function turns the page into plain RAM again; the others on it must be forgotten as well.
+    # 함수 하나를 교체하면 페이지가 다시 일반 RAM이 된다. 같은 페이지의 다른 함수도 캐시에서 버려야 한다.
     page = RAM_CODE + 0x800
     machine.write_bytes(page, code["one"])
     machine.write_bytes(page + 0x40, code["two"])
     group.equal((cpu.call(page), cpu.call(page + 0x40)), (1, 42), "cache: two functions on one page")
     cpu.call(poke16, page + 0x40, 0x2003)               # MOVS r0, #3
+                                                        # MOVS r0, #3 명령
     cpu.call(poke16, page, 0x2009)                      # MOVS r0, #9
+                                                        # MOVS r0, #9 명령
     group.equal((cpu.call(page), cpu.call(page + 0x40)), (9, 43), "cache: both are replaced by stores, one after the other")
 
 

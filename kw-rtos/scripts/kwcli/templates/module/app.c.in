@@ -3,7 +3,8 @@
 #include <kw/app.h>
 #include <kw/kw.h>
 
-/* The result is the exit code. */
+/* The result is the exit code.
+ * 결과가 종료 코드다. */
 static int @NAME@_main(int argc, char **argv)
 {
     (void)argv;

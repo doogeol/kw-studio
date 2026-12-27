@@ -33,13 +33,17 @@ import tempfile
 import time
 
 STEP, STEP_LIMIT = 0.5, 2.0             # seconds: length of a waiting step, and what one step counts at most
+                                        # 한 번 대기하는 시간과 한 번에 계산에 넣는 최대 시간(초)
 HARD_LIMIT = 4                          # times the limit of a test
+                                        # 테스트 제한 시간에 곱할 배수
 SUMMARY = re.compile(r'^(\d+) cores, (\d+) checks, (\d+) failures$')
 OWN_LIMIT = re.compile(r'^TIMEOUT: no end after \d+ s$')     # last line of a test that the harness has ended
+                                                             # 테스트 도구가 종료한 테스트의 마지막 줄
 
 
 def default_lock():
     # /tmp, not $TMPDIR: two terminals with different settings must meet at the same file
+    # 설정이 다른 두 터미널도 같은 파일을 써야 하므로 $TMPDIR 대신 /tmp를 쓴다.
     folder = '/tmp' if os.path.isdir('/tmp') else tempfile.gettempdir()
     return os.path.join(folder, f'kw-rtos-host-test-{os.getuid()}.lock')
 
@@ -63,6 +67,7 @@ def take_lock(path, limit):
             time.sleep(0.2)
             continue
         try:                                    # the file may have been replaced while we waited
+                                                # 기다리는 사이 파일이 교체됐을 수 있다.
             same = os.fstat(f.fileno()).st_ino == os.stat(path).st_ino
         except FileNotFoundError:
             same = False
@@ -111,6 +116,7 @@ def kill_group(pid):
     try:
         os.killpg(pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):       # macOS reports a group of zombies as EPERM
+                                                        # macOS에서는 좀비 프로세스 그룹에 EPERM을 반환한다.
         pass
 
 
@@ -118,13 +124,16 @@ def cpu_clock(pid):
     """A number that grows whenever the process uses CPU time; None if this system does not tell."""
     if sys.platform == 'darwin':
         info = (ctypes.c_uint64 * 64)()         # struct rusage_info_v0: 16 bytes of UUID, user time, system time, ...
+                                                # struct rusage_info_v0의 필드는 16바이트 UUID, 사용자 시간, 시스템 시간 등이다.
         if ctypes.CDLL(None).proc_pid_rusage(pid, 0, ctypes.byref(info)) == 0:
             return info[2] + info[3]
         return None
     try:
         with open(f'/proc/{pid}/stat', encoding='utf-8', errors='replace') as f:
             fields = f.read().rpartition(')')[2].split()        # the name in front may hold blanks
+                                                                # 맨 앞 이름에는 공백이 있을 수 있다.
         return int(fields[11]) + int(fields[12])                # utime, stime
+                                                                # 사용자 시간(utime)과 시스템 시간(stime)
     except (OSError, IndexError, ValueError):
         return None
 
@@ -146,6 +155,7 @@ def execute(exe, lock, limit, hard_limit):
                 child.returncode, cpu = os.waitstatus_to_exitcode(status), usage.ru_utime + usage.ru_stime
                 ended = time.monotonic()
             # the end of the test closes the pipe, which ends the waiting step at once
+            # 테스트가 끝나면 파이프가 닫혀 대기도 즉시 끝난다.
             wait = 0.05 if ended or not reading else STEP
             if not reading and not ended:
                 time.sleep(wait)
@@ -154,12 +164,14 @@ def execute(exe, lock, limit, hard_limit):
                 output.append(data)
                 reading = bool(data)
             elif ended:                                 # a process that the test left behind holds the pipe
+                                                        # 테스트가 남긴 프로세스가 파이프를 열어 두고 있다.
                 kill_group(child.pid)
                 reading = False
             if ended and not reading:
                 return child.returncode, b''.join(output).decode('utf-8', 'replace'), cpu, killed
             now = time.monotonic()
             if ended or killed or now - before < STEP:          # output ends a waiting step early: not a step yet
+                                                                # 출력이 들어오면 대기가 일찍 끝난다. 아직 한 단계로 세지 않는다.
                 continue
             last, clock, step, before = clock, cpu_clock(child.pid), min(now - before, STEP_LIMIT), now
             if not stopped:
@@ -173,6 +185,7 @@ def execute(exe, lock, limit, hard_limit):
                 kill_group(child.pid)
     finally:
         if child.returncode is None:                    # interrupted or an error of this script
+                                                        # 실행이 중단됐거나 이 스크립트에서 오류가 났다.
             kill_group(child.pid)
             child.wait()
         child.stdout.close()
@@ -203,6 +216,7 @@ def run(a):
         return 2
     finally:
         lock.close()                            # the last descriptor: the child is gone
+                                                # 마지막 디스크립터다. 자식 프로세스가 종료됐다.
     ran = time.monotonic() - start
     sys.stdout.write(output)
     problems, summary = judge(status, output, a.cores, a.expect, killed)
@@ -239,6 +253,7 @@ def main():
     a = p.parse_args()
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:          # nohup stays in force
+                                                                # nohup의 효과는 유지된다.
             signal.signal(number, end)
     sys.stdout.reconfigure(errors='replace')
     return run(a)

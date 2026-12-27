@@ -1,4 +1,5 @@
-/* Switches (TBB, TBH, comparisons), recursion, function pointers, conditional execution, varying stack frames. */
+/* Switches (TBB, TBH, comparisons), recursion, function pointers, conditional execution, varying stack frames.
+ * switch(TBB, TBH, 비교), 재귀, 함수 포인터, 조건부 실행, 크기가 달라지는 스택 프레임을 다룬다. */
 #include "out.h"
 
 static NOINLINE uint32_t dense(uint32_t n, uint32_t x)
@@ -23,7 +24,8 @@ static NOINLINE uint32_t dense(uint32_t n, uint32_t x)
 #define FAR(n) case n: h = mix(h, x + n); h = mix(h ^ n, x >> (n & 15)); h = mix(h + n, x * (n | 1)); \
     h = mix(h - n, x ^ (n << 8)); h = mix(h, x - 3 * n); break;
 
-static NOINLINE uint32_t large(uint32_t n, uint32_t x)      /* more code than the bytes of a TBB reach */
+static NOINLINE uint32_t large(uint32_t n, uint32_t x)      /* more code than the bytes of a TBB reach
+                                                             * TBB의 바이트 오프셋으로 갈 수 있는 범위보다 코드가 크다. */
 {
     uint32_t h = n;
     switch (n) {

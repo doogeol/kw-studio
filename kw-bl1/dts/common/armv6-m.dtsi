@@ -1,5 +1,7 @@
 /* Cortex-M0 and M0+ without a vector base register: exceptions reach BL1 through the relay word at the start of data RAM
- * (contract 5.5). A chip of this architecture that has the register deletes the property. */
+ * (contract 5.5). A chip of this architecture that has the register deletes the property.
+ * 벡터 기준 주소 레지스터가 없는 Cortex-M0과 M0+에서는 데이터 RAM 맨 앞의 중계 워드를 통해 예외가 BL1으로 전달된다(규약 5.5).
+ * 이 아키텍처에서 해당 레지스터가 있는 칩은 이 속성을 지운다. */
 / {
     cpus {
         kw,vector-relay;

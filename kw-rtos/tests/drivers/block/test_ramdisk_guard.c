@@ -1,8 +1,11 @@
 /* The guards of the RAM disk of kw/blockdev.h: nothing outside its memory is read or written, whatever is asked for, and every
- * layer does its part (kw/guard.h, kw_sweep.h). The memory lies between two fields of a pattern. No kernel, one thread. */
+ * layer does its part (kw/guard.h, kw_sweep.h). The memory lies between two fields of a pattern. No kernel, one thread.
+ * kw/blockdev.h의 RAM 디스크 보호 검사를 확인한다. 어떤 요청에도 메모리 범위 밖을 읽거나 쓰지 않아야 하며 모든 계층이 제
+ * 역할을 해야 한다(kw/guard.h, kw_sweep.h). 메모리 양쪽에 패턴을 채운 영역을 둔다. 커널 없이 스레드 하나를 쓴다. */
 #include <kw/kw.h>
 #include "kw_sweep.h"
-#include "../../../drivers/block/ramdisk.c"         /* compiled here: ram_at() cannot be reached through an entry that holds */
+#include "../../../drivers/block/ramdisk.c"         /* compiled here: ram_at() cannot be reached through an entry that holds
+                                                     * 진입 검사가 정상 동작하면 ram_at()까지 도달할 수 없어 여기서 컴파일한다. */
 
 KW_SWEEP_MAIN
 
@@ -22,7 +25,8 @@ static struct kw_guard_trip trip(void)
     kw_guard_get(&t);
     return t;
 }
-/* As after a reset. */
+/* As after a reset.
+ * 리셋 직후와 같은 상태 */
 static void forget(void)
 {
 #if KW_CFG_STORAGE_GUARD_LATCH
@@ -43,7 +47,8 @@ static void fresh(void)
     kw_sweep_begin(&medium);
 }
 
-/* op: READ, PROG or ERASE of ramdisk.c */
+/* op: READ, PROG or ERASE of ramdisk.c
+ * op는 ramdisk.c의 READ, PROG 또는 ERASE다. */
 static int ask(int op, uint32_t block, uint32_t off, uint32_t size)
 {
     return op == READ ? rd.dev.read(rd.dev.ctx, block, off, back, size) :
@@ -51,18 +56,22 @@ static int ask(int op, uint32_t block, uint32_t off, uint32_t size)
 }
 
 /* One request against a disk of n blocks of bs bytes in `real` bytes of memory. The result has to be KW_OK or `refusal`; 1: it
- * was, and nothing else has happened. */
+ * was, and nothing else has happened.
+ * real바이트 메모리 안에 bs바이트 블록 n개로 구성된 디스크에 한 번 요청한다. 결과는 KW_OK 또는 refusal이어야 한다. 결과가 맞고
+ * 다른 변화도 없으면 1이다. */
 static int request(int op, uint32_t block, uint32_t off, uint32_t size, uint32_t bs, uint32_t n, uint32_t real, int refusal)
 {
     const uint64_t at = (uint64_t)block * bs + off;
     int good = block < n && kw_sweep_in(off, size, bs) && kw_sweep_in(at, size, real), r;
 
     if (KW_SWEEP_MUTANT == 2 && (uint64_t)(uint32_t)at + size > real + FIELD)
-        return 1;                                   /* it would leave the arena and end the program */
+        return 1;                                   /* it would leave the arena and end the program
+                                                     * 할당 영역을 벗어나 프로그램이 종료될 것이다. */
     r = ask(op, block, off, size);
     if (r != KW_OK)
         return kw_sweep_refused(&medium, "ramdisk", block, off, size, op != READ) && !good && r == refusal;
-    if (kw_sweep_in(at, size, real)) {              /* what the numbers say, whether it was allowed or not */
+    if (kw_sweep_in(at, size, real)) {              /* what the numbers say, whether it was allowed or not
+                                                     * 허용 여부와 관계없이 숫자가 나타내는 값 */
         if (op == READ && memcmp(back, should + FIELD + at, size) != 0)
             kw_sweep_harm++;
         if (op == PROG)
@@ -76,7 +85,8 @@ static int request(int op, uint32_t block, uint32_t off, uint32_t size, uint32_t
     return kw_sweep_accepted(&medium, "ramdisk", block, off, size, op != READ) && good;
 }
 
-/* All operations with every number that breaks a check, on the disk in `rd`. Returns the number of wrong answers. */
+/* All operations with every number that breaks a check, on the disk in `rd`. Returns the number of wrong answers.
+ * rd의 디스크에서 검사 조건을 깨는 모든 수에 대해 모든 연산을 실행한다. 잘못된 응답 수를 반환한다. */
 static uint32_t sweep(uint32_t bs, uint32_t n, uint32_t real, int refusal)
 {
     static struct kw_sweep_set blocks, offs;
@@ -94,7 +104,8 @@ static uint32_t sweep(uint32_t bs, uint32_t n, uint32_t real, int refusal)
                 bad += !request(PROG, blocks.v[i], offs.v[j], offs.v[k], bs, n, real, refusal);
             }
     }
-    for (i = 0; i < 20000u; i++) {                  /* any numbers, half of them near the disk */
+    for (i = 0; i < 20000u; i++) {                  /* any numbers, half of them near the disk
+                                                     * 임의의 수를 쓰되 절반은 디스크 범위 근처로 정한다. */
         const uint32_t near = i & 1u, all = 0xFFFFFFFFu, block = kw_sweep_rnd(&seed) % (near ? 2u * n : all);
         const uint32_t off = kw_sweep_rnd(&seed) % (near ? 2u * bs : all), size = kw_sweep_rnd(&seed) % (near ? 2u * bs : all);
 
@@ -114,10 +125,13 @@ static void test_requests(void)
         fresh();
         CHECK(kw_ramdisk_init(&rd, arena + FIELD, bs * n, bs, n) == KW_OK);
         CHECK(sweep(bs, n, bs * n, KW_EINVAL) == 0u);
-        CHECK(kw_guard_seen[KW_GUARD_RAMDISK_L2] > 1000u);      /* the entry has refused them all, */
-        CHECK(trip().trips == 0u && kw_guard_seen[KW_GUARD_RAMDISK_L4] == 0u);          /* and nothing came behind it */
+        CHECK(kw_guard_seen[KW_GUARD_RAMDISK_L2] > 1000u);      /* the entry has refused them all,
+                                                                 * 진입 검사에서 모두 거부했다. */
+        CHECK(trip().trips == 0u && kw_guard_seen[KW_GUARD_RAMDISK_L4] == 0u);          /* and nothing came behind it
+             * 그 뒤까지 도달한 요청이 없다. */
     }
-    if (((KW_GUARD_MUT) & KW_GUARD_BIT(MEM_M1)) == 0u)              /* else nobody stops the read */
+    if (((KW_GUARD_MUT) & KW_GUARD_BIT(MEM_M1)) == 0u)              /* else nobody stops the read
+         * 그렇지 않으면 읽기를 막을 곳이 없다. */
         CHECK(rd.dev.read(rd.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL && rd.dev.prog(rd.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL);
 }
 
@@ -134,19 +148,22 @@ static void test_init(void)
         memset(&rd, 0x5A, sizeof rd);
         CHECK(kw_ramdisk_init(&rd, arena + FIELD, bad[i].mem, bad[i].bs, bad[i].n) == KW_EINVAL);
         if (rd.dev.read != ram_read) {
-            CHECK(rd.dev.block_count == 0x5A5A5A5Au);           /* not touched */
+            CHECK(rd.dev.block_count == 0x5A5A5A5Au);           /* not touched / 건드리지 않았다. */
             continue;
         }
-        (void)sweep(bad[i].bs, bad[i].n, bad[i].mem, KW_EINVAL);        /* the first layer is missing: the last one holds */
+        (void)sweep(bad[i].bs, bad[i].n, bad[i].mem, KW_EINVAL);        /* the first layer is missing: the last one holds
+             * 첫 계층이 빠져도 마지막 계층에서 막는다. */
         forget();
     }
     CHECK(kw_ramdisk_init(&rd, NULL, 512, 512, 1) == KW_EINVAL);
     CHECK(kw_ramdisk_init(&rd, (void *)(UINTPTR_MAX - 100u), 512, 512, 1) == KW_EINVAL);
-    CHECK(kw_ramdisk_init(&rd, arena + FIELD, 1000, 512, 1) == KW_OK);          /* a rest behind the disk */
+    CHECK(kw_ramdisk_init(&rd, arena + FIELD, 1000, 512, 1) == KW_OK);          /* a rest behind the disk
+         * 디스크 뒤의 남은 공간 */
     CHECK(sweep(512, 1, 512, KW_EINVAL) == 0u);
 }
 
-/* The last check alone, with the numbers that the entry never lets through. */
+/* The last check alone, with the numbers that the entry never lets through.
+ * 진입 검사가 절대 통과시키지 않는 값으로 마지막 검사만 실행한다. */
 static void test_issue(void)
 {
     static struct kw_sweep_set blocks, offs;
@@ -174,7 +191,8 @@ static void test_issue(void)
 }
 
 #if KW_CFG_STORAGE_GUARD > 1
-/* Something has written over the plain limits. The entry lets everything through; the sealed copy does not. */
+/* Something has written over the plain limits. The entry lets everything through; the sealed copy does not.
+ * 누군가 일반 제한값을 덮어썼다. 진입 검사에서는 모두 통과하지만 봉인된 복사본에서 막는다. */
 static void test_wild_write(void)
 {
     fresh();
@@ -183,7 +201,8 @@ static void test_wild_write(void)
     if (KW_CFG_STORAGE_GUARD_LATCH) {
         CHECK(rd.dev.erase(rd.dev.ctx, 2) == KW_OK && rd.dev.prog(rd.dev.ctx, 0, 0, data, 16) == KW_OK);
         CHECK(rd.dev.erase(rd.dev.ctx, 3) == KW_EGUARD && trip().site == KW_GUARD_SITE_RAMDISK && trip().start == 1536u);
-        /* From now on nobody writes, not even what was right; reads go on. */
+        /* From now on nobody writes, not even what was right; reads go on.
+         * 이제 올바른 요청까지 모든 쓰기를 막는다. 읽기는 계속한다. */
         kw_sweep_begin(&medium);
         CHECK(rd.dev.erase(rd.dev.ctx, 2) == KW_EGUARD && rd.dev.prog(rd.dev.ctx, 0, 0, data, 16) == KW_EGUARD);
         CHECK(memcmp(arena, should, sizeof arena) == 0 && trip().trips == 1u && kw_guard_seen[KW_GUARD_LATCH] == 2u);
@@ -191,7 +210,8 @@ static void test_wild_write(void)
         kw_sweep_begin(&medium);
     }
     forget();
-    CHECK(rd.dev.read(rd.dev.ctx, 1u << 23, 0, back, 16) == KW_EGUARD);     /* wraps to block 0 */
+    CHECK(rd.dev.read(rd.dev.ctx, 1u << 23, 0, back, 16) == KW_EGUARD);     /* wraps to block 0
+         * 값이 넘쳐 블록 0으로 돌아간다. */
     CHECK(rd.dev.read(rd.dev.ctx, 3, 0, back, 16) == KW_EGUARD && trip().trips == 2u);
 }
 
@@ -216,7 +236,8 @@ static void test_broken_seal(void)
 }
 #endif
 
-/* A read whose destination is the running firmware; a write from there is fine. */
+/* A read whose destination is the running firmware; a write from there is fine.
+ * 실행 중인 펌웨어를 목적지로 하는 읽기다. 펌웨어에서 가져와 쓰는 것은 허용한다. */
 static void test_dest(void)
 {
     static uint8_t program[1024];

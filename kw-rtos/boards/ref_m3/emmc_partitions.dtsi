@@ -1,13 +1,13 @@
-/*
- * The partitions of the eMMC, included in the card node below the host: by this board and by a derived board with another
- * host (ref_m3_s). reg is in bytes, multiples of 512.
- *
- * Slots 1 to 4 (kw,index) lie in the boot areas, and their places and sizes are those of the boot contract: the ROM and the
- * updater accept no other. They need boot areas of 512 KiB each.
- */
-		partitions {			/* user area */
+/* The partitions of the eMMC, included in the card node below the host: by this board and
+ * by a derived board with another host (ref_m3_s). reg is in bytes, multiples of 512. Slots
+ * 1 to 4 (kw,index) lie in the boot areas, and their places and sizes are those of the boot
+ * contract: the ROM and the updater accept no other. They need boot areas of 512 KiB each.
+ * 이 보드와 다른 호스트를 쓰는 파생 보드(ref_m3_s)가 호스트 아래 카드 노드에 포함하는 eMMC
+ * 파티션이다. reg는 512의 배수인 바이트 단위다. slot 1~4(kw,index)는 부트 영역에 있으며 부팅
+ * 계약의 위치와 크기를 따라야 ROM과 업데이터가 허용한다. 부트 영역은 각각 512 KiB가 필요하다. */
+		partitions {			/* user area / 사용자 영역 */
 			compatible = "fixed-partitions";
-			#address-cells = <2>;	/* two cells: a partition may lie above 4 GiB */
+			#address-cells = <2>;	/* two cells: a partition may lie above 4 GiB / 파티션이 4 GiB 위에 있을 수 있어 셀 두 개를 쓴다. */
 			#size-cells = <2>;
 
 			partition@100000 {
@@ -17,7 +17,7 @@
 			};
 		};
 
-		partitions-boot1 {		/* boot area 1 */
+		partitions-boot1 {		/* boot area 1 / 부팅 영역 1 */
 			compatible = "fixed-partitions";
 			#address-cells = <1>;
 			#size-cells = <1>;
@@ -35,7 +35,7 @@
 			};
 		};
 
-		partitions-boot2 {		/* boot area 2 */
+		partitions-boot2 {		/* boot area 2 / 부팅 영역 2 */
 			compatible = "fixed-partitions";
 			#address-cells = <1>;
 			#size-cells = <1>;

@@ -40,6 +40,7 @@ def make(chip, version, size, confirm_line, trial_bits, board=0, min_bl1=0):
     if len(payload) > size:
         sys.exit(f"the program has {len(payload)} bytes, --size is {size}")
     value = version                                      # filler that differs from build to build: every block is worth a check
+                                                         # 빌드마다 다른 값으로 채워 모든 블록을 검사할 의미가 있게 한다.
     while len(payload) < size:
         value = value * 1664525 + 1013904223 & 0xFFFFFFFF
         payload += (value >> 16 & 0xFF).to_bytes(1, "little")

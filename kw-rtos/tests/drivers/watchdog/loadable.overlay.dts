@@ -1,6 +1,6 @@
 /*
  * A watchdog whose driver arrives at run time.
- */
+ * 실행 중에 드라이버가 들어오는 watchdog */
 &bus {
 	mod0: mod0 { compatible = "kw,sim-wdmod"; };
 };

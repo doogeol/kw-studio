@@ -1,6 +1,9 @@
 /* Library code that is not part of this project - the soft-float routines of libgcc, and newlib with its Cortex-M0
  * assembler versions of memcpy() and friends - against the libraries of the host.  Only operations with one correct
- * result are used: IEEE 754 arithmetic, square root, conversions, exact functions, correctly rounded text. */
+ * result are used: IEEE 754 arithmetic, square root, conversions, exact functions, correctly rounded text.
+ * 외부 라이브러리 코드를 호스트 라이브러리와 비교한다. libgcc의 소프트웨어 부동소수점 루틴과 memcpy() 등의 Cortex-M0 어셈블리
+ * 구현을 포함한 newlib가 대상이다. 정답이 하나인 연산만 쓴다. IEEE 754 산술, 제곱근, 변환, 결과가 정확한 함수, 올바르게
+ * 반올림한 텍스트다. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -57,7 +60,7 @@ static const uint64_t doubles[] = {
 
 static void arithmetic(double a, double b, float x, float y)
 {
-    volatile double p = a, q = b;               /* no evaluation by the compiler */
+    volatile double p = a, q = b;               /* no evaluation by the compiler / 컴파일러가 미리 계산하지 못하게 한다. */
     volatile float s = x, t = y;
     mix_d(p + q); mix_d(p - q); mix_d(p * q); mix_d(p / q);
     mix_f(s + t); mix_f(s - t); mix_f(s * t); mix_f(s / t);
@@ -85,7 +88,8 @@ static void test_float(void)
         hash = 0;
         for (int i = 0; i < 60; i++) {
             uint64_t a = (uint64_t)rnd() << 32 | rnd(), b = (uint64_t)rnd() << 32 | rnd();
-            if (i & 1)                          /* exponents close together: rounding, cancellation */
+            if (i & 1)                          /* exponents close together: rounding, cancellation
+                                                 * 지수가 비슷한 경우 반올림과 상쇄를 확인한다. */
                 b = (a & 0x7FF0000000000000) + ((uint64_t)(rnd() % 5) << 52) + (b & 0x800FFFFFFFFFFFFF);
             arithmetic(d_of(a), d_of(b), f_of((uint32_t)a), f_of((uint32_t)(b >> 7)));
         }

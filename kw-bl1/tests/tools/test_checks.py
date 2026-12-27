@@ -22,6 +22,7 @@ from elfmake import make_elf                                    # noqa: E402
 
 CMAKE = shutil.which('cmake')
 TOPS = ('arch', 'boards', 'cmake', 'drivers', 'dts', 'include', 'lib', 'soc', 'subsys')       # what check_names.py reads
+    # check_names.py가 읽는 내용
 
 
 class Size(unittest.TestCase):
@@ -95,8 +96,11 @@ class Instructions(unittest.TestCase):
     def test_right(self):
         self.assertEqual(self.errors('v6m', 0x4770, 0xF000, 0xF801, 0xF380, 0x8808, 0xF3EF, 0x8010, 0xF3BF, 0x8F4F,
                                      0xF3BF, 0x8F5F, 0xF3BF, 0x8F6F, 0xB672), [])                   # cpsid i
+                                         # cpsid i 명령
         self.assertEqual(self.errors('v7m', 0xE92D, 0x4FF0, 0xF8D3, 0x2000, 0xFBB0, 0xF0F1), [])    # push.w, ldr.w, udiv
+            # push.w, ldr.w, udiv 명령
         self.assertEqual(self.errors('rv32', 0x2573, 0x3050, 0x8082), [])                           # csrr a0, mtvec; ret
+            # csrr a0, mtvec 뒤에 ret 실행
 
     def test_forbidden_on_every_cortex_m(self):
         for arch in ('v6m', 'v7m'):
@@ -110,11 +114,14 @@ class Instructions(unittest.TestCase):
     def test_missing_instructions(self):
         for code in ((0xF8D3, 0x2000), (0xFBB0, 0xF0F1), (0xE92D, 0x4FF0), (0xF44F, 0x7000), (0xF000, 0x8001)):
             self.assertIn('no ARMv6-M', self.errors('v6m', *code)[0])                               # b.w too
+                # b.w도 포함한다.
         for code in ((0xEE00, 0x0A10), (0xED2D, 0x8B02)):                                           # vmov, vpush
+            # vmov, vpush 명령
             self.assertIn('FPU', self.errors('v7m', *code)[0])
 
     def test_riscv(self):
         for word in (0x00000073, 0x00100073, 0x10500073, 0x30200073, 0x30046073, 0x30429073):       # ... csrsi mstatus; csrw mie
+            # 앞선 명령 뒤에 csrsi mstatus와 csrw mie를 실행한다.
             self.assertEqual(len(self.errors('rv32', word & 0xFFFF, word >> 16)), 1, hex(word))
         self.assertEqual(len(self.errors('rv32', 0x9002)), 1)
 
@@ -245,6 +252,7 @@ class Names(unittest.TestCase):
         for name in ('d_base', 'pro', 'car', 'mini'):
             self.assertEqual(self.errors('boards/%s/board.cmake' % name, None, board), [], name)
         errors = self.errors('boards/core/board.cmake', None, board)                    # as in mmc_core.c
+            # mmc_core.c와 같다.
         self.assertTrue(errors and all('name "core" of a chip or board, a directory of soc/ or boards/' in e for e in errors), errors)
         for text in ('kwref_arm_early_init();', 'BOARD_REF_M0_H', 'x-ref_m0.dts'):
             errors = self.errors('subsys/boot/bl1_medium.c', '#include <kw/bl1.h>\n', '#include <kw/bl1.h>\n/* %s */\n' % text)

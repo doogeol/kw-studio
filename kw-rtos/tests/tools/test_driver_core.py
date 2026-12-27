@@ -15,6 +15,7 @@ import dt_run                                                                   
 SOURCES = ('drivers/core/kw_device.c', 'drivers/core/kw_irq.c')
 MODULES = ('-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1')
 PROGRAMS = ('-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=0')          # programs, but no loadable driver
+    # 프로그램은 있지만 로드 가능한 드라이버는 없다.
 NO_MODULES = ('-DKW_CFG_MODULES=0', '-DKW_CFG_DRIVER_MODULES=0')
 cores = headers.cores
 
@@ -67,6 +68,7 @@ class Core(headers.Compile):
         self.rejected('cortex-m3', SOURCES[0], 'KW_CFG_IRQ_CORE != 0: early devices are probed on the boot core',
                       *builtin, *other_core)
         self.both('cortex-m3', *empty, *other_core)                             # no early device
+            # 조기 초기화 장치가 없다.
         self.both('cortex-m3', *builtin, *other_core, '-DKW_CFG_DRIVER_MODEL=0', '-DKW_CFG_DRIVER_MODULES=0')
         self.rejected('cortex-m3', SOURCES[0], 'has devices for loadable drivers', *loadable, *PROGRAMS)
 
@@ -100,9 +102,11 @@ class Core(headers.Compile):
         for kind in ('rv32imc', 'host'):
             self.accepted(kind, SOURCES[1], *two, *NO_MODULES, '-DKW_CFG_HANDLER_STACK_SIZE=512')
         # without the driver model there is no handler of a device
+        # 드라이버 모델이 없으면 장치 핸들러도 없다.
         self.accepted('cortex-m3', SOURCES[1], *two, '-DKW_CFG_DRIVER_MODEL=0', *NO_MODULES, '-DKW_CFG_HANDLER_STACK_SIZE=512')
 
     # Bytes of code of kw_device.c and kw_irq.c (GCC 13.3, -Os, one core, ref_m3 with one loadable driver).
+    # kw_device.c와 kw_irq.c의 코드 바이트 수다(GCC 13.3, -Os, 코어 하나, 로드 가능한 드라이버 하나를 둔 ref_m3).
     FUNCTIONS = {
         'cortex-m0': {'kw_dev_init': 84, 'start_one': 104, 'deps_ready': 64, 'kw_dev_get': 64, 'kw_dev_get_from': 112,
                       'kw_dev_put': 44, 'kw_dev_put_from': 96, 'kw_dev_hold_mark': 96, 'kw_dev_purge': 96, 'kw_dev_cb_purge': 168,
@@ -114,6 +118,7 @@ class Core(headers.Compile):
                       'kw_driver_register': 264, 'unbind': 444, 'kw_drv_class_part': 52},
     }
     # no modules; modules, but no loadable driver; both; no devices
+    # 모듈 없음, 모듈은 있고 로드 가능한 드라이버는 없음, 둘 다 있음, 장치 없음 순이다.
     TOTAL = {'cortex-m0': (970, 1636, 2470, 28), 'cortex-m3': (984, 1630, 2444, 24)}
 
     def test_sizes(self):

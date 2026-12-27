@@ -1,13 +1,17 @@
 /* A frame starts at any instruction of the soft stage between two entries of a standing list. The first entry takes longer
  * than soft_deadline, so the second one is always late: past the deadline of its own frame, or behind the start of the next.
- * It must never run. The runner, tests/emu/run_torn.py, raises the line of the source one instruction later in every round. */
+ * It must never run. The runner, tests/emu/run_torn.py, raises the line of the source one instruction later in every round.
+ * 상시 목록의 두 항목 사이에서 소프트 단계의 임의 명령을 실행할 때 프레임이 시작된다. 첫 항목이 soft_deadline보다 오래
+ * 걸리므로 두 번째 항목은 자기 프레임의 기한을 넘기거나 다음 프레임이 시작된 뒤라 항상 늦는다. 절대 실행되면 안 된다. 실행기
+ * tests/emu/run_torn.py가 회차마다 한 명령씩 늦춰 발생원 라인에 인터럽트를 발생시킨다. */
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 #include <kw/kw_trig.h>
 
-#define ROUNDS 160u             /* more than there are instructions between the two entries */
+#define ROUNDS 160u             /* more than there are instructions between the two entries / 두 항목 사이의 명령 수보다 많다 */
 
-/* `armed` is set by a round and cleared by the runner when it has raised the line. */
+/* `armed` is set by a round and cleared by the runner when it has raised the line.
+ * 회차마다 `armed`를 설정하고 실행기가 라인에 인터럽트를 발생시킨 뒤 지운다. */
 KW_USED volatile uint32_t failed_at, armed, rounds, ran, deadlines, drops;
 
 static kw_trig_t trig;
@@ -69,7 +73,7 @@ static void run(void *arg)
         armed = 1;
         kw_arch_irq_pend(KW_DT_SOURCE_IRQ);
         MUST(kw_trig_wait(&trig, n, 1000) == KW_OK);
-        armed = 0;                      /* the last rounds find no instruction left */
+        armed = 0;                      /* the last rounds find no instruction left / 마지막 몇 회에는 남은 명령이 없다 */
         MUST(kw_trig_wait(&trig, kw_trig_frame(&trig), 1000) == KW_OK);
     }
     MUST(ran == 0u && drops != 0u && deadlines != 0u);

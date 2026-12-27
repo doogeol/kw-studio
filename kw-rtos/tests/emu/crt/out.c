@@ -1,15 +1,18 @@
-/* Platform glue of the differential tests. */
+/* Platform glue of the differential tests.
+ * 차등 테스트의 플랫폼 연동 코드다. */
 #include "out.h"
 
 #ifdef __arm__
 
 void out_byte(uint8_t c)
 {
-    *(volatile uint32_t *)0x40000000 = c;       /* console DATA register */
+    *(volatile uint32_t *)0x40000000 = c;       /* console DATA register / 콘솔 DATA 레지스터 */
 }
 
 /* GCC emits calls to these even for freestanding code (structure copies, array initialisers).
- * NO_IDIOM keeps it from turning their loops into calls of themselves. */
+ * NO_IDIOM keeps it from turning their loops into calls of themselves.
+ * GCC는 독립 실행형 코드에서도 구조체 복사와 배열 초기화를 위해 이 함수들을 호출한다. NO_IDIOM은 함수 내부의 루프가 자기
+ * 자신을 호출하는 코드로 바뀌지 않게 한다. */
 #define NO_IDIOM __attribute__((optimize("no-tree-loop-distribute-patterns")))
 
 NO_IDIOM void *memcpy(void *dst, const void *src, size_t n)

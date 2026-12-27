@@ -2,7 +2,11 @@
  * Whichever way a write or an erase takes, it is refused with KW_EPERM and the device sees no command as long as it touches one of
  * them; opened, exactly that one can be written; and nothing else on the device is concerned. Of the slot that the system runs
  * from only the state block can be written, open or not. What is right is computed here from a table of its own. eMMC:
- * tests/drivers/mmc/test_emmc_guard.c. The kernel stand-in, one thread. */
+ * tests/drivers/mmc/test_emmc_guard.c. The kernel stand-in, one thread.
+ * NOR 플래시와 RAM 디스크의 쓰기 금지 영역(kw/guard.h)인 부트 slot, kw,guarded 및 읽기 전용 파티션을 검사한다. 쓰기나 지우기가
+ * 어떤 경로로든 금지 영역 하나에 걸치면 KW_EPERM으로 거부하고 장치에 명령을 보내지 않는다. 열면 해당 영역만 쓸 수 있고 장치의
+ * 다른 부분에는 영향이 없다. 시스템이 실행 중인 slot은 열었는지와 관계없이 상태 블록만 쓸 수 있다. 예상 결과는 여기서 자체
+ * 표로 계산한다. eMMC는 tests/drivers/mmc/test_emmc_guard.c 참조. 커널 대체 구현에서 스레드 하나를 쓴다. */
 #include <devicetree_generated.h>
 #include <kw/boot.h>
 #include <kw/drivers/block.h>
@@ -25,7 +29,8 @@ static int checks, failures;
 
 extern kw_atomic_t kw_guard_open_bits;
 
-/* ---- how the system was started ---- */
+/* ---- how the system was started ----
+ * 시스템 시동 방식 */
 static struct kw_boot_info boot;
 static int started;
 const struct kw_boot_info *kw_boot_info(void) { return started ? &boot : NULL; }
@@ -37,9 +42,11 @@ static void runs_from(uint32_t medium, uint32_t bl1, uint32_t fw)
     boot.fw_slot = (uint8_t)fw;
 }
 
-void kw_busy_wait(uint32_t us) { (void)us; }                /* of kw/spinor.h, which this test does not use */
+void kw_busy_wait(uint32_t us) { (void)us; }                /* of kw/spinor.h, which this test does not use
+                                                             * 이 테스트에서 쓰지 않는 kw/spinor.h의 정의 */
 
-/* ---- the devices ---- */
+/* ---- the devices ----
+ * 장치 */
 #define NOR  (&kw_dev_nor0)
 #define DISK (&kw_dev_ramdisk0)
 #define SIZE (1u << 22)
@@ -47,7 +54,8 @@ static struct nor_chip hw;
 static uint8_t array[SIZE], should[SIZE], disk_should[KW_CFG_RAMDISK_BYTES], data[0x30000], back[0x1000];
 static struct kw_sweep_medium flash = { array, should, SIZE, &hw.cycles, 0, 0 }, disk = { NULL, disk_should, sizeof disk_should, NULL, 0, 0 };
 
-/* ---- what is closed, in bytes ---- */
+/* ---- what is closed, in bytes ----
+ * 쓰기 금지 범위(바이트) */
 struct closed { const struct kw_device *dev; uint32_t lo, hi, id, slot, fixed; };
 static const struct closed areas[] = {
     { NOR,  0x000000, 0x010000, KW_GUARD_ID_BL1_A, 1, 0 },
@@ -60,7 +68,7 @@ static const struct closed areas[] = {
     { DISK, 0x3000, 0x4000, KW_GUARD_ID_RAM_FIXED, 0, 1 },
 };
 #define AREAS (sizeof areas / sizeof areas[0])
-static uint32_t opened;                                     /* bit i: areas[i] */
+static uint32_t opened;                                     /* bit i: areas[i] / 비트 i는 areas[i]다 */
 
 static int allowed(const struct kw_device *dev, uint64_t at, uint64_t len)
 {
@@ -89,11 +97,13 @@ static int set(uint32_t i, int open)
     return r;
 }
 
-/* ---- the ways to the medium ---- */
+/* ---- the ways to the medium ----
+ * 매체 접근 경로 */
 enum way { RAW, PART, PB, CMD, WAYS };
 enum { WRITE, ERASE };
 
-/* The partition that holds all of it, NULL: none does. */
+/* The partition that holds all of it, NULL: none does.
+ * 전체 범위가 들어가는 파티션이며 없으면 NULL이다. */
 static const struct kw_partition *holder(const struct kw_device *dev, uint32_t at, uint32_t len)
 {
     uint32_t i, unit = dev == NOR ? 1u : RAMDEV_BLOCK;
@@ -107,7 +117,8 @@ static const struct kw_partition *holder(const struct kw_device *dev, uint32_t a
     return NULL;
 }
 
-/* Writes or erases, and judges. 1: right. */
+/* Writes or erases, and judges. 1: right.
+ * 쓰거나 지운 뒤 판정한다. 1이면 올바른 결과다. */
 static int request(enum way way, const struct kw_device *dev, int op, uint32_t at, uint32_t len)
 {
     struct kw_sweep_medium *m = dev == NOR ? &flash : &disk;
@@ -116,7 +127,8 @@ static int request(enum way way, const struct kw_device *dev, int op, uint32_t a
     uint32_t i, unit = dev == NOR ? 1u : RAMDEV_BLOCK, reach = len, from = at, in;
     int r, good;
 
-    if (way == CMD) {                                       /* judged by the blocks of 64 KiB that it touches */
+    if (way == CMD) {                                       /* judged by the blocks of 64 KiB that it touches
+                                                             * 접근한 64 KiB 블록을 기준으로 판정한다 */
         from = at & ~0xFFFFu;
         reach = ((at + len + 0xFFFFu) & ~0xFFFFu) - from;
     }
@@ -152,7 +164,8 @@ static int request(enum way way, const struct kw_device *dev, int op, uint32_t a
     return kw_sweep_accepted(m, "closed", way << 8 | (uint32_t)op, at, len, 1) && good;
 }
 
-/* Around every border, by every way. */
+/* Around every border, by every way.
+ * 모든 경계 주변을 모든 경로로 시험한다. */
 static uint32_t sweep(void)
 {
     static const uint32_t nor_at[] = { 0x0, 0x10000, 0x20000, 0x90000, 0x100000, 0x110000, 0x120000, 0x130000, 0x140000, SIZE },
@@ -172,11 +185,13 @@ static uint32_t sweep(void)
             if (b == SIZE)
                 break;
             bad += !request(way, NOR, WRITE, b, 1) + !request(way, NOR, WRITE, b + 300u, 40) + !request(way, NOR, ERASE, b, 0x1000);
-            bad += !request(way, NOR, WRITE, b + 512u, 4) + !request(way, NOR, WRITE, b + 1020u, 4);       /* the state block of a slot */
+            bad += !request(way, NOR, WRITE, b + 512u, 4) + !request(way, NOR, WRITE, b + 1020u, 4);       /* the state block of a slot
+                 * slot의 상태 블록 */
             if (way != CMD)
                 bad += !request(way, NOR, WRITE, b + 511u, 4) + !request(way, NOR, WRITE, b + 1020u, 5) + !request(way, NOR, WRITE, b + 512u, 512);
         }
-    bad += !request(RAW, NOR, ERASE, 0x100000, 0x20000) + !request(RAW, NOR, WRITE, 0x10F000, 0x23000);     /* over a whole area */
+    bad += !request(RAW, NOR, ERASE, 0x100000, 0x20000) + !request(RAW, NOR, WRITE, 0x10F000, 0x23000);     /* over a whole area
+         * 영역 전체를 걸쳐서 */
     for (i = 0; i < sizeof disk_at / sizeof disk_at[0]; i++)
         for (way = 0; way < CMD; way++) {
             const uint32_t b = disk_at[i];
@@ -194,13 +209,13 @@ static void test_closed(void)
 {
     uint32_t i, k;
 
-    CHECK(sweep() == 0u);                                   /* closed from the start */
+    CHECK(sweep() == 0u);                                   /* closed from the start / 처음부터 쓰기 금지 */
     for (i = 0; i < AREAS; i++) {
         int r = set(i, 1);
 
         CHECK(r == (areas[i].fixed ? KW_EPERM : KW_OK));
         CHECK(sweep() == 0u);
-        for (k = i + 1u; k < AREAS && i == 2u; k++)         /* some at once */
+        for (k = i + 1u; k < AREAS && i == 2u; k++)         /* some at once / 여러 개를 동시에 */
             CHECK(set(k, 1) == (areas[k].fixed ? KW_EPERM : KW_OK));
         if (i == 2u)
             CHECK(sweep() == 0u);
@@ -210,7 +225,8 @@ static void test_closed(void)
     CHECK(sweep() == 0u && opened == 0u);
 }
 
-/* The slots that the system runs from, open and closed. */
+/* The slots that the system runs from, open and closed.
+ * 시스템이 실행 중인 slot을 연 상태와 닫은 상태에서 검사한다. */
 static void test_running(void)
 {
     uint32_t i;
@@ -222,10 +238,11 @@ static void test_running(void)
     CHECK(sweep() == 0u);
     CHECK(kw_guard_write(NOR, 0, 0x200, 512) == KW_OK && kw_guard_write(NOR, 0, 0x1FF, 1) == KW_EPERM && kw_guard_write(NOR, 0, 0x400, 1) == KW_EPERM);
     CHECK(kw_guard_write(NOR, 0, 0x90200, 4) == KW_OK && kw_guard_write(NOR, 0, 0x90000, 0x70000) == KW_EPERM);
-    CHECK(kw_guard_write(NOR, 0, 0x20000, 0x70000) == KW_OK);       /* the other firmware */
-    runs_from(KW_BOOT_MEDIUM_EMMC_BOOT, 1, 4);              /* another medium: no slot of this one */
+    CHECK(kw_guard_write(NOR, 0, 0x20000, 0x70000) == KW_OK);       /* the other firmware / 다른 펌웨어 */
+    runs_from(KW_BOOT_MEDIUM_EMMC_BOOT, 1, 4);              /* another medium: no slot of this one
+                                                             * 다른 매체이므로 이 매체의 slot은 해당하지 않는다 */
     CHECK(sweep() == 0u);
-    started = 0;                                            /* loaded by a debugger */
+    started = 0;                                            /* loaded by a debugger / 디버거로 적재했다 */
     CHECK(sweep() == 0u);
     for (i = 0; i < 4u; i++)
         (void)set(i, 0);
@@ -240,16 +257,20 @@ static void test_calls(void)
     CHECK(kw_guard_open(KW_DT_NUM_GUARDS, KW_GUARD_KEY(KW_DT_NUM_GUARDS)) == KW_EINVAL && kw_guard_open(0xFFFFFFFFu, KW_GUARD_KEY(0xFFFFFFFFu)) == KW_EINVAL);
     CHECK(kw_guard_open(KW_GUARD_ID_FACTS, KW_GUARD_KEY(KW_GUARD_ID_FACTS)) == KW_EPERM);
     CHECK(kw_guard_write(NOR, 0, 0x110000, 1) == KW_EPERM && kw_guard_write(NOR, 0, 0x110000, 0) == KW_OK);
-    CHECK(kw_guard_write(NOR, 1, 0x110000, 1) == KW_OK && kw_guard_write(DISK, 0, 0x110000, 1) == KW_OK);    /* another area, another device */
-    CHECK(kw_guard_write(NOR, 0, 0xFFFFFFF0u, 0x20) == KW_EPERM);           /* a range that goes round reaches the first slot */
+    CHECK(kw_guard_write(NOR, 1, 0x110000, 1) == KW_OK && kw_guard_write(DISK, 0, 0x110000, 1) == KW_OK);    /* another area, another device
+         * 다른 영역과 다른 장치 */
+    CHECK(kw_guard_write(NOR, 0, 0xFFFFFFF0u, 0x20) == KW_EPERM);           /* a range that goes round reaches the first slot
+         * 범위가 오버플로하면 첫 slot까지 닿는다 */
     for (i = 0; i < KW_DT_NUM_PARTITIONS; i++)
         CHECK(((kw_partitions[i].flags & KW_PART_GUARDED) != 0u) == (kw_guard_write(kw_storage[kw_partitions[i].storage], 0, kw_partitions[i].start, 1) == KW_EPERM));
-    kw_guard_close(id);                                     /* closed already, and one that does not exist */
+    kw_guard_close(id);                                     /* closed already, and one that does not exist
+                                                             * 이미 닫힌 것과 존재하지 않는 것 */
     kw_guard_close(KW_DT_NUM_GUARDS);
     kw_guard_close(0xFFFFFFFFu);
     CHECK(kw_guard_open(id, KW_GUARD_KEY(id)) == KW_OK && kw_guard_open(id, KW_GUARD_KEY(id)) == KW_OK);
     CHECK(kw_guard_write(NOR, 0, 0x110000, 0x10000) == KW_OK && kw_guard_write(NOR, 0, 0x10FFFF, 2) == KW_OK);
-    /* A word that nobody has written in this way: all closed. */
+    /* A word that nobody has written in this way: all closed.
+     * 이 방식으로 아무도 쓰지 않은 워드라면 모두 닫는다. */
     good = kw_guard_open_bits;
     for (i = 0; i < 32u; i++) {
         kw_guard_open_bits = good ^ 1u << i;
@@ -257,12 +278,14 @@ static void test_calls(void)
     }
     kw_guard_open_bits = 0xFFFFFFFFu;
     CHECK(kw_guard_write(NOR, 0, 0, 1) == KW_EPERM && kw_guard_open(KW_GUARD_ID_FW_A, KW_GUARD_KEY(KW_GUARD_ID_FW_A)) == KW_OK);
-    CHECK(kw_guard_write(NOR, 0, 0x20000, 1) == KW_OK && kw_guard_write(NOR, 0, 0x110000, 1) == KW_EPERM);      /* only the new one */
+    CHECK(kw_guard_write(NOR, 0, 0x20000, 1) == KW_OK && kw_guard_write(NOR, 0, 0x110000, 1) == KW_EPERM);      /* only the new one
+         * 새것만 해당한다 */
     kw_guard_close(KW_GUARD_ID_FW_A);
     CHECK(kw_guard_write(NOR, 0, 0x20000, 1) == KW_EPERM);
 }
 
-/* A file system on a closed partition cannot be made; on the opened one it lives, and closed again it can be read only. */
+/* A file system on a closed partition cannot be made; on the opened one it lives, and closed again it can be read only.
+ * 닫힌 파티션에는 파일 시스템을 만들 수 없다. 열면 동작하고 다시 닫으면 읽기만 가능하다. */
 static void test_file_system(void)
 {
     static kw_fs_t fs;
@@ -281,7 +304,9 @@ static void test_file_system(void)
 }
 
 /* The address of an erase or a program where the driver does not look for it: as data, or behind a byte too many. 0x140000 is open,
- * but in four bytes the chip reads it as 0x001400, the first boot slot. */
+ * but in four bytes the chip reads it as 0x001400, the first boot slot.
+ * 지우기나 프로그램 주소가 데이터로 오거나 바이트 하나가 더 앞에 있어 드라이버가 찾는 위치와 다르다. 0x140000은 열려 있지만
+ * 4바이트로 보내면 칩은 첫 부트 slot인 0x001400으로 읽는다. */
 static void test_hidden_address(void)
 {
     static uint8_t where[4] = { 0x02, 0x00, 0x00, 0x00 }, low[9 + 16];
@@ -299,7 +324,8 @@ static void test_hidden_address(void)
             flash.seen = hw.cycles;
             CHECK(kw_flash_cmd(NOR, &c) == KW_EINVAL && kw_sweep_refused(&flash, "hidden", op[i], n, 0, 1));
         }
-    /* An address on four or two lines of which the chip reads one: the data say the rest of it, here a closed slot. */
+    /* An address on four or two lines of which the chip reads one: the data say the rest of it, here a closed slot.
+     * 주소를 4개 또는 2개 라인에 보내는데 칩은 한 라인만 읽는다. 나머지 주소는 데이터가 채우며 여기서는 닫힌 slot을 가리킨다. */
     for (i = 0; i < 3u; i++) {
         const uint32_t four = i < 2u;
 
@@ -342,7 +368,9 @@ int main(void)
     test_closed();
     test_running();
     test_calls();
-    c.flags = 0;                                            /* also without the write enable, which may be left over from before */
+    c.flags = 0;                                            /* also without the write enable, which may be left over from before
+                                                             * 이전 쓰기 허용 상태가 남을 수 있으므로 쓰기 허용 명령 없이도
+                                                             * 시험한다 */
     flash.seen = hw.cycles;
     CHECK(kw_flash_cmd(NOR, &c) == KW_EPERM && kw_sweep_refused(&flash, "command", 0x20, 0x20000, 0, 1));
     test_hidden_address();

@@ -1,7 +1,8 @@
 /*
  * A DMA-250 for the controllers of spi.overlay.dts, which stands before this file: the combined line, the context memory tied
  * off, and one unit for each request.
- */
+ * 이 파일 앞에 오는 spi.overlay.dts의 컨트롤러에 DMA-250을 연결한다. 통합 라인을 쓰고 컨텍스트 메모리는 연결하지 않으며
+ * 요청마다 한 단위를 옮긴다. */
 &bus {
 	dma0: dma@20000 {
 		compatible = "arm,dma-250";
@@ -9,7 +10,8 @@
 		reg-names = "regs";
 		interrupts = <41 2>;
 		clocks = <&spiclk>;
-		#dma-cells = <2>;			/* channel, priority: 15 is the most urgent one */
+		#dma-cells = <2>;			/* channel, priority: 15 is the most urgent one
+                                                         * 채널과 우선순위. 15가 가장 높다. */
 	};
 };
 

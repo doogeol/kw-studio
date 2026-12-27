@@ -1,4 +1,5 @@
-/* See dmadev_model.h. */
+/* See dmadev_model.h.
+ * dmadev_model.h를 참고한다. */
 #include <string.h>
 #include "dmadev_model.h"
 
@@ -7,7 +8,8 @@ static void violation(struct dmadev_model *m, const char *what, uint32_t a, uint
     m->env->violation(m->env->host, what, a, b);
 }
 
-/* The levels of one direction. count: units in the receive FIFO, free places of the transmit FIFO. */
+/* The levels of one direction. count: units in the receive FIFO, free places of the transmit FIFO.
+ * 한 방향의 신호 레벨이다. count는 수신의 경우 FIFO에 든 단위 수이고 송신의 경우 FIFO의 빈자리 수다. */
 static void lines(struct dmadev_model *m, const struct dmadev_fifo *f, uint32_t count)
 {
     m->env->req_set(m->env->host, f->line, f->on && count >= m->threshold);
@@ -170,7 +172,8 @@ void dmadev_model_init(void *model, const struct kw_sim_env *env, const struct k
     m->rx.line = cfg->param[3];
     m->tx.line = cfg->param[4];
     m->singles = 1;
-    m->width = 4u;                  /* valid values, for a description that dmadev_shape() refuses */
+    m->width = 4u;                  /* valid values, for a description that dmadev_shape() refuses
+                                     * dmadev_shape()가 설명을 거부할 때 쓸 유효한 값 */
     m->depth = m->threshold = 1u;
     dmadev_shape(m, cfg->param[0], cfg->param[1], cfg->param[2]);
 }

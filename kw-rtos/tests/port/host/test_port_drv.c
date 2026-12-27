@@ -1,5 +1,6 @@
 /* The items of port_drv on the simulated cores, with a model behind the driver of every class, and with a chip that comes back
- * from a reset. */
+ * from a reset.
+ * 가상 코어에서 port_drv 항목을 검사한다. 각 클래스의 드라이버 뒤에 모델을 연결하고 리셋 후 다시 기동하는 칩을 쓴다. */
 #include "port_host.h"
 #include "clk_reg_model.h"
 #include "dw_mshc_model.h"
@@ -75,7 +76,8 @@ void kw_test_boot(void)
 
 void kw_test_area_init(void) { CHECK(kw_dev_init(1) == 0); }
 
-/* The wire from TX to RX: what has left comes back. */
+/* The wire from TX to RX: what has left comes back.
+ * TX와 RX를 연결해 내보낸 값이 돌아온다. */
 static void wire(void *arg)
 {
     uint8_t byte;
@@ -101,7 +103,8 @@ static void first_start(void)
                                        .reset = KW_BOOT_RESET_POWER };
 }
 
-/* Two resets, one by the watchdog and one by software, and every line once in the last start. */
+/* Two resets, one by the watchdog and one by software, and every line once in the last start.
+ * 워치독과 소프트웨어로 한 번씩 총 두 번 리셋한다. 마지막 기동에 각 줄이 한 번씩 나온다. */
 static void test_items(void)
 {
     first_start();
@@ -111,7 +114,8 @@ static void test_items(void)
     CHECK(kw_sim_violations == 0u);
 }
 
-/* A chip that loses its RAM: the item that has reset it fails, like every other one of the kind, and the run ends. */
+/* A chip that loses its RAM: the item that has reset it fails, like every other one of the kind, and the run ends.
+ * RAM 내용이 사라지는 칩이다. 리셋한 항목과 같은 종류의 다른 항목이 모두 실패하고 실행이 끝난다. */
 static void test_ram_lost(void)
 {
     first_start();
@@ -121,7 +125,8 @@ static void test_ram_lost(void)
     CHECK(host_result("wdt.feed", NULL) == 'p' && host.end[0] == '0');
 }
 
-/* Without the block a reset cannot be told from a first start: nothing resets the chip. */
+/* Without the block a reset cannot be told from a first start: nothing resets the chip.
+ * 블록이 없으면 리셋과 첫 기동을 구분할 수 없어 칩을 리셋하지 않는다. */
 static void test_no_block(void)
 {
     first_start();
@@ -131,22 +136,25 @@ static void test_no_block(void)
     CHECK(host.resets == 0u);
 }
 
-/* A record that a run left behind which ended with the power does not count. */
+/* A record that a run left behind which ended with the power does not count.
+ * 전원이 꺼져 종료된 실행의 기록은 인정하지 않는다. */
 static void test_power_cut(void)
 {
     first_start();
-    host_run(1, 0, look);                       /* the chip goes off when it asks for its first reset */
+    host_run(1, 0, look);                       /* the chip goes off when it asks for its first reset
+                                                 * 첫 리셋을 요청할 때 칩의 전원이 꺼진다. */
     CHECK(host.resets == 1u && host.ended == 0u);
     first_start();
     host_run(1, 5, look);
     CHECK(host.resets == 2u && host_result("wdt.reset", NULL) == 'p' && host_result("chain.request", NULL) == 'p');
 }
 
-/* What stands behind the drivers breaks: the item of the class says so. */
+/* What stands behind the drivers breaks: the item of the class says so.
+ * 드라이버 뒤의 장치가 고장 나면 해당 클래스의 항목이 보고한다. */
 static void test_broken_devices(void)
 {
     first_start();
-    host_info.version = 0;                      /* no resets in this run */
+    host_info.version = 0;                      /* no resets in this run / 이번 실행에서는 리셋하지 않는다. */
     eeprom.reg[PORT_FIX_I2C_REG] ^= 1u;
     nor.fail_next = 1;
     host_run(1, 0, look);

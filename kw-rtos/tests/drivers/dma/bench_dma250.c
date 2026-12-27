@@ -1,5 +1,7 @@
 /* The bench of the DMA-250. See dma_bench.h. How the chip is wired follows from the node dma0: with a "context" region its
- * build has 32 channels and a bus of 64 bits, without one 8 channels and 32 bits. */
+ * build has 32 channels and a bus of 64 bits, without one 8 channels and 32 bits.
+ * DMA-250 테스트 환경(dma_bench.h 참고). 칩의 연결은 dma0 노드로 정한다. "context" 영역이 있으면 채널 32개, 버스 64비트이고
+ * 없으면 채널 8개, 버스 32비트다. */
 #include <string.h>
 #include <kw/device.h>
 #include "devicetree_generated.h"
@@ -8,15 +10,17 @@
 #include "dma_bench.h"
 #include "dma/dma250.h"
 
-#define REQ_LEVELS 0u           /* channel n has the request levels REQ_LEVELS + 4 n ... + 3 */
-#define MEM_CHAN   6u           /* as in dma250.overlay.dts */
+#define REQ_LEVELS 0u           /* channel n has the request levels REQ_LEVELS + 4 n ... + 3
+                                 * 채널 n의 요청 레벨은 REQ_LEVELS + 4 n부터 거기에 3을 더한 값까지다. */
+#define MEM_CHAN   6u           /* as in dma250.overlay.dts / dma250.overlay.dts와 같다. */
 #define DEV_CHAN   1u
 #define DEV_PRIO   3u
 
 struct dma250_model bench_dma250;
 struct ram_model bench_dma250_context;
 
-/* ---- the clock ---- */
+/* ---- the clock ----
+ * 클록 */
 #ifdef KW_DT_CLK0_REG_BASE
 #include "clk_reg_model.h"
 #include "clock/clk_reg.h"
@@ -34,7 +38,8 @@ static void clock_reset(void)
     if (kw_sim_bus_map(&region) != KW_OK)
         kw_sim_violation("bench_dma250: the bus refuses the clock controller", region.base, region.size);
 }
-int bench_dma250_clock(void) { return clk_reg_model_bit(&clocks, 0x10u, 3u); }     /* as in dma250_tied.overlay.dts */
+int bench_dma250_clock(void) { return clk_reg_model_bit(&clocks, 0x10u, 3u); }     /* as in dma250_tied.overlay.dts
+     * dma250_tied.overlay.dts와 같다. */
 #else
 static void clock_reset(void) { }
 int bench_dma250_clock(void) { return 1; }
@@ -57,7 +62,8 @@ static void wr(void *model, uint32_t off, uint32_t width, uint32_t v)
 }
 static void tick(void *model) { dma250_model_ops.tick(model); }
 
-/* The combined line, or the first of the channel lines. */
+/* The combined line, or the first of the channel lines.
+ * 통합 선 또는 채널별 선 중 첫 번째 */
 static void lines(uint32_t irq[4])
 {
     uint32_t line, n = 0u, first = 0u;
@@ -98,7 +104,7 @@ void dma_bench_reset(uint32_t variant)
         dma250_model_stop_delay(&bench_dma250, ~0u);
     for (chan = 0u; chan < nchan && variant == DMA250_LEFT_FLAGS; chan++) {
         bench_dma250.ch[chan].intren = 3u;
-        bench_dma250.ch[chan].status = 0x00010001u;         /* STAT_DONE and its interrupt */
+        bench_dma250.ch[chan].status = 0x00010001u;         /* STAT_DONE and its interrupt / STAT_DONE과 해당 인터럽트 */
     }
     if (variant == DMA250_STALE_ERROR)
         bench_dma250.status |= 1u << 20;
@@ -122,7 +128,8 @@ void dma_bench_reset(uint32_t variant)
 
 void dma_bench_run(void)
 {
-    uint32_t limit = 100000u;                   /* a ring between two memories never ends */
+    uint32_t limit = 100000u;                   /* a ring between two memories never ends
+                                                 * 두 메모리 사이의 링 전송은 끝나지 않는다. */
     uint64_t before;
 
     dma250_model_budget(&bench_dma250, ~0u);

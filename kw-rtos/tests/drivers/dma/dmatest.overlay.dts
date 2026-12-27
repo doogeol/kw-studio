@@ -2,7 +2,9 @@
  * What every area of the DMA tests has besides its controller: a FIFO peripheral and the device that uses it. The overlay of
  * the controller comes behind this one. It adds the node dma0 and gives dmatest0 its property dmas, whose first cell is the
  * channel of that controller and whose second one means what the binding of the controller says.
- */
+ * 모든 DMA 테스트 영역에는 컨트롤러 외에 FIFO 주변 장치와 이를 사용하는 장치가 있다. 이 오버레이 뒤에 컨트롤러 오버레이를
+ * 적용한다. dma0 노드를 추가하고 dmatest0에 dmas 속성을 준다. 첫 셀은 해당 컨트롤러의 채널이며 두 번째 셀의 뜻은 컨트롤러
+ * 바인딩에서 정한다. */
 &bus {
 	dmadev0: dmadev@3000 {
 		compatible = "kw,sim-dmadev";

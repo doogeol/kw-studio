@@ -1,5 +1,6 @@
 /* Behavioural model of the MODEL SPI controller for memory commands (xqspi_model.h). It depends only on kw_sim_model.h, the
- * register file and the description of the registers. */
+ * register file and the description of the registers.
+ * 메모리 명령용 가상 SPI 컨트롤러(xqspi_model.h)의 동작 모델이다. kw_sim_model.h와 레지스터 파일, 레지스터 설명에만 의존한다. */
 #include <string.h>
 #include <kw/reg.h>
 #include "xqspi_model.h"
@@ -61,8 +62,10 @@ static uint8_t take(struct xqspi_model *m)
     return v;
 }
 
-/* ---- the wire ---- */
-/* One clock: levels out on the lines of mask. Returns what the controller sees. */
+/* ---- the wire ----
+ * 신호선 */
+/* One clock: levels out on the lines of mask. Returns what the controller sees.
+ * 한 클록 동안 mask로 지정한 라인에 레벨을 출력한다. 컨트롤러가 보는 값을 반환한다. */
 static uint32_t clk(struct xqspi_model *m, uint32_t out, uint32_t mask)
 {
     struct spi_slave *s = m->on;
@@ -72,14 +75,16 @@ static uint32_t clk(struct xqspi_model *m, uint32_t out, uint32_t mask)
     note(m, mask << 8 | (out & mask) << 4 | lv);
     return lv;
 }
-/* Eight bits on 1 << sel lines, driven by the controller or by the chip; the byte that came in. */
+/* Eight bits on 1 << sel lines, driven by the controller or by the chip; the byte that came in.
+ * 컨트롤러나 칩이 구동하는 1 << sel개 라인에서 여덟 비트를 전송하고 들어온 바이트를 반환한다. */
 static uint8_t wire(struct xqspi_model *m, uint32_t sel, int out, uint8_t v)
 {
     uint32_t lines = 1u << sel, mask = (1u << lines) - 1u, i, lv, rx = 0u;
 
     for (i = 8u; i != 0u;) {
         i -= lines;
-        /* On one line IO0 is always the controller's and IO1 the chip's. */
+        /* On one line IO0 is always the controller's and IO1 the chip's.
+         * 라인 하나를 쓸 때 IO0은 항상 컨트롤러가, IO1은 칩이 구동한다. */
         lv = clk(m, out ? (uint32_t)v >> i & mask : 1u, out || sel == 0u ? mask : 0u);
         rx |= (sel == 0u ? lv >> 1 & 1u : lv & mask) << i;
     }
@@ -95,20 +100,23 @@ static void deselect(struct xqspi_model *m)
     m->lost = 0;
 }
 
-static void finish(struct xqspi_model *m)                   /* the command is over, well or not */
+static void finish(struct xqspi_model *m)                   /* the command is over, well or not
+                                                             * 성공 여부와 관계없이 명령이 끝났다. */
 {
     if (m->running)
         deselect(m);
     m->running = m->busy = m->header = 0;
     m->to_wire = m->to_push = 0u;
 }
-static void drop(struct xqspi_model *m)                     /* ABORT, EN = 0, and what an error does */
+static void drop(struct xqspi_model *m)                     /* ABORT, EN = 0, and what an error does
+                                                             * ABORT, EN = 0 또는 오류 발생 시 처리 */
 {
     finish(m);
     m->n = 0u;
 }
 
-/* Puts the next data byte on the wire if the FIFO allows it; from: when the wire became free. With nothing left the command ends. */
+/* Puts the next data byte on the wire if the FIFO allows it; from: when the wire became free. With nothing left the command ends.
+ * FIFO가 허용하면 다음 데이터 바이트를 신호선에 올린다. from은 신호선이 비게 된 시각이다. 남은 데이터가 없으면 명령이 끝난다. */
 static void start(struct xqspi_model *m, uint64_t from)
 {
     uint32_t sel = reg(m, CMD) >> 12 & 3u;
@@ -121,7 +129,7 @@ static void start(struct xqspi_model *m, uint64_t from)
         return;
     }
     if (is_out(m) ? m->n == 0u : m->n == m->depth)
-        return;                                             /* SCK pauses */
+        return;                                             /* SCK pauses / SCK가 잠시 멈춘다. */
     m->busy = 1;
     m->to_wire--;
     m->bytes++;
@@ -129,7 +137,8 @@ static void start(struct xqspi_model *m, uint64_t from)
     m->done_at = from + (8000000u >> sel) / sck(m);
 }
 
-/* Ends what is on the wire and whose time has come, at most `most` bytes. */
+/* Ends what is on the wire and whose time has come, at most `most` bytes.
+ * 신호선에서 종료 시각에 도달한 전송을 최대 most바이트까지 완료한다. */
 static void run(struct xqspi_model *m, uint32_t most)
 {
     uint64_t now = m->env->now_us(m->env->host);
@@ -143,7 +152,8 @@ static void run(struct xqspi_model *m, uint32_t most)
     }
 }
 
-/* CMD.GO: the select and everything before the data. */
+/* CMD.GO: the select and everything before the data.
+ * CMD.GO에서 칩 선택과 데이터 전까지의 모든 단계를 처리한다. */
 static void go(struct xqspi_model *m, uint32_t cmd)
 {
     uint32_t ctrl = reg(m, CTRL), alen = cmd >> 8 & 3u, asel = cmd >> 10 & 3u, dsel = cmd >> 12 & 3u, dummy = cmd >> 16 & 31u, i;
@@ -178,7 +188,8 @@ static void go(struct xqspi_model *m, uint32_t cmd)
     m->done_at = m->env->now_us(m->env->host) + (m->clocks - before) * 1000000u / sck(m);
 }
 
-/* ---- what follows from the state: the status, the request line, the interrupt line ---- */
+/* ---- what follows from the state: the status, the request line, the interrupt line ----
+ * 현재 상태에 따라 상태 레지스터, 요청 라인, 인터럽트 라인 갱신 */
 static void drive(struct xqspi_model *m)
 {
     uint32_t ctrl = reg(m, CTRL), cfg = reg(m, FIFOCFG), thr = cfg & 0x3Fu, out = is_out(m), i;
@@ -200,10 +211,12 @@ static void update(struct xqspi_model *m)
     drive(m);
 }
 
-/* ---- registers ---- */
+/* ---- registers ----
+ * 레지스터 */
 static uint32_t by_dma(const struct xqspi_model *m) { return reg(m, FIFOCFG) & FIFOCFG_DMAEN; }
 
-/* An access to DATA that cannot be served, or that the test wants to fail. */
+/* An access to DATA that cannot be served, or that the test wants to fail.
+ * 처리할 수 없거나 테스트가 실패시키려는 DATA 접근 */
 static int refused(struct xqspi_model *m, int cannot)
 {
     if (!(m->fail_at != 0u && --m->fail_at == 0u) && !cannot)
@@ -230,7 +243,7 @@ static uint32_t on_read(struct kw_regfile *f, uint32_t off, uint32_t val)
         return 0xEEu;
     m->served[0] += by_dma(m) != 0u;
     v = take(m);
-    start(m, m->env->now_us(m->env->host));                 /* there is room again */
+    start(m, m->env->now_us(m->env->host));                 /* there is room again / 다시 공간이 생겼다. */
     return v;
 }
 
@@ -268,8 +281,10 @@ static void on_write(struct kw_regfile *f, uint32_t off, uint32_t old, uint32_t 
     }
 }
 
-/* ---- accesses and time ---- */
-/* The CPU takes 32 bits of DATA, a DMA controller one byte. */
+/* ---- accesses and time ----
+ * 접근과 시간 */
+/* The CPU takes 32 bits of DATA, a DMA controller one byte.
+ * CPU는 DATA에서 32비트를 가져가고 DMA 컨트롤러는 한 바이트를 가져간다. */
 static uint32_t data_width(struct xqspi_model *m, uint32_t off, uint32_t width)
 {
     if (off == DATA && width != 1u && by_dma(m) != 0u)
@@ -318,10 +333,11 @@ static void tick(void *model)
 static void fault(struct xqspi_model *m, uint8_t mode)
 {
     if (m->running)
-        deselect(m);                    /* the pin is pulled up on the board */
+        deselect(m);                    /* the pin is pulled up on the board / 보드에서 이 핀을 풀업한다. */
     m->running = m->busy = 0;
     m->regs.mode = mode;
-    drive(m);                           /* both lines fall; a frozen STATUS keeps its last value */
+    drive(m);                           /* both lines fall; a frozen STATUS keeps its last value
+                                         * 두 라인이 모두 내려간다. STATUS가 멈춘 상태이면 마지막 값을 유지한다. */
 }
 void xqspi_model_kill(void *model) { fault(model, KW_REGFILE_DEAD); }
 void xqspi_model_freeze(void *model) { fault(model, KW_REGFILE_FROZEN); }

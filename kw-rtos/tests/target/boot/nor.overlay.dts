@@ -1,9 +1,10 @@
 /*
  * A NOR chip with the four boot slots, medium 3 of the boot contract, on a board of the simulator: tests/emu/boot/run_update.py
  * attaches the C models of the placeholder controller and of the chip at spi0.
- */
+ * 시뮬레이터 보드에 부트 slot 4개가 있는 NOR 칩을 둔다. 부트 규약의 매체 3이다. tests/emu/boot/run_update.py가 spi0에 임시
+ * 컨트롤러와 칩의 C 모델을 연결한다. */
 / {
-	kw,placeholder;				/* the controller is a model IP */
+	kw,placeholder;				/* the controller is a model IP / 컨트롤러는 모델 IP다. */
 
 	spiclk: clock-100000000 {
 		compatible = "fixed-clock";

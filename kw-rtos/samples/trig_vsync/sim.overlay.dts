@@ -1,6 +1,8 @@
-/* The host simulation: any two lines are free. */
+/* The host simulation: any two lines are free.
+ * 호스트 시뮬레이션에서는 아무 라인 두 개나 쓸 수 있다. */
 &bus {
-	vsync: timer@1000 {			/* only its line is used: kw_soc_irq() in vsync.c */
+	vsync: timer@1000 {			/* only its line is used: kw_soc_irq() in vsync.c
+                                                 * 라인만 쓴다. vsync.c의 kw_soc_irq()를 참조한다. */
 		compatible = "arm,cmsdk-timer";
 		reg = <0x1000 0x1000>;
 		interrupts = <3 1>;
@@ -8,6 +10,7 @@
 
 	trig_soft: trig-soft {
 		compatible = "kw,trig-soft";
-		interrupts = <9 3>;		/* less urgent than vsync, the least urgent of all */
+		interrupts = <9 3>;		/* less urgent than vsync, the least urgent of all
+                                                 * vsync보다 덜 긴급하며 전체에서 우선순위가 가장 낮다. */
 	};
 };

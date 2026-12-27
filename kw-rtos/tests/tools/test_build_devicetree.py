@@ -12,6 +12,7 @@ import test_build_system as base
 from test_build_system import BuildSystem, tree_hash
 
 BUILD = 'tests/build/CMakeLists.txt'        # a set or a call for one case is appended here
+                                            # 여기에 사례 하나의 설정이나 호출을 덧붙인다.
 BOARD, UART = 'boards/ref_m3/board.dts', 'dts/bindings/serial/xuart.json'
 
 
@@ -48,6 +49,7 @@ class Refused(BuildSystem):
         more = os.path.join(self.src, 'tests/build/more.dts')
         with self.edit(BUILD, append=call):
             self.put(more, '&uart0 {\n\tcurrent-speed = <(KB(1) * 9)>;\n};\n')           # a macro of the board file
+                # 보드 파일의 매크로
             self.expect(self.configure('ref_m3'), 0)
             self.assertIn('.baud = 9216u,', self.read('ref_m3/images/chk_overlay/gen/devicetree_generated.c'))
             self.assertIn('.baud = 115200u,', self.read('ref_m3/images/smp_demo/gen/devicetree_generated.c'))
@@ -97,12 +99,14 @@ class Rebuilt(BuildSystem):
         self.again('one property', True, 1)
         self.assertIn('.baud = 9600u,', self.read('ref_m3/images/smp_demo/gen/devicetree_generated.c'))
         self.put(os.path.join(self.src, 'soc/kwref_arm/soc.dtsi'), '\n' + self.read('src/soc/kwref_arm/soc.dtsi'))     # where smp_demo's devices are
+            # smp_demo의 장치가 있는 곳
         self.again('a line number in a comment', True, 1)
         with open(path, encoding='utf-8') as f:
             text = f.read()
         self.put(path, text.replace('"default": 115200', '"default": 115200, "doc": "bits per second"'))
         self.again('a text in a binding', True, 0)
         # A fact is part of the options' surroundings: everything of the image looks at it.
+        # 해당 정보는 옵션이 적용되는 환경의 일부라 이미지 전체가 참조한다.
         self.put(os.path.join(self.src, BOARD), board + '&data_ram {\n\treg = <0x20000000 0xc000>;\n};\n')
         self.again('the size of the memory', True, everything)
 
@@ -145,10 +149,12 @@ class Derived(BuildSystem):
         self.assertFalse([s for s in sources if s.endswith('/xuart.c')])
         generated = 'gadget/images/smp_demo/gen/devicetree_generated.c'
         # The board file of the base finds the soc.dtsi of the derived chip.
+        # 기반 보드 파일이 파생 칩의 soc.dtsi를 찾는다.
         self.assertRegex(self.read(generated), r'serial@40020000 +\(\S*soc/acme1/soc\.dtsi:\d+\) +"acme,uart"')
         self.assertEqual(tree_hash(self.src), before, 'a build changed the source tree')
 
         # Files that the derivative gets later, without a configure run by hand.
+        # 수동으로 다시 구성하지 않아도 파생 대상에 나중에 추가되는 파일이다.
         self.put(os.path.join(far, 'boards/gadget/board.dts'), '#include <ref_m3/board.dts>\n&uart0 {\n\tcurrent-speed = <300>;\n};\n')
         r = self.build(tree, 'smp_demo')
         self.expect(r, 0, 'Building C object')

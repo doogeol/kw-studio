@@ -25,12 +25,15 @@ from kwemu import Machine                                                       
 ARM_CC = 'arm-none-eabi-gcc'
 FLAGS = '-mthumb -Os -std=c11 -ffreestanding -ffunction-sections -Wall -Wextra -Werror -Wundef'.split()
 SYSTEM, MODEL = 0xE000E000, 0x40100000                                          # the system control space and its stand-in
+    # 시스템 제어 공간과 그 대역
 CCR, CCSIDR, CSSELR, DCISW, DCCMVAC, DCCSW = 0xD14, 0xD80, 0xD84, 0xF60, 0xF68, 0xF6C
 ICIALLU, ICIMVAU, DCIMVAC, DCCMVAU = 0xF50, 0xF58, 0xF5C, 0xF64
 IC, DC = 1 << 17, 1 << 16                                                       # in CCR
+    # CCR 안의 값
 RAM, SP = 0x20000000, 0x20001000
 
 # The registers are ordinary words elsewhere. kw_internal.h and the options are those of an M7, which this compiler run is not.
+# 레지스터 대신 다른 곳의 일반 워드를 쓴다. 이번 컴파일은 M7 대상이 아니지만 kw_internal.h와 옵션은 M7용이다.
 WRAPPER = '''#include <stdint.h>
 #include <stddef.h>
 #define KW_INTERNAL_H
@@ -67,6 +70,7 @@ class Cache:
         if at == CCSIDR:
             assert self.selected == 0, 'CCSIDR was read before CSSELR has selected the data cache'
             return (self.sets - 1) << 13 | 3 << 3 | 1                           # line size 1: 8 words
+                # 라인 크기 1은 8워드다.
         return 0
 
     def write(self, addr, size, value, core):
@@ -139,6 +143,7 @@ def model(out, source):
                 problems.append(f'invalidate of a range: {cache.log}')
             m, cache = fresh()
             call(m, 'kw_arch_code_sync', RAM + 2, 40)       # memory first, then the instruction cache reads it again
+                                                            # 먼저 메모리에 반영한 뒤 명령 캐시에서 다시 읽는다.
             if cache.log != [(DCCMVAU, RAM), (DCCMVAU, RAM + 32), (ICIMVAU, RAM), (ICIMVAU, RAM + 32)]:
                 problems.append(f'new code: {cache.log}')
         except AssertionError as e:

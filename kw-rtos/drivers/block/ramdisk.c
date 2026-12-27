@@ -2,14 +2,18 @@
  *
  * A bad address would hit any memory of the program, so every request passes two checks that share nothing: ram_op() looks at
  * what the caller said, in blocks, against the geometry; ram_at() looks at the bytes that will be touched, against the sealed
- * size of the memory (kw/guard.h). */
+ * size of the memory (kw/guard.h).
+ * kw-rtos 블록 장치 인터페이스의 RAM 디스크. 주소가 틀리면 프로그램의 어느 메모리든 건드릴 수 있어 요청마다 독립된 두 검사를
+ * 거친다. ram_op()는 호출자가 준 블록 단위 값을 장치 사양과 비교한다. ram_at()은 실제 접근할 바이트를 메모리의 고정된 크기와
+ * 비교한다(kw/guard.h). */
 #include <string.h>
 #include <kw/blockdev.h>
 #include <kw/guard.h>
 
 enum { READ, PROG, ERASE };
 
-/* Issue check, the last thing before memory is touched. *r = KW_OK and the address of the piece, or an error and NULL. */
+/* Issue check, the last thing before memory is touched. *r = KW_OK and the address of the piece, or an error and NULL.
+ * 메모리 접근 직전의 마지막 검사. *r에 KW_OK를 넣고 해당 조각의 주소를 반환하거나 오류를 넣고 NULL을 반환한다. */
 static uint8_t *ram_at(const kw_ramdisk_t *rd, uint32_t block, uint32_t off, uint32_t size, int *r)
 {
     uint32_t at, site = KW_GUARD_SITE_SEAL;
@@ -26,7 +30,8 @@ static uint8_t *ram_at(const kw_ramdisk_t *rd, uint32_t block, uint32_t off, uin
     return NULL;
 }
 
-/* A request, and its entry check: the block exists, the piece lies inside it, and so does the buffer in memory. */
+/* A request, and its entry check: the block exists, the piece lies inside it, and so does the buffer in memory.
+ * 요청과 진입 검사. 블록이 존재하고 해당 조각이 블록 안에 있으며 버퍼도 메모리 범위 안에 있어야 한다. */
 static int ram_op(const kw_ramdisk_t *rd, int op, uint32_t block, uint32_t off, void *buf, uint32_t size)
 {
     uint8_t *at;

@@ -1,7 +1,8 @@
 /*
  * Clocks that count their enables (tests/drivers/i2c/simclk.c) for spi0, spi1 and spi3 and for the DMA controller of the
  * overlays that stand before this file. Clock 0 is that of the DMA controller.
- */
+ * spi0, spi1, spi3과 이 파일 앞의 오버레이에서 정의한 DMA 컨트롤러에 활성화 횟수를 세는 클록(tests/drivers/i2c/simclk.c)을
+ * 쓴다. 클록 0은 DMA 컨트롤러용이다. */
 / {
 	clks: clock-controller {
 		compatible = "kw,sim-clk";

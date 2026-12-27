@@ -1,10 +1,12 @@
-/* T4: the ways a start can take. T5: the request in RAM. T8: the order of the media. */
+/* T4: the ways a start can take. T5: the request in RAM. T8: the order of the media.
+ * T4는 부팅 경로, T5는 RAM의 요청, T8은 매체 순서를 검사한다. */
 #include "harness.h"
 #include "tests.h"
 #include "mkimg.h"
 #include "reference.h"
 
-/* Any medium that this ROM has. */
+/* Any medium that this ROM has.
+ * 이 ROM이 지원하는 매체 중 하나다. */
 #define MEDIUM (KW_DT_BOOT_NOR ? 3u : (uint32_t)KW_DT_BOOT_EMMC)
 
 static void put_bad(uint32_t medium, uint32_t slot, uint32_t version)
@@ -26,9 +28,11 @@ static void put_needs_bl1(uint32_t medium, uint32_t slot, uint32_t version)
     img_put(medium, slot, &i);
 }
 
-/* --- T4 --- */
+/* --- T4 ---
+ * T4 테스트 */
 
-/* Empty media, and only this one is looked at: the reject codes are those of the medium scanned last. */
+/* Empty media, and only this one is looked at: the reject codes are those of the medium scanned last.
+ * 매체가 비어 있으며 이 매체만 확인한다. 거부 코드는 마지막으로 검사한 매체의 값이다. */
 static void only(uint32_t medium)
 {
     world_new();
@@ -44,7 +48,8 @@ static void code_is(uint32_t slot, uint32_t code)
 #ifdef KW_TEST_ENV
     expect_reject(slot, code);
 #else
-    (void)slot;                         /* without env/ another medium was scanned before or after */
+    (void)slot;                         /* without env/ another medium was scanned before or after
+                                         * env/가 없으면 다른 매체를 앞이나 뒤에서 검사했다 */
     (void)code;
 #endif
 }
@@ -94,7 +99,8 @@ static void storage_paths(uint32_t medium)
     code_is(4, 0x1A);
 }
 
-/* The recovery request and nobody at the other end of the line: storage again after 10 rounds of at least 2 s. */
+/* The recovery request and nobody at the other end of the line: storage again after 10 rounds of at least 2 s.
+ * 복구 요청이 있지만 회선 반대쪽에 응답할 대상이 없다. 각 2 s 이상씩 10회 순회한 뒤 저장 매체를 다시 시도한다. */
 static void recovery_request(void)
 {
 #if KW_DT_BOOT_STREAM
@@ -117,7 +123,8 @@ static void recovery_request(void)
     }
 }
 
-/* A ROM without a stream cannot serve a request for it: flag 1 (checked by boot()) and the normal start. */
+/* A ROM without a stream cannot serve a request for it: flag 1 (checked by boot()) and the normal start.
+ * 스트림이 없는 ROM은 스트림 요청을 처리할 수 없다. 플래그 1을 설정하고(boot()에서 확인) 정상 부팅한다. */
 static void no_stream(void)
 {
 #ifdef KW_TEST_ENV
@@ -160,9 +167,11 @@ void test_paths(void)
     fault();
 }
 
-/* --- T5 --- */
+/* --- T5 ---
+ * T5 테스트 */
 
-/* Every slot filled with an unconfirmed image, so that whatever the request names becomes visible. */
+/* Every slot filled with an unconfirmed image, so that whatever the request names becomes visible.
+ * 요청이 어떤 slot을 지정해도 드러나도록 모든 slot을 미확정 이미지로 채운다. */
 static void all_unconfirmed(struct ref_slot want[5])
 {
     uint32_t s;
@@ -178,7 +187,9 @@ static void all_unconfirmed(struct ref_slot want[5])
 }
 
 /* Checks what the ROM left of a valid request: contract 5.3. That bits 7:0 were gone before the first access to a device
- * and that flag 0 tells of them is checked by boot(). */
+ * and that flag 0 tells of them is checked by boot().
+ * 유효한 요청에서 ROM이 남긴 내용을 검사한다(규약 5.3). 첫 장치 접근 전에 비트 7:0이 지워졌고 플래그 0이 이를 알리는지는
+ * boot()가 확인한다. */
 static void left_over(uint32_t cmd)
 {
     CHECK(SHARED->req_magic == 0x3151524Bu && SHARED->req_cmd == (cmd & 0xFFFFFF00u) && SHARED->req_check == ~SHARED->req_cmd,
@@ -196,7 +207,7 @@ static void every_command(void)
     wdt.kind = WDT_ARMABLE;
     for (h = 0; h < COUNT(high); h++)
         for (low = 0; low < 256; low++) {
-            if (low & 0x10u)                            /* recovery: below */
+            if (low & 0x10u)                            /* recovery: below / 복구는 아래에서 검사한다 */
                 continue;
             cmd = high[h] | low;
             r = ref_select(want, cmd);
@@ -218,7 +229,8 @@ static void invalid_requests(void)
     uint32_t bit;
 
     all_unconfirmed(want);
-    for (bit = 0; bit < 96; bit++) {                    /* one wrong bit in magic, cmd or check */
+    for (bit = 0; bit < 96; bit++) {                    /* one wrong bit in magic, cmd or check
+                                                         * magic, cmd 또는 check에 틀린 비트 하나 */
         t_case("request 0A02 with bit %u of its 96 wrong", bit);
         request(0x0A02);
         start.req[bit / 32] ^= 1u << bit % 32;
@@ -232,7 +244,8 @@ static void invalid_requests(void)
     expect_start(MEDIUM, 1, 3, 0);
 }
 
-/* The seconds of a request belong to a start on trial only. */
+/* The seconds of a request belong to a start on trial only.
+ * 요청의 초 단위 시간은 시험 부팅에만 적용된다. */
 static void seconds(void)
 {
     world_new();
@@ -288,7 +301,8 @@ void test_request(void)
     recovery();
 }
 
-/* --- T8 --- */
+/* --- T8 ---
+ * T8 테스트 */
 
 #if defined(KW_TEST_ENV) && KW_DT_BOOT_NOR && KW_DT_BOOT_STREAM
 static void devices(const char *want)

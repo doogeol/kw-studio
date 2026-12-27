@@ -56,6 +56,7 @@ class Image(unittest.TestCase):
     def test_a_rom_accepts_it(self):
         chip, board = self.args['id']
         rom = max(1, self.head['min_rom'])      # KW_BL1_PACK_ARGS may ask for a later one
+                                                # KW_BL1_PACK_ARGS가 더 나중 버전을 요청할 수 있다.
         self.assertEqual(bl1img.verify(self.img, chip, board, rom, self.args['code-ram'], [self.args['cpu']])[0], 0)
 
     def test_vector_table(self):

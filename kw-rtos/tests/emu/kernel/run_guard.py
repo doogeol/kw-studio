@@ -9,6 +9,7 @@ from kwrun import Board, Image, verdict
 
 # The guard ends at most 4 + 31 + 32 bytes above the bottom, and a push that meets it is one of 5 registers or the frame of
 # an exception with its pad word.
+# 가드의 끝은 바닥에서 최대 4 + 31 + 32바이트 위다. 가드에 닿는 push는 레지스터 5개 또는 패딩 워드를 포함한 예외 프레임이다.
 HIGHEST = 67 + 36
 
 

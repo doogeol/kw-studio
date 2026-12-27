@@ -4,9 +4,12 @@
 #include <riscv.dtsi>
 
 / {
-    kw,chip-id = <0x4B7A>;              /* 0x4B70..0x4B7F are kept for test chips: contract 9.2 */
-    kw,rom-version = <0x7F7A>;          /* outside the register of real masks: a test chip gets none */
-    kw,cpu-accept = <0x00010000>;       /* CPU kind 0x10 = RV32IMC with Zicsr and Zifencei */
+    kw,chip-id = <0x4B7A>;              /* 0x4B70..0x4B7F are kept for test chips: contract 9.2
+                                         * 0x4B70..0x4B7F는 테스트 칩용으로 예약한다(규약 9.2) */
+    kw,rom-version = <0x7F7A>;          /* outside the register of real masks: a test chip gets none
+                                         * 실제 마스크 등록부 밖이다. 테스트 칩에는 할당하지 않는다. */
+    kw,cpu-accept = <0x00010000>;       /* CPU kind 0x10 = RV32IMC with Zicsr and Zifencei
+                                         * CPU 종류 0x10은 Zicsr과 Zifencei가 있는 RV32IMC다 */
 
     chosen {
         kw,rom = &rom;
@@ -19,14 +22,16 @@
 
     cpus: cpus {
         kw,reset-hz = <8000000>;
-        kw,poll-cycles = <5>;           /* not measured on this CPU: low guesses, which can only make the waits longer */
-        kw,loop-cycles = <7>;           /* than asked for */
+        kw,poll-cycles = <5>;           /* not measured on this CPU: low guesses, which can only make the waits longer
+                                         * 이 CPU에서 측정하지 않아 낮게 추정했다. 이 경우 대기 시간이 */
+        kw,loop-cycles = <7>;           /* than asked for / 요청한 시간보다 길어질 수만 있다 */
         cpu0: cpu@0 { compatible = "riscv"; reg = <0>; };
         cpu1: cpu@1 { compatible = "riscv"; reg = <1>; };
     };
 
     soc: soc {
-        /* Used by the invented reset request of kw_soc.h only: register 0x10. */
+        /* Used by the invented reset request of kw_soc.h only: register 0x10.
+         * kw_soc.h의 가상 리셋 요청에서만 쓰는 레지스터 0x10이다. */
         sys: syscon@40000000 { compatible = "kw,placeholder-sys"; reg = <0x40000000 0x1000>; };
         emmc0: mmc@40010000 {
             compatible = "snps,dw-mshc";

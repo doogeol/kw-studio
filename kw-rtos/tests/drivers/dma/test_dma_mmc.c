@@ -1,6 +1,9 @@
 /* A channel whose device side is a register of an eMMC host could send commands past every storage guard: kw_dma_start() refuses it,
  * for the host that is in use and for a second controller whose node is disabled. On the synthetic controller, which moves nothing
- * here, so that a transfer that starts is seen by its answer. */
+ * here, so that a transfer that starts is seen by its answer.
+ * 장치 쪽이 eMMC 호스트 레지스터인 채널은 모든 저장 장치 보호 검사를 우회해 명령을 보낼 수 있다. kw_dma_start()는 사용 중인
+ * 호스트와 노드가 비활성화된 두 번째 컨트롤러 모두에서 이를 거부한다. 여기서는 모의 컨트롤러가 데이터를 옮기지 않으므로
+ * 반환값으로 전송 시작 여부를 확인한다. */
 #include <stdio.h>
 #include <string.h>
 #include <kw/dma_map.h>
@@ -37,7 +40,8 @@ static void start(uint32_t reg, uint32_t width, enum kw_dma_dir dir, int good)
         CHECK(r == KW_OK && t.trips == 0u);
     } else {
         CHECK(r == KW_EGUARD && t.trips == 1u && t.site == KW_GUARD_SITE_DMA && t.start == reg && t.count == 16u);
-        CHECK(kw_guard_latched() && dma_bench_accesses() == 0u);        /* no register of the controller was touched */
+        CHECK(kw_guard_latched() && dma_bench_accesses() == 0u);        /* no register of the controller was touched
+             * 컨트롤러 레지스터에 전혀 접근하지 않았다. */
     }
     if (r == KW_OK)
         CHECK(kw_dma_stop(DMA, CHAN, NULL) == KW_OK);
@@ -60,7 +64,8 @@ int main(void)
 
                 start(hosts[i].base - 4u, width, dir, 1);
                 start(hosts[i].base, width, dir, 0);
-                start(hosts[i].base + 0x2Cu, width, dir, 0);            /* the command register of one of them */
+                start(hosts[i].base + 0x2Cu, width, dir, 0);            /* the command register of one of them
+                     * 그중 하나의 명령 레지스터 */
                 start(hosts[i].base + hosts[i].size - 4u, width, dir, 0);
                 start(hosts[i].base + hosts[i].size, width, dir, 1);
             }

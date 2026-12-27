@@ -1,4 +1,5 @@
-/* A timer driver with the mandatory operations only, for test_systimer.c. No hardware behind it. */
+/* A timer driver with the mandatory operations only, for test_systimer.c. No hardware behind it.
+ * test_systimer.c를 위한 필수 연산만 있는 타이머 드라이버다. 실제 하드웨어는 없다. */
 #include <kw/drivers/timer.h>
 #include <kw/dtcfg/timplain.h>
 

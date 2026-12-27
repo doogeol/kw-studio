@@ -96,6 +96,7 @@ class Variants(unittest.TestCase):
         self.assertEqual(text.count(old), 1, (path, old))
         self.write(path, text.replace(old, new))
         later = time.time() + 2                         # a file system may count whole seconds
+                                                        # 파일 시스템이 초 단위로만 셀 수 있다.
         os.utime(full, (later, later))
 
     def configure(self, board='ref_m0', status=0):
@@ -103,6 +104,7 @@ class Variants(unittest.TestCase):
                             '-DCMAKE_TOOLCHAIN_FILE=' + os.path.join(self.root, 'cmake', 'toolchain', 'arm-none-eabi.cmake'))
         self.assertEqual(found != 0, status != 0, output)
         return ' '.join(output.split())                 # CMake breaks the lines of a message
+                                                        # CMake는 메시지를 여러 줄로 나눈다
 
     def make(self):
         return run(CMAKE, '--build', self.build)
@@ -152,6 +154,7 @@ class Variants(unittest.TestCase):
         self.write('boards/board_x/board.cmake', 'set(KW_BOARD_BASE ref_m0)\nset(KW_SOC chip_x)\n')
         self.write('boards/board_x/board.dts', '#include <ref_m0/board.dts>\n' + WATCHDOG_USED)
         # and another one with the drivers that board_x does not have: the other eMMC host, UART, clock controller
+        # 다른 하나는 board_x에 없는 드라이버를 갖춘다. 다른 eMMC 호스트, UART, 클록 컨트롤러다.
         self.write('soc/chip_y/soc.cmake', 'set(KW_SOC_BASE kwref_arm_s)\n')
         self.write('soc/chip_y/soc.dtsi', '#include <kwref_arm_s/soc.dtsi>\n' + WATCHDOG_NODE)
         self.write('boards/board_y/board.cmake', 'set(KW_BOARD_BASE ref_m0_rec)\nset(KW_SOC chip_y)\n')

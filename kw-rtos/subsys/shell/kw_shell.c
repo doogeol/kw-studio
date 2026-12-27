@@ -1,27 +1,31 @@
 /* kw-rtos micro shell. Built only on public kernel and module APIs. The commands for modules are in
- * subsys/module/kw_module_shell.c. */
+ * subsys/module/kw_module_shell.c.
+ * kw-rtos의 소형 셸이다. 공개 커널 API와 모듈 API만으로 구현했다. 모듈 명령은 subsys/module/kw_module_shell.c에 있다. */
 #include <stdarg.h>
 #include <string.h>
 #include <kw/fmt.h>
 #include <kw/kw_shell.h>
 #include <kw/kw_export.h>
 #if KW_CFG_MODULES
-#include <kw/kw_module.h>           /* kw_mod_ref(), kw_mod_reap() */
+#include <kw/kw_module.h>           /* kw_mod_ref(), kw_mod_reap() / kw_mod_ref(), kw_mod_reap() 사용 */
 #endif
 
 #define PROMPT "kw> "
-#define RAW_TIMEOUT KW_MS(3000)     /* silence that aborts a module transfer */
-#define STEP_SILENCE KW_MS(20)      /* longer than between two characters of a sender, or the packets of a USB adapter */
+#define RAW_TIMEOUT KW_MS(3000)     /* silence that aborts a module transfer / 모듈 전송을 중단할 무응답 시간 */
+#define STEP_SILENCE KW_MS(20)      /* longer than between two characters of a sender, or the packets of a USB adapter
+                                     * 송신자의 두 문자 사이 간격이나 USB 어댑터의 패킷 간격보다 길게 둔다 */
 
 static kw_shell_cmd_t *extra_cmds;
 static kw_spinlock_t cmd_lock;
 
 KW_EXPORT_HEADER(shell, "kw/kw_shell.h");
 KW_EXPORT_RULE(shell, "const " KW_EXPORT_CODES);
-KW_EXPORT_RULE(shell, "opaque kw_shell");       /* its size follows the options of the shell */
+KW_EXPORT_RULE(shell, "opaque kw_shell");       /* its size follows the options of the shell / 셸 옵션에 따라 크기가 정해진다 */
 
-/* ---- output ------------------------------------------------------------ */
-/* Every line feed goes out as CR LF. */
+/* ---- output ------------------------------------------------------------
+ * 출력 */
+/* Every line feed goes out as CR LF.
+ * 모든 줄바꿈을 CR LF로 내보낸다. */
 static void out(kw_shell_t *sh, const char *s, uint32_t len)
 {
     for (; len; len--, s++) {
@@ -68,7 +72,8 @@ void kw_shell_printf(kw_shell_t *sh, const char *fmt, ...)
 }
 KW_EXPORT(shell, kw_shell_printf);
 
-/* ---- helpers ----------------------------------------------------------- */
+/* ---- helpers -----------------------------------------------------------
+ * 보조 함수 */
 static int report(kw_shell_t *sh, int r)
 {
     if (r == KW_OK)
@@ -84,7 +89,8 @@ static int usage(kw_shell_t *sh, const char *text)
     return KW_EINVAL;
 }
 
-/* Decimal or 0x-hex. Returns 0 if `s` is not a number or does not fit 32 bits. */
+/* Decimal or 0x-hex. Returns 0 if `s` is not a number or does not fit 32 bits.
+ * 10진수 또는 0x로 시작하는 16진수다. `s`가 숫자가 아니거나 32비트에 들어가지 않으면 0을 반환한다. */
 static int parse_u32(const char *s, uint32_t *out_v)
 {
     uint32_t v = 0, base = 10, most = 0xFFFFFFFFu / 10u;
@@ -114,12 +120,14 @@ static int parse_u32(const char *s, uint32_t *out_v)
 
 #if KW_CFG_MODULES
 /* A command or a thread may live in a loadable module, which must not go while the shell uses it. Lock order: cmd_lock,
- * then that of the module registry. Returns 0 if the module is going: what lives in it then counts as gone. */
+ * then that of the module registry. Returns 0 if the module is going: what lives in it then counts as gone.
+ * 명령이나 스레드가 동적 모듈 안에 있을 수 있다. 셸에서 사용하는 동안에는 해당 모듈이 사라지면 안 된다. cmd_lock을 먼저 잡고
+ * 모듈 등록부 잠금을 잡는다. 모듈이 제거되는 중이면 0을 반환하며 그 안에 있는 항목도 이미 사라진 것으로 간주한다. */
 static int pin(const void *obj, const void **pinned)
 {
     int r = kw_mod_ref(obj, 1);
 
-    *pinned = r == KW_OK ? obj : NULL;      /* KW_EINVAL: it belongs to the firmware */
+    *pinned = r == KW_OK ? obj : NULL;      /* KW_EINVAL: it belongs to the firmware / KW_EINVAL이면 펌웨어에 속한다 */
     return r != KW_EBUSY;
 }
 
@@ -136,13 +144,15 @@ static void unpin(const void *pinned)
 static void prompt(kw_shell_t *sh)
 {
 #if KW_CFG_MODULES
-    kw_mod_reap();                          /* programs that ended in the background */
+    kw_mod_reap();                          /* programs that ended in the background / 백그라운드에서 종료된 프로그램 */
 #endif
     kw_shell_puts(sh, PROMPT);
 }
 
 /* A thread by name or by the ID that `ps` prints. Only threads the kernel
- * currently lists are returned, so a stale or mistyped ID is never used. */
+ * currently lists are returned, so a stale or mistyped ID is never used.
+ * 이름 또는 `ps`가 표시한 ID로 스레드를 찾는다. 커널이 현재 목록에 올린 스레드만 반환해 오래됐거나 잘못 입력한 ID를 그대로
+ * 쓰지 않는다. */
 static kw_thread_t *look_up_thread(kw_shell_t *sh, const char *arg)
 {
     uint32_t n = kw_thread_list(sh->threads, KW_CFG_SHELL_THREADS), i, id = 0;
@@ -152,9 +162,10 @@ static kw_thread_t *look_up_thread(kw_shell_t *sh, const char *arg)
     for (i = 0; i < n; i++)
         if (strcmp(sh->threads[i].name, arg) == 0)
             return (kw_thread_t *)(uintptr_t)sh->threads[i].thread;
-    strncpy(hex + 2, arg, sizeof(hex) - 3);     /* IDs are typed without 0x */
+    strncpy(hex + 2, arg, sizeof(hex) - 3);     /* IDs are typed without 0x / ID는 0x 없이 입력한다 */
     hex[sizeof(hex) - 1] = 0;
-    is_num = strlen(arg) <= 8u && parse_u32(hex, &id);          /* a longer one was cut: it would name another thread */
+    is_num = strlen(arg) <= 8u && parse_u32(hex, &id);          /* a longer one was cut: it would name another thread
+                                                                 * 더 긴 이름은 잘려 다른 스레드를 가리킬 수 있다 */
     for (i = 0; is_num && i < n; i++)
         if ((uint32_t)(uintptr_t)sh->threads[i].thread == id)
             return (kw_thread_t *)(uintptr_t)sh->threads[i].thread;
@@ -162,7 +173,9 @@ static kw_thread_t *look_up_thread(kw_shell_t *sh, const char *arg)
 }
 
 /* The same with a message, and with the module that owns the thread pinned: unpin(*pinned) after the operation. The second
- * look shows that the thread still existed when the pin was taken. */
+ * look shows that the thread still existed when the pin was taken.
+ * 같은 처리에 메시지를 추가하고 스레드 소유 모듈을 고정한다. 작업 뒤 unpin(*pinned)을 호출한다. 두 번째 확인으로 고정 시점에도
+ * 스레드가 존재했음을 알 수 있다. */
 static kw_thread_t *find_thread(kw_shell_t *sh, const char *arg, const void **pinned)
 {
     kw_thread_t *t = look_up_thread(sh, arg);
@@ -175,7 +188,8 @@ static kw_thread_t *find_thread(kw_shell_t *sh, const char *arg, const void **pi
     return NULL;
 }
 
-/* ---- built-in commands ------------------------------------------------- */
+/* ---- built-in commands -------------------------------------------------
+ * 내장 명령 */
 static int cmd_help(kw_shell_t *sh, int argc, char **argv);
 
 static int cmd_ps(kw_shell_t *sh, int argc, char **argv)
@@ -214,7 +228,9 @@ static int cmd_cores(kw_shell_t *sh, int argc, char **argv)
         kw_tick_t now;
 
         (void)kw_core_get_info(c, &ci);
-        now = kw_tick_get();                /* after the idle ticks: a line takes ticks to print, and none may pass 100 % */
+        now = kw_tick_get();                /* after the idle ticks: a line takes ticks to print, and none may pass 100 %
+                                             * 유휴 tick을 읽은 뒤에 처리한다. 한 줄을 출력하는 데도 tick이 소요되며 어느 값도
+                                             * 100 %를 넘으면 안 된다. */
         kw_shell_printf(sh, "%3u %-7s %-12s %7u %8u %5u\n", c,
                         ci.online ? "online" : "offline", ci.current_name,
                         ci.ready, ci.switches,
@@ -240,7 +256,8 @@ static int thread_op(kw_shell_t *sh, int argc, char **argv,
     return r;
 }
 
-/* A mutex of a thread that is killed stays locked for ever, so a thread that holds one is refused. */
+/* A mutex of a thread that is killed stays locked for ever, so a thread that holds one is refused.
+ * 강제 종료된 스레드의 mutex는 영원히 잠기므로 mutex를 잡은 스레드는 거부한다. */
 static int cmd_kill(kw_shell_t *sh, int argc, char **argv)
 {
     const void *pinned;
@@ -258,12 +275,15 @@ static int cmd_kill(kw_shell_t *sh, int argc, char **argv)
 #if KW_CFG_MODULES
     } else if (t != kw_thread_self()) {
         /* Not kw_thread_abort(): the thread may take a mutex right now, on another core. The scan of the one byte at its
-         * address ends it then as soon as it has given the mutex back. */
+         * address ends it then as soon as it has given the mutex back.
+         * 다른 코어에서 바로 지금 mutex를 잡을 수 있어 kw_thread_abort()를 쓰지 않는다. 해당 주소의 한 바이트를 검사하면 이
+         * 경우에도 mutex를 풀자마자 스레드가 종료된다. */
         (void)kw_thread_scan_range((uintptr_t)t, (uintptr_t)t + 1u, 1u);
         (void)report(sh, r);
 #endif
     } else {
-        unpin(pinned);                      /* a shell that ends itself does not come back */
+        unpin(pinned);                      /* a shell that ends itself does not come back
+                                             * 셸이 자신을 종료하면 돌아오지 않는다 */
         return report(sh, kw_thread_abort(t));
     }
     unpin(pinned);
@@ -354,7 +374,8 @@ static int cmd_help(kw_shell_t *sh, int argc, char **argv)
     (void)argv;
     for (i = 0; i < NBUILTIN; i++)
         kw_shell_printf(sh, "  %-8s %s\n", builtins[i].name, builtins[i].help);
-    /* Registered commands can change meanwhile: one entry per lock hold, pinned while its texts are printed. */
+    /* Registered commands can change meanwhile: one entry per lock hold, pinned while its texts are printed.
+     * 등록 명령이 그사이에 바뀔 수 있어 잠금을 한 번 잡을 때마다 한 항목씩 처리하고 텍스트를 출력하는 동안 고정한다. */
     for (;;) {
         const void *pinned = NULL;
         kw_shell_cmd_t *c;
@@ -374,7 +395,8 @@ static int cmd_help(kw_shell_t *sh, int argc, char **argv)
     return KW_OK;
 }
 
-/* ---- command registry -------------------------------------------------- */
+/* ---- command registry --------------------------------------------------
+ * 명령 등록부 */
 int kw_shell_register(kw_shell_cmd_t *cmd)
 {
     uint32_t key, i;
@@ -386,9 +408,10 @@ int kw_shell_register(kw_shell_cmd_t *cmd)
         if (strcmp(builtins[i].name, cmd->name) == 0)
             return KW_EEXIST;
     key = kw_spin_lock(&cmd_lock);
-    for (pp = &extra_cmds; *pp; pp = &(*pp)->next)          /* keep order */
+    for (pp = &extra_cmds; *pp; pp = &(*pp)->next)          /* keep order / 순서를 유지한다 */
         if (*pp == cmd || strcmp((*pp)->name, cmd->name) == 0) {
-            kw_spin_unlock(&cmd_lock, key);     /* a node that is linked twice would close the list to a ring */
+            kw_spin_unlock(&cmd_lock, key);     /* a node that is linked twice would close the list to a ring
+                                                 * 같은 노드를 두 번 연결하면 목록이 원형이 된다 */
             return KW_EEXIST;
         }
     cmd->next = NULL;
@@ -432,7 +455,9 @@ void kw_shell_purge(uintptr_t lo, uintptr_t hi)
 #endif
 
 /* The handler of a command, or NULL. A command that lives in a module comes back pinned: unpin(*pinned) when the handler
- * has returned. */
+ * has returned.
+ * 명령 핸들러 또는 NULL을 반환한다. 모듈에 속한 명령은 모듈을 고정한 채 반환하므로 핸들러가 반환하면 unpin(*pinned)을
+ * 호출한다. */
 static kw_shell_fn lookup(const char *name, const void **pinned)
 {
     kw_shell_fn fn = NULL;
@@ -454,7 +479,8 @@ static kw_shell_fn lookup(const char *name, const void **pinned)
     return fn;
 }
 
-/* ---- line handling ----------------------------------------------------- */
+/* ---- line handling -----------------------------------------------------
+ * 행 처리 */
 int kw_shell_exec(kw_shell_t *sh, char *line)
 {
     char *argv[KW_CFG_SHELL_ARGS];
@@ -484,7 +510,8 @@ int kw_shell_exec(kw_shell_t *sh, char *line)
     }
 #if KW_CFG_XFER
     {
-        uint8_t outer = sh->running;            /* a handler may run a command of its own */
+        uint8_t outer = sh->running;            /* a handler may run a command of its own
+                                                 * 핸들러가 자체적으로 명령을 실행할 수 있다 */
 
         sh->running = 1;
         r = fn(sh, argc, argv);
@@ -503,7 +530,7 @@ static void redraw(kw_shell_t *sh)
     kw_shell_puts(sh, "\r" PROMPT);
     sh->line[sh->len] = 0;
     kw_shell_puts(sh, sh->line);
-    kw_shell_puts(sh, "\x1b[K");            /* erase to end of line */
+    kw_shell_puts(sh, "\x1b[K");            /* erase to end of line / 행 끝까지 지운다 */
 }
 
 static void history_add(kw_shell_t *sh)
@@ -552,7 +579,8 @@ static void run_line(kw_shell_t *sh)
         prompt(sh);
 }
 
-/* What the transfer results in: the first error stays. */
+/* What the transfer results in: the first error stays.
+ * 전송 결과다. 첫 오류를 유지한다. */
 static void raw_note(kw_shell_t *sh, int r)
 {
 #if KW_CFG_XFER
@@ -573,7 +601,8 @@ static void raw_begin(kw_shell_t *sh)
 #endif
 }
 
-/* The prompt after a transfer, unless a handler feeds it (kw_shell_receive_pending()): the shell prints one behind that. */
+/* The prompt after a transfer, unless a handler feeds it (kw_shell_receive_pending()): the shell prints one behind that.
+ * 전송 뒤 프롬프트를 표시한다. 핸들러가 데이터를 공급한 경우(kw_shell_receive_pending())에는 그 뒤에 셸이 프롬프트를 출력한다. */
 static void raw_prompt(kw_shell_t *sh)
 {
 #if KW_CFG_XFER
@@ -611,7 +640,8 @@ void kw_shell_receive(kw_shell_t *sh, uint32_t size,
     kw_shell_printf(sh, "send %u bytes\n", size);
 }
 
-/* A binary payload is arriving: every byte belongs to it. n is at most raw_left. */
+/* A binary payload is arriving: every byte belongs to it. n is at most raw_left.
+ * 바이너리 페이로드를 받는 중이라 모든 바이트가 그 일부다. n은 raw_left 이하다. */
 static void raw_bytes(kw_shell_t *sh, const void *data, uint32_t n)
 {
     raw_note(sh, sh->raw_write(sh->raw_ctx, data, n));
@@ -621,7 +651,8 @@ static void raw_bytes(kw_shell_t *sh, const void *data, uint32_t n)
 
 #if KW_CFG_UPDATE_SHELL
         if (sh->raw_left)
-            return;                         /* that was a part: kw_shell_receive_step() */
+            return;                         /* that was a part: kw_shell_receive_step()
+                                             * 일부만 처리했다. kw_shell_receive_step()을 참고한다. */
 #endif
         raw_note(sh, r);
         (void)report(sh, r);
@@ -652,7 +683,7 @@ void kw_shell_feed(kw_shell_t *sh, char c)
         raw_bytes(sh, &c, 1);
         return;
     }
-    if (sh->esc) {                          /* ESC [ A / ESC [ B */
+    if (sh->esc) {                          /* ESC [ A / ESC [ B / ESC [ A 또는 ESC [ B */
         if (sh->esc == 1 && c == '[') {
             sh->esc = 2;
             return;
@@ -664,7 +695,7 @@ void kw_shell_feed(kw_shell_t *sh, char c)
         sh->esc = 0;
         return;
     }
-    if (c == '\n' && sh->last_cr) {         /* CR LF counts once */
+    if (c == '\n' && sh->last_cr) {         /* CR LF counts once / CR LF는 한 번으로 센다 */
         sh->last_cr = 0;
         return;
     }
@@ -685,7 +716,7 @@ void kw_shell_feed(kw_shell_t *sh, char c)
                 kw_shell_puts(sh, "\b \b");
         }
         break;
-    case 0x03:                              /* Ctrl-C: drop the line */
+    case 0x03:                              /* Ctrl-C: drop the line / Ctrl-C로 현재 행을 버린다 */
         sh->len = 0;
         kw_shell_puts(sh, "^C\n");
         prompt(sh);

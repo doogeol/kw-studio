@@ -24,6 +24,7 @@ class Marks:
         c, m = self.rig.chip, self.rig.m
         expect('core number in the guard', (value, (addr - MARKS) // 4), (core, core))
         if not core:                                    # the one core that will write RAM: nothing is written yet
+                                                        # RAM에 쓸 유일한 코어다. 아직 아무것도 쓰지 않았다.
             ram = m.read_bytes(c.KW_DT_DATA_RAM_BASE, c.KW_DT_DATA_RAM_SIZE)
             expect('data RAM before the guard of core 0', ram.count(0xA5), len(ram))
         self.cores.append(core)

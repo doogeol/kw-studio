@@ -17,6 +17,7 @@ from kwcli import ident, logdec, mline, run
 from kwcli.mline import Text
 
 BASE = 0xFFF00000                                   # KW_CFG_LOG_DICT_BASE
+                                                    # KW_CFG_LOG_DICT_BASE 설정
 RESETS = {0: 'unknown', 3: 'watchdog'}
 
 
@@ -107,6 +108,7 @@ class Lines(Files):
         self.assertEqual([e['text'] for e in found if 'text' in e],
                          [f'<text {BASE + 16:#x}>', 'other one', 'other two', f'<text {BASE + 16:#x}>'])
         self.assertEqual(len(self.said), 2)                 # once for each way to name it, not for each record
+                                                            # 레코드마다가 아니라 이름을 지정하는 방식마다 한 번씩 처리한다.
         self.assertIn('no ELF file with the build id 0102030405060708', self.said[0])
 
     def test_nobody_says_which_image(self):
