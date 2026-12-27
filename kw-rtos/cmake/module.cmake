@@ -229,6 +229,8 @@ function(kw_add_module name)
   set(kwmod ${KW_PYTHON} -B ${sdk}/kwmod.py)
   add_custom_command(OUTPUT ${out}.kwm
     BYPRODUCTS ${out}.stubs.S ${out}.elf ${out}.map
+    # Removed first: a step below may fail, and Ninja leaves the result of an earlier build in place.
+    COMMAND ${CMAKE_COMMAND} -E rm -f ${out}.kwm
     COMMAND ${kwmod} stubs --cpu ${cpu} --keys ${sdk}/exports.keys --libgcc ${libgcc} -o ${out}.stubs.S
             $<TARGET_OBJECTS:${name}.obj>
     COMMAND ${CMAKE_C_COMPILER} ${flags} ${link} -Wl,-Map=${out}.map $<TARGET_OBJECTS:${name}.obj>

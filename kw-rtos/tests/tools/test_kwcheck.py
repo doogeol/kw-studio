@@ -474,7 +474,7 @@ class Check(ToolTest):
             self.assertEqual(r.stderr.count('has to ask kw_mmc_life()'), 2, r.stderr)
             os.remove(self.path(f't/drivers/mmc/{name}.c'))
         for file, old, new, said in (
-                ('subsys/emmc/kw_emmc.c', 'static int emmc_status(', 'int around(void) { return kw_mmc_owner_request(0, 0); }\nstatic int emmc_status(',
+                ('subsys/emmc/kw_emmc.c', 'static inline int emmc_status(', 'int around(void) { return kw_mmc_owner_request(0, 0); }\nstatic inline int emmc_status(',
                  r'around\(\) calls kw_mmc_owner_request\(\) past the check'),
                 ('drivers/mmc/mmc_core.c', 'kw_guard_write(host, d->area, block, n)', 'KW_OK', r'mmc_judge\(\) has to call kw_guard_write'),
                 ('drivers/mmc/mmc_core.c', 'r = mmc_judge(host, d, req, rule);', 'r = KW_OK;', r'kw_mmc_owner_request\(\) has to call mmc_judge'),
