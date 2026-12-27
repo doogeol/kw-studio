@@ -65,9 +65,11 @@ int mount(void)
 {
     int r = kw_blockdev_from_partition(&kw_partitions[KW_PART_FS], &pb, 0);
 
-    return r == KW_OK ? kw_fs_mount(&fs, &pb.bd, 1) : r;
+    return r == KW_OK ? kw_fs_mount(&fs, &pb.bd, 0) : r;      /* 포맷하지 않는다 */
 }
 ```
+
+`kw_fs_mount()`의 셋째 인자가 0이 아니면 마운트할 수 없는 장치를 지우고 포맷한다. 데이터가 없다고 아는 빈 장치에만 그렇게 한다.
 
 - 마지막 인자는 파일 시스템 블록의 크기(바이트)다. 0이면 장치의 지우기 블록, 지울 필요가 없는 장치면 4096이다. 파티션에 블록이 4개는 들어가야 한다. 작은 RAM 디스크에는 512를 준다.
 - eMMC와 RAM 디스크는 512바이트씩 읽고 쓴다. `KW_CFG_FS_CACHE=512`가 필요하고, 더 작으면 `kw_fs_mount()`가 `KW_EINVAL`을 준다.
