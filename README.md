@@ -84,3 +84,9 @@ python3 chain-test/run.py --board ref_m3 --rom kw-rom/build/ref_m3-make/rom.bin 
 | 새 칩과 보드, 드라이버 | [포팅 안내서](kw-rtos/doc/porting/GUIDE.md), [디바이스트리](kw-rtos/doc/devicetree.md), [드라이버 안내서](kw-rtos/doc/drivers.md) |
 | 부팅과 업데이트 | [부팅 안내서](kw-rtos/doc/boot.md), [ROM 코드](kw-rom/README.md), [BL1](kw-bl1/README.md) |
 | 운영과 문제 해결 | [운영 안내서](kw-rtos/doc/ops/OPERATING.md), [증상으로 찾기](kw-rtos/doc/ops/RUNBOOK.md) |
+
+## 라이선스
+
+[Apache License 2.0](LICENSE). 함께 들어 있는 littlefs(`kw-rtos/third_party/littlefs`)와 TLSF(`kw-rtos/third_party/tlsf`)는 각자의 BSD 라이선스를 그대로 따른다.
+
+위키: <https://github.com/doogeol/kw-studio/wiki>
