@@ -32,7 +32,8 @@ int kw_emmc_cmd(const struct kw_device *dev, uint32_t opcode, uint32_t arg, uint
     return r;
 }
 
-static int emmc_status(const struct kw_device *dev, uint32_t *st)
+__attribute__((always_inline))                          /* a frame of its own would lie below every transfer */
+static inline int emmc_status(const struct kw_device *dev, uint32_t *st)
 {
     return kw_emmc_cmd(dev, EMMC_SEND_STATUS, EMMC_RCA_ARG, KW_MMC_RSP_R1, st);
 }
@@ -687,6 +688,15 @@ int kw_emmc_judged(int r, uint32_t block, uint32_t count)
     return r;
 }
 
+/* The host saw no data of a read. KW_EIO if the device cannot read the block and says so: no trouble of the device, or of the bus. */
+__attribute__((noinline))                               /* a transfer that goes well carries neither its code nor its stack */
+static int emmc_no_data(const struct kw_device *dev)
+{
+    uint32_t st;
+
+    return emmc_status(dev, &st) == KW_OK && (st & ST_UNREADABLE) != 0u ? KW_EIO : KW_ETIMEOUT;
+}
+
 /* One attempt at n blocks, at most what the host takes at once. */
 static int emmc_attempt(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t n, uint32_t op)
 {
@@ -725,9 +735,8 @@ static int emmc_attempt(const struct kw_device *dev, uint32_t area, uint32_t blo
     }
     if (r == KW_OK)
         r = said;
-    /* The host saw no data, because the device cannot read the block and says so: no trouble of the device, or of the bus. */
-    if (r == KW_ETIMEOUT && op == EMMC_OP_READ && emmc_status(dev, &q.resp[0]) == KW_OK && (q.resp[0] & ST_UNREADABLE) != 0u)
-        r = KW_EIO;
+    if (r == KW_ETIMEOUT && op == EMMC_OP_READ)
+        r = emmc_no_data(dev);
     if (r == KW_OK && op != EMMC_OP_READ)
         r = kw_emmc_wait_busy(dev, min_u32(2000u + 500u * n, EMMC_BUSY_MAX_MS));
     /* Only here the device tells of errors while it programmed. */
