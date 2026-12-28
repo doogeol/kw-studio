@@ -99,6 +99,7 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `qemu_m4f` | `mps2_an386` | `cortex-m4f` (또는 `cortex-m4`) | 1 | 같음. FPU |
 | `qemu_m7f` | `mps2_an500` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 1 | 같음. FPU, 캐시 |
 | `netduino2` | `stm32f205` | `cortex-m3` | 1 | QEMU에서 실행. 실제 칩 STM32F205의 값. 실제 보드에서는 돌려 보지 않았다 ([qemu.md](qemu.md#실제-칩의-보드-stm32f205)) |
+| `qemu_m3_c16` | `emu_m3_c16` | `cortex-m3` | 16 | 패치한 QEMU에서 실행: 코어 16개의 SMP ([qemu-smp.md](qemu-smp.md)) |
 | `ref_m0` | `kwref_arm_m0` | `cortex-m0` | 2 | 예제. 칩은 번호만 ROM과 BL1의 Cortex-M0 칩과 같다. 클록과 주소가 달라서 부팅 사슬로 시작하지는 못한다 |
 | `ref_m3` | `kwref_arm_m3` | `cortex-m3` | 2 | 모든 예제. ROM과 BL1이 같은 칩에 있어서 부팅 사슬 전체를 시험하는 보드 ([boot.md](boot.md#사슬-전체의-시험)) |
 | `ref_m3_n` | `kwref_arm_m3` | `cortex-m3` | 2 | 파생 예: eMMC가 없고 부팅 슬롯이 SPI 플래시에 있다. 이것도 사슬로 시험한다 |
@@ -166,7 +167,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어(UP), 소프트웨어 락, 락 IP |
 | `check-tools` | Python 도구, 소스 규칙, 테스트 목록, 빌드 시스템의 테스트 |
 | `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 모듈 로더 시험(`module.emu_m0`, `module.emu_m3`), 문자열 서식 시험(`emu.fmt`, `emu.print`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m3`, `emu_m0`과 파생 보드의 `check-emu` |
-| `check-qemu` | `qemu_m3`, `qemu_m4f`, `qemu_m7f`, `netduino2`의 `check-qemu`. QEMU가 없으면 빌드만 한다 |
+| `check-qemu` | `qemu_m3`, `qemu_m4f`, `qemu_m7f`, `netduino2`, `qemu_m3_c16`의 `check-qemu`. QEMU가 없으면 빌드만 한다. 마지막 보드는 [패치한 QEMU](qemu-smp.md)가 있어야 테스트한다 |
 | `arm`, `modules` | `KW_CROSS_BOARD`의 이미지 전체와 크기 표, 예제 모듈 |
 | `test-modules` | `emu_m3`, `emu_m0`과 파생 보드에서 `modhost`와 예제 모듈을 시뮬레이터로 실행 |
 | `test-modules-unicorn` | 예제 모듈을 다른 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |

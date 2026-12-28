@@ -209,8 +209,10 @@ function(kw_chain_watch)
   set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KW_ROOT}/scripts/kwcheck.py)
 endfunction()
 
-# kw_boards_of_soc(<soc> <out>): every board whose SoC is <soc> or derived from it. Reads every board there is.
-# kw_boards_of_soc(<soc> <out>)는 모든 보드를 읽어 SoC가 <soc>이거나 그 파생형인 보드를 모두 찾는다.
+# kw_boards_of_soc(<soc> <out> [<regex>]): every board whose SoC is <soc> or derived from it. Reads every board there is.
+# With <regex> only those whose KW_RUNNER_RUN matches it.
+# kw_boards_of_soc(<soc> <out> [<정규식>])는 모든 보드를 읽어 SoC가 <soc>이거나 그 파생형인 보드를 모두 찾는다. <정규식>을 주면
+# KW_RUNNER_RUN이 일치하는 보드만 고른다.
 function(kw_boards_of_soc soc out)
   set(boards)
   foreach(root ${KW_ROOTS})
@@ -219,9 +221,10 @@ function(kw_boards_of_soc soc out)
       get_filename_component(dir ${file} DIRECTORY)
       get_filename_component(board ${dir} NAME)
       unset(KW_SOC)
+      unset(KW_RUNNER_RUN)
       kw_read_chain(board BOARD "${board}")
       kw_read_chain(soc SOC "${KW_SOC}")
-      if(soc IN_LIST KW_SOC_CHAIN)
+      if(soc IN_LIST KW_SOC_CHAIN AND (ARGC LESS 3 OR KW_RUNNER_RUN MATCHES "${ARGV2}"))
         list(APPEND boards ${board})
       endif()
     endforeach()

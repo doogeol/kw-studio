@@ -23,7 +23,7 @@ set(cross ${kwbuild} --boards ${KW_CROSS_BOARD})
 if(KW_CROSS_COMPILE)
   list(APPEND cross -D KW_CROSS_COMPILE=${KW_CROSS_COMPILE})
 endif()
-kw_boards_of_soc(emu_m0 kw_boards)                     # every board that runs on scripts/kwemu
+kw_boards_of_soc(emu_m0 kw_boards "^kwemu$")           # every board that runs on scripts/kwemu
                                                        # scripts/kwemu에서 실행하는 모든 보드
 list(JOIN kw_boards "," kw_boards)
 set(emu ${kwbuild} --boards ${kw_boards} --keep-going)
@@ -31,6 +31,9 @@ set(emu ${kwbuild} --boards ${kw_boards} --keep-going)
 # QEMU에서 실행하는 보드다. QEMU는 선택 사항이라 없으면 check-all에서 제외한다.
 kw_boards_of_soc(mps2 kw_boards)
 kw_boards_of_soc(stm32f205 kw_i)
+list(APPEND kw_boards ${kw_i})
+kw_boards_of_soc(emu_m0 kw_i "run_qemu_smp[.]py")      # needs the machine of third_party/qemu-kw-emu-m3, else its tests are skipped
+                                                       # third_party/qemu-kw-emu-m3의 머신이 필요하며 없으면 테스트를 건너뛴다.
 list(APPEND kw_boards ${kw_i})
 list(JOIN kw_boards "," kw_boards)
 set(qemu ${kwbuild} --boards ${kw_boards} --keep-going --target check-qemu)

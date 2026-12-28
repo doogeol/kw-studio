@@ -30,6 +30,14 @@
     .equ GO,         0x474F4F4F
     .equ REQUEST,    0x3151524B
 
+    .macro next_core                    @ tests/emu/qemu/run_qemu_smp.py defines ONE_THREAD: where one thread runs all cores,
+    .ifdef ONE_THREAD                   @ a core that waits lets the next one go on. scripts/kwemu needs nothing here
+                                        @ tests/emu/qemu/run_qemu_smp.py가 ONE_THREAD를 정의한다. 스레드 하나가 모든 코어를
+                                        @ 실행하면 기다리는 코어가 다음 코어에 차례를 넘긴다. scripts/kwemu에는 필요 없다.
+    yield
+    .endif
+    .endm
+
     .section .text, "ax", %progbits
     .word DATA_RAM + 0x2000             @ no push before the image sets its own stack; any RAM would do
                                         @ 이미지가 자체 스택을 설정하기 전에는 push가 없어 어느 RAM이든 된다
@@ -126,12 +134,14 @@ park:                                   @ r0 = number of this core
     muls  r2, r3, r2
     adds  r1, r1, r2
     ldr   r3, =STOP
-1:  ldr   r2, [r1, #0]
+1:  next_core
+    ldr   r2, [r1, #0]
     cmp   r2, r3
     bne   1b
     ldr   r3, =GO
     ldr   r4, =SEEN
 2:  str   r4, [r1, #4]
+    next_core
     ldr   r2, [r1, #0]
     cmp   r2, r3
     bne   2b

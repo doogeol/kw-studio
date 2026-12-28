@@ -1,0 +1,16 @@
+/* The chip emu_m3_c16 as machine kw-emu-m3 of QEMU: nothing around it.
+ * QEMU의 kw-emu-m3 머신으로 실행하는 emu_m3_c16 칩이다. 칩 외에는 아무것도 없다. */
+/dts-v1/;
+#include "soc.dtsi"
+
+/ {
+	model = "kw virtual board with 16 Cortex-M3 cores (QEMU kw-emu-m3)";
+
+	chosen {
+		stdout-path = &emu_console;	/* the terminal in which QEMU was started / QEMU를 시작한 터미널 */
+	};
+};
+
+&emu_console {
+	status = "okay";
+};

@@ -89,6 +89,6 @@ python3 chain-test/run.py --board ref_m3 --rom kw-rom/build/ref_m3-make/rom.bin 
 
 ## 라이선스
 
-[Apache License 2.0](LICENSE). 함께 들어 있는 littlefs(`kw-rtos/third_party/littlefs`)와 TLSF(`kw-rtos/third_party/tlsf`)는 각자의 BSD 라이선스를 그대로 따른다.
+[Apache License 2.0](LICENSE). 함께 들어 있는 littlefs(`kw-rtos/third_party/littlefs`)와 TLSF(`kw-rtos/third_party/tlsf`)는 각자의 BSD 라이선스를 그대로 따른다. QEMU용 패치(`kw-rtos/third_party/qemu-kw-emu-m3`)만 GPL-2.0-or-later이며 펌웨어에는 들어가지 않는다.
 
 위키: <https://github.com/doogeol/kw-studio/wiki>

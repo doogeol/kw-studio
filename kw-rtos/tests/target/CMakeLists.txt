@@ -1,5 +1,5 @@
 include(${KW_ROOT}/cmake/subdirs.cmake)
-kw_add_subdirectories(SKIP qemu)               # that one is for other boards: the top-level file adds it
+kw_add_subdirectories(SKIP qemu qemu_smp)      # these are for other boards: the top-level file adds them
                                                # 다른 보드용이므로 최상위 파일에서 추가한다
 
 # check-emu: the CTest tests with the label emu of this tree.

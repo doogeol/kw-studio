@@ -29,7 +29,10 @@ if(KW_ARCH STREQUAL "sim")
                                      # 보드별 트리를 빌드하는 타깃
 else()
   add_subdirectory(samples)
-  if("emu_m0" IN_LIST KW_SOC_CHAIN)
+  if(KW_RUNNER_RUN MATCHES "run_qemu_smp[.]py")
+    add_subdirectory(tests/target/qemu_smp)      # the same chip on a patched QEMU, 16 cores
+                                                 # 패치한 QEMU의 같은 칩, 코어 16개
+  elseif("emu_m0" IN_LIST KW_SOC_CHAIN)
     add_subdirectory(tests/target)   # test firmware that runs on scripts/kwemu
                                      # scripts/kwemu에서 실행하는 테스트 펌웨어
   endif()
