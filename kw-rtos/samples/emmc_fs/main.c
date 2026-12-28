@@ -3,17 +3,15 @@
  * The thread mounts it, counts the starts of the board in a file and shows the count with what the device is. Then it adds a line
  * to a log every second.
  *
- * It erases nothing: if the partition cannot be mounted, it says so and ends. Whether the medium is blank or holds data that this
- * firmware cannot read, only you know. For a blank one, build once with -DKW_SAMPLE_EMMC_FS_FORMAT=ON: that firmware FORMATS a
- * partition that it cannot mount, and all data of the partition is lost.
+ * It never formats and erases nothing: if the partition cannot be mounted, it says so and ends. Whether the medium is blank or
+ * holds data that this firmware cannot read, only you know. A blank one is formatted by you, with kw_fs_format().
  *
  * Which controller the board has, where it is and how the card is divided stands in the devicetree: this file and its
  * CMakeLists.txt are the same for all of them.
  * 보드 eMMC에 둔 파일 시스템으로 devicetree의 "fs" 파티션이다. 스레드는 이를 마운트하고 보드 시작 횟수를 파일에 기록해 장치
- * 정보와 함께 표시한다. 그 뒤 1초마다 로그에 한 줄씩 추가한다. 이 예제는 아무것도 지우지 않는다. 파티션을 마운트할 수 없으면
- * 알리고 끝낸다. 매체가 비었는지, 이 펌웨어가 읽지 못하는 자료가 있는지는 사용자만 안다. 빈 매체라면
- * -DKW_SAMPLE_EMMC_FS_FORMAT=ON으로 한 번 빌드한다. 그 펌웨어는 마운트할 수 없는 파티션을 포맷하며 파티션의 자료는 모두
- * 사라진다. 보드의 컨트롤러 종류와 위치, 카드 분할 방식은 devicetree에 있어 이 파일과 CMakeLists.txt는 모든 보드에서 같다. */
+ * 정보와 함께 표시한다. 그 뒤 1초마다 로그에 한 줄씩 추가한다. 이 예제는 포맷하지 않고 아무것도 지우지 않는다. 파티션을
+ * 마운트할 수 없으면 알리고 끝낸다. 매체가 비었는지, 이 펌웨어가 읽지 못하는 자료가 있는지는 사용자만 안다. 빈 매체는
+ * 사용자가 kw_fs_format()으로 직접 포맷한다. 보드의 컨트롤러 종류와 위치, 카드 분할 방식은 devicetree에 있어 이 파일과 CMakeLists.txt는 모든 보드에서 같다. */
 #include "devicetree_generated.h"
 #include <kw/console.h>
 #include <kw/device.h>
@@ -22,11 +20,6 @@
 #include <kw/kw_arch.h>
 #include <kw/kw_fs.h>
 #include <kw/storage.h>
-
-#ifndef KW_SAMPLE_EMMC_FS_FORMAT
-#define KW_SAMPLE_EMMC_FS_FORMAT 0      /* 1: format what cannot be mounted; CMakeLists.txt sets it
-                                         * 1이면 마운트할 수 없는 파티션을 포맷한다. CMakeLists.txt가 설정한다. */
-#endif
 
 #ifdef KW_DT_PART_FS_DEVICE
 #define LOG_MAX 4096                    /* bytes; then it begins anew / 바이트 단위다. 이후 처음부터 다시 시작한다. */
@@ -94,14 +87,8 @@ static int mount(void)
     if (r == KW_OK)
         return r;
     print("partition \"fs\" cannot be mounted: -", (uint32_t)-r);
-#if KW_SAMPLE_EMMC_FS_FORMAT
-    kw_console_puts("formatting it (KW_SAMPLE_EMMC_FS_FORMAT=ON): all its data is lost\n");
-    r = kw_fs_format(&fs, &disk.bd);
-    return r == KW_OK ? kw_fs_mount(&fs, &disk.bd) : r;
-#else
-    kw_console_puts("nothing was erased. If the medium is blank, build once with -DKW_SAMPLE_EMMC_FS_FORMAT=ON to format it\n");
+    kw_console_puts("nothing was erased. A blank medium has to be formatted first, with kw_fs_format()\n");
     return r;
-#endif
 }
 
 static int start(void)

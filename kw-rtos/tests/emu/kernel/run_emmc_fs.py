@@ -3,9 +3,8 @@
 
   run_emmc_fs.py STUB KEEP FORMAT [--out DIR]
 
-KEEP is the sample as it is built by default: a medium that it cannot mount, blank or with data of somebody else, stays as it is,
-byte for byte, and the console says why. FORMAT is built with KW_SAMPLE_EMMC_FS_FORMAT: it formats the blank one, and KEEP then
-finds the files there. Exit status: 0 good, 1 bad, 77 no compiler for the models."""
+KEEP is the sample: a medium that it cannot mount, blank or with data of somebody else, stays as it is, byte for byte, and the
+console says why. FORMAT formats before it mounts (tests/target/emmc/fs_format.c), and KEEP then finds the files there. Exit status: 0 good, 1 bad, 77 no compiler for the models."""
 import argparse
 import ctypes
 import os
@@ -70,7 +69,7 @@ def main():
             if result != EIO or lines or 'cannot be mounted: -13\nnothing was erased.' not in text:
                 problems.append(f'{name}: result {result}, console {text!r}')
         result, starts, lines, text, medium = start(a, formats, library, blank)
-        if (result, starts, lines) != (0, 1, 1) or 'formatting it' not in text:
+        if (result, starts, lines) != (0, 1, 1):
             problems.append(f'format: result {result}, {starts} starts, {lines} lines, console {text!r}')
         result, starts, lines, text, _ = start(a, keep, library, medium)
         if (result, starts, lines) != (0, 2, 1) or 'cannot be mounted' in text:
@@ -79,7 +78,7 @@ def main():
         return verdict(False, str(e)[:1500])
     finally:
         os.remove(library)
-    return verdict(True, 'emmc_fs: two media left alone, a blank one formatted on request and mounted again', problems)
+    return verdict(True, 'emmc_fs: two media left alone, a formatted one mounted again', problems)
 
 
 if __name__ == '__main__':

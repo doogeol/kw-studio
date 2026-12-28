@@ -33,8 +33,8 @@ foreach(kind ${kinds})
   set_tests_properties(emu.${name} PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
 endforeach()
 
-# samples/emmc_fs: as it is built by default it writes nothing on a medium that it cannot mount; with the option it formats it.
-# samples/emmc_fs는 기본 빌드에서 마운트할 수 없는 매체에 아무것도 쓰지 않고, 옵션을 켜면 포맷한다.
+# samples/emmc_fs writes nothing on a medium that it cannot mount; on one that was formatted first it finds its files.
+# samples/emmc_fs는 마운트할 수 없는 매체에 아무것도 쓰지 않고, 먼저 포맷한 매체에서는 파일을 다시 찾는다.
 if(KW_BOARD STREQUAL "emu_m3")
   foreach(image emmc_fs_keep emmc_fs_format)
     set(source ${KW_ROOT}/samples/emmc_fs/main.c)

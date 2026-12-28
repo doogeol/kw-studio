@@ -122,11 +122,7 @@ cmake --preset ref_m3-make
 cmake --build build/ref_m3-make --target emmc_fs
 ```
 
-예제는 아무것도 지우지 않는다. 마운트하지 못하면 콘솔에 까닭을 알리고 끝낸다. **빈 매체**에 처음 쓸 때만 `-DKW_SAMPLE_EMMC_FS_FORMAT=ON`으로 한 번 빌드한다. 이 펌웨어는 마운트할 수 없는 파티션 `fs`를 포맷하므로, 그 안에 다른 자료가 있었다면 모두 사라진다. 포맷한 뒤에는 `OFF`(기본값)로 되돌린다.
-
-```sh
-cmake --preset ref_m3-make -DKW_SAMPLE_EMMC_FS_FORMAT=ON
-```
+예제는 포맷하지 않고 아무것도 지우지 않는다. 마운트하지 못하면 콘솔에 까닭을 알리고 끝낸다. 빈 매체는 사용자가 `kw_fs_format()`으로 직접 포맷한다. 그 안에 자료가 있으면 모두 사라진다.
 
 ## 옵션
 
