@@ -32,8 +32,8 @@ set(emu ${kwbuild} --boards ${kw_boards} --keep-going)
 kw_boards_of_soc(mps2 kw_boards)
 kw_boards_of_soc(stm32f205 kw_i)
 list(APPEND kw_boards ${kw_i})
-kw_boards_of_soc(emu_m0 kw_i "run_qemu_smp[.]py")      # needs the machine of third_party/qemu-kw-emu-m3, else its tests are skipped
-                                                       # third_party/qemu-kw-emu-m3의 머신이 필요하며 없으면 테스트를 건너뛴다.
+kw_boards_of_soc(emu_m0 kw_i "run_qemu_smp[.]py")      # builds the machine of third_party/qemu-kw-emu-m3 on demand
+                                                       # 필요하면 third_party/qemu-kw-emu-m3의 머신을 빌드한다.
 list(APPEND kw_boards ${kw_i})
 list(JOIN kw_boards "," kw_boards)
 set(qemu ${kwbuild} --boards ${kw_boards} --keep-going --target check-qemu)

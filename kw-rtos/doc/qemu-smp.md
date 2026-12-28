@@ -1,6 +1,6 @@
 # Cortex-M3 16코어를 QEMU로 돌리기
 
-`qemu_m3_c16` 보드는 메모리 하나를 함께 쓰는 Cortex-M3 코어 16개에서 kw-rtos를 SMP로 돌린다. 원래 QEMU에는 이런 기계가 없어서, 이 저장소의 패치로 기계 `kw-emu-m3`을 더한 QEMU를 직접 빌드해 쓴다. 이미 설치한 QEMU는 건드리지 않는다. 코어 하나짜리 기계는 [qemu.md](qemu.md)에 있다.
+`qemu_m3_c16` 보드는 메모리 하나를 함께 쓰는 Cortex-M3 코어 16개에서 kw-rtos를 SMP로 돌린다. 첫 실행 때 QEMU 공식 Git에서 소스를 받고 이 저장소의 `kw-emu-m3` 머신을 넣어 자동으로 빌드한다. 이미 설치한 QEMU는 건드리지 않는다. 코어 하나짜리 기계는 [qemu.md](qemu.md)에 있다.
 
 - [QEMU 빌드하기](#qemu-빌드하기)
 - [돌려 보기](#돌려-보기)
@@ -12,46 +12,38 @@
 
 ## QEMU 빌드하기
 
-디스크 1.8 GB가 든다. 아래 `~/qemu-smp`는 아무 디렉터리로나 바꿔도 된다.
-
-필요한 도구를 설치한다. Python은 3.11 이상이어야 한다.
+처음 한 번은 네트워크와 빌드 도구가 필요하다. Python 3.11 이상, CMake 3.21 이상을 쓴다.
 
 ```sh
 # Ubuntu
-sudo apt install build-essential ninja-build pkg-config python3-venv flex bison patch xz-utils curl libglib2.0-dev libpixman-1-dev gcc-arm-none-eabi
-# macOS. arm-none-eabi-gcc는 Arm 배포판을 쓴다 (BUILD.md)
+sudo apt install git build-essential ninja-build pkg-config python3-venv flex bison patch libglib2.0-dev libpixman-1-dev gcc-arm-none-eabi
+# macOS. Xcode 명령줄 도구와 Arm 배포판의 arm-none-eabi-gcc도 필요하다 (BUILD.md)
 brew install ninja pkgconf glib pixman
 ```
 
-소스를 받아 빌드한다. 스크립트가 SHA-256을 확인하고, 소스를 풀고, 패치를 넣고, 그 디렉터리 안에 설치한다.
+`kw-rtos` 디렉터리에서 다음 두 명령으로 확인한다. 첫 명령은 펌웨어만 빌드한다. 둘째 명령은 QEMU가 없으면 준비한 뒤 바로 펌웨어를 실행한다.
 
 ```sh
-mkdir -p ~/qemu-smp
-curl -fL -o ~/qemu-smp/qemu-11.2.0.tar.xz https://download.qemu.org/qemu-11.2.0.tar.xz
-python3 scripts/kwqemu_build.py --dir ~/qemu-smp --jobs 8
-export KW_QEMU_SMP=~/qemu-smp/install/bin/qemu-system-arm
-```
-
-`KW_QEMU_SMP`가 없으면 `PATH`의 `qemu-system-arm`이 이 기계를 아는지 본다. 빌드한 QEMU에는 `mps2-*`와 `netduino2`도 들어 있어서 [qemu.md](qemu.md)의 보드에도 쓸 수 있다.
-
-손으로 하려면 소스 디렉터리에서 다음과 같이 한다.
-
-```sh
-patch -p1 -i <저장소>/kw-rtos/third_party/qemu-kw-emu-m3/0001-hw-arm-kw-emu-m3.patch
-mkdir build && cd build
-../configure --prefix="$HOME/qemu-smp/install" --target-list=arm-softmmu --without-default-devices --with-devices-arm=kw --disable-docs --disable-tools
-ninja && ninja install
-```
-
-## 돌려 보기
-
-```sh
-python3 scripts/kw build qemu_m3_c16 -t smp_demo -t smp_stress_swlock
-python3 scripts/kw run qemu_m3_c16 smp_demo             # 끝내기: Ctrl-C
+python3 scripts/kw build qemu_m3_c16 -t smp_stress_swlock
 python3 scripts/kw run qemu_m3_c16 smp_stress_swlock
 ```
 
-`smp_stress_swlock`은 몇 초 만에 끝나고 다음을 출력한다. 하나라도 틀리면 `BAD`가 나오고 종료 상태가 0이 아니다.
+- `scripts/kwqemu_build.py`가 QEMU의 `v11.2.0` 태그만 얕게 복제하고 커밋을 확인한다. QEMU의 구성 단계에서 필요한 하위 프로젝트도 받는다.
+- Git 작업 트리는 `build/kwqemu/src/qemu-11.2.0`, 실행 파일은 `build/kwqemu/build/qemu-system-arm`이다. 이 디렉터리들은 Git에 올리지 않는다. 다음 실행부터는 같은 소스를 쓰고 Ninja가 변경분만 빌드한다.
+- 머신을 수정할 때는 [kw-emu-m3.c](../third_party/qemu-kw-emu-m3/files/hw/arm/kw-emu-m3.c)를 직접 편집하고 같은 실행 명령을 반복한다. [파일 추가와 패치 관리](../third_party/qemu-kw-emu-m3/README.md)에 자세한 절차가 있다.
+- 미리 준비하려면 `python3 scripts/kwqemu_build.py --jobs 8`을 실행한다. 실행 파일의 경로가 표준 출력에 나온다. 이미 빌드한 전용 QEMU를 쓰려면 `KW_QEMU_SMP`에 그 경로를 지정한다. 이때 자동 빌드는 생략된다.
+- 소스 압축 파일이 있으면 첫 빌드 때 `python3 scripts/kwqemu_build.py --tarball /경로/qemu-11.2.0.tar.xz`로 SHA-256을 확인하고 사용할 수 있다. `--dir DIR`을 주면 별도 트리에 빌드하고 `DIR/install/bin`에 설치한다.
+
+## 돌려 보기
+
+샘플을 계속 출력하는 예제는 다음과 같이 실행한다.
+
+```sh
+python3 scripts/kw build qemu_m3_c16 -t smp_demo
+python3 scripts/kw run qemu_m3_c16 smp_demo             # 끝내기: Ctrl-C
+```
+
+앞에서 실행한 `smp_stress_swlock`은 몇 초 만에 끝나고 다음을 출력한다. 하나라도 틀리면 `BAD`가 나오고 종료 상태가 0이 아니다.
 
 ```text
 ok   cores that met 65535
@@ -107,11 +99,10 @@ python3 $R/smp_demo/smp_demo.elf mode=icount seconds=60 "text=sample 100" "expec
 ## 테스트
 
 ```sh
-python3 scripts/kw build qemu_m3_c16
-cmake --build build/qemu_m3_c16 --target check-qemu
+python3 scripts/kw build qemu_m3_c16 -t check-qemu
 ```
 
-약 4분 걸린다. 이 기계가 있는 QEMU가 없으면 이미지만 빌드하고 테스트는 건너뛴다.
+첫 빌드 시간을 빼고 약 4분 걸린다. QEMU를 준비할 수 없으면 테스트 시작 전에 오류를 알린다.
 
 | 테스트 | 보는 것 |
 |--------|---------|
@@ -133,4 +124,4 @@ cmake --build build/qemu_m3_c16 --target check-qemu
 
 ## 라이선스
 
-QEMU 패치는 [third_party/qemu-kw-emu-m3](../third_party/qemu-kw-emu-m3/README.md)에 따로 두며 **GPL-2.0-or-later**다. 나머지 코드는 Apache-2.0이다. 펌웨어에는 패치의 어떤 것도 들어가지 않는다. 빌드한 QEMU를 남에게 주려면 GPL에 따라 소스와 패치도 함께 제공해야 한다.
+QEMU 머신 소스와 패치는 [third_party/qemu-kw-emu-m3](../third_party/qemu-kw-emu-m3/README.md)에 따로 두며 **GPL-2.0-or-later**다. 나머지 코드는 Apache-2.0이다. 펌웨어에는 패치의 어떤 것도 들어가지 않는다. 빌드한 QEMU를 남에게 주려면 GPL에 따라 소스와 패치도 함께 제공해야 한다.

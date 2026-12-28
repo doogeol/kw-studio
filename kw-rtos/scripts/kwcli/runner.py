@@ -1,5 +1,5 @@
-"""kw run, flash, debug and console: the command templates of a board (KW_RUNNER_* in board.cmake). Nothing here knows a
-probe or a terminal program; the one built-in runner is the simulator scripts/kwemu."""
+"""kw run, flash, debug and console: the command templates of a board (KW_RUNNER_* in board.cmake). The simulator scripts/kwemu is built in.
+For a QEMU runner, use the local build when available."""
 import glob
 import os
 import re
@@ -72,7 +72,11 @@ def command(ctx, kind, a):
 
 
 def run(ctx, a):
-    return ctx.run([*command(ctx, 'RUN', a), *a.rest], limit=a.timeout, terminal=True)
+    cmd = command(ctx, 'RUN', a)
+    if cmd[0] == 'qemu-system-arm' and not ctx.dry:
+        import kwqemu_build
+        cmd[0] = kwqemu_build.resolve(smp=False)
+    return ctx.run([*cmd, *a.rest], limit=a.timeout, terminal=True)
 
 
 def flash(ctx, a):

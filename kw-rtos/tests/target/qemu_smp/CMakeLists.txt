@@ -1,7 +1,7 @@
 # Test firmware for the 16 Cortex-M3 cores of machine kw-emu-m3, which a patch adds to QEMU (third_party/qemu-kw-emu-m3).
-# The images are always built; a run without that QEMU is skipped. Runner: tests/emu/qemu/run_qemu_smp.py.
-# 패치로 QEMU에 추가하는 kw-emu-m3 머신의 Cortex-M3 코어 16개용 테스트 펌웨어다(third_party/qemu-kw-emu-m3). 이미지는 항상
-# 빌드하고 해당 QEMU가 없으면 실행을 건너뛴다. 실행기는 tests/emu/qemu/run_qemu_smp.py다.
+# The runner prepares QEMU on demand. Runner: tests/emu/qemu/run_qemu_smp.py.
+# 패치로 QEMU에 추가하는 kw-emu-m3 머신의 Cortex-M3 코어 16개용 테스트 펌웨어다(third_party/qemu-kw-emu-m3). 실행할 때
+# 필요한 QEMU를 빌드한다. 실행기는 tests/emu/qemu/run_qemu_smp.py다.
 set(components kernel work arch arch_kernel arch_common soc boot libc crc)
 set(kernel_tests ${CMAKE_CURRENT_SOURCE_DIR}/../kernel)
 # As in ../kernel, but with time slices of a millisecond: in mode=mt a tick comes by the clock of the host.
@@ -25,7 +25,7 @@ function(smp_test name image)
   add_test(NAME qemu.smp_${name}
     COMMAND ${CMAKE_COMMAND} -E env KW_ARM_GCC=${CMAKE_C_COMPILER}
             ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/qemu/run_qemu_smp.py $<TARGET_FILE:${image}.elf> ${ARGN})
-  set_tests_properties(qemu.smp_${name} PROPERTIES LABELS qemu TIMEOUT 1800 SKIP_RETURN_CODE 77 RUN_SERIAL ON
+  set_tests_properties(qemu.smp_${name} PROPERTIES LABELS qemu TIMEOUT 1800 RUN_SERIAL ON
                        RESOURCE_LOCK kw_qemu)
 endfunction()
 
@@ -64,7 +64,7 @@ smp_image(smp_stress_no_lock stress.c NO_LOCK)
 smp_test(planted_no_lock smp_stress_no_lock mode=mt exit=bad)
 add_test(NAME qemu.smp_planted
   COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/qemu/planted_smp.py ${CMAKE_BINARY_DIR} ${CMAKE_C_COMPILER})
-set_tests_properties(qemu.smp_planted PROPERTIES LABELS qemu TIMEOUT 1800 SKIP_RETURN_CODE 77 RUN_SERIAL ON RESOURCE_LOCK kw_qemu)
+set_tests_properties(qemu.smp_planted PROPERTIES LABELS qemu TIMEOUT 1800 RUN_SERIAL ON RESOURCE_LOCK kw_qemu)
 
 # The sample has no end: it is stopped when it has run a while.
 # 예제는 끝이 없으므로 얼마간 실행한 뒤 멈춘다.
@@ -73,6 +73,7 @@ smp_test(demo_mt smp_demo mode=mt seconds=30 "text=smp_demo|sample 0|sample 100|
 smp_test(demo_icount smp_demo mode=icount seconds=60 "text=smp_demo|sample 0|sample 100" expect=samples_received:>99,work_done[*]:+)
 
 add_custom_target(check-qemu
+  COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwqemu_build.py
   COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} -L "^qemu$" --no-tests=error --output-on-failure
   USES_TERMINAL VERBATIM)
 get_property(images GLOBAL PROPERTY KW_QEMU_IMAGES)

@@ -1,8 +1,8 @@
 # QEMU로 돌려 보기
 
-코어 16개의 SMP는 패치한 QEMU가 필요하다: [qemu-smp.md](qemu-smp.md).
+[16코어 SMP](qemu-smp.md)는 첫 실행에서 전용 QEMU를 자동으로 빌드한다.
 
-보드가 없어도 PC에서 Cortex-M3, M4F, M7F 기계어를 돌려 볼 수 있다. QEMU는 있으면 쓰고 없으면 빼는 도구다. 없을 때는 구성 단계가 한 줄로 알리고, 이미지는 빌드하지만 `qemu.*` 테스트는 등록하지 않는다.
+보드가 없어도 PC에서 Cortex-M3, M4F, M7F 기계어를 돌려 볼 수 있다. 단일 코어 보드의 `kw run`과 `kw build … -t check-qemu`는 프로젝트에서 빌드한 QEMU를 우선 쓴다. 없으면 시스템의 QEMU를 쓰고, 둘 다 없으면 [프로젝트용 QEMU](qemu-smp.md)를 자동으로 빌드한다. CMake로 단일 코어 보드를 직접 구성할 때는 `PATH`에 `qemu-system-arm`이 있어야 테스트가 등록된다.
 
 - [1분 안에 돌려 보기](#1분-안에-돌려-보기)
 - [보드](#보드)
@@ -15,7 +15,7 @@
 
 ## 1분 안에 돌려 보기
 
-필요한 것은 CMake, Python 3.11 이상, `arm-none-eabi-gcc`, 그리고 `qemu-system-arm`이다. macOS는 `brew install qemu`, Debian과 Ubuntu는 `apt install qemu-system-arm`으로 설치한다. `python3 scripts/kw doctor`가 무엇이 있고 없는지 알려 준다.
+필요한 것은 CMake, Python 3.11 이상, `arm-none-eabi-gcc`, 그리고 `qemu-system-arm`이다. 시스템 QEMU를 선택한다면 macOS는 `brew install qemu`, Debian과 Ubuntu는 `apt install qemu-system-arm`으로 설치한다. `python3 scripts/kw doctor`가 무엇이 있고 없는지 알려 준다.
 
 ```sh
 export CMAKE_BUILD_PARALLEL_LEVEL=2

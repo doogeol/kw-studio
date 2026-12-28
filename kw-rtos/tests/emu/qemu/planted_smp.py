@@ -5,7 +5,7 @@ smp_stress_swlock again with it and runs that in mode=mt: it has to fail, by a w
   planted_smp.py BUILD-TREE COMPILER
 
 A run is not like another, so a defect may hide in one: a row gets up to ten runs. Nothing in the build tree changes.
-Exit status: 0 every defect was noticed, 1 one was not, 2 a row does not fit the source any more, 77 no QEMU with the machine."""
+Exit status: 0 every defect was noticed, 1 one was not, 2 a row does not fit the source any more."""
 import os
 import shutil
 import sys
@@ -35,9 +35,6 @@ def main(args):
         return 2
     tree, compiler = os.path.abspath(args[0]), shutil.which(args[1])
     qemu = run_qemu_smp.find_qemu()
-    if not qemu:
-        print('no QEMU with the machine kw-emu-m3')
-        return 77
     os.environ['KW_ARM_GCC'] = compiler
     missed, options = 0, {'limit': '20'}
     for row in DEFECTS:

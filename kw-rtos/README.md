@@ -80,7 +80,7 @@ subsys/fs/              파일 시스템 연결 계층, 파일 쉘 명령
 subsys/storage/         파티션: NOR, eMMC, RAM 디스크를 같은 함수로 (kw/storage.h, doc/storage.md)
 third_party/littlefs/   littlefs v2.11.3 (외부 코드, BSD-3-Clause)
 third_party/tlsf/       TLSF 힙 엔진, mattconte/tlsf v3.2 (외부 코드, BSD). 바꾼 곳은 KW-CHANGES.md
-third_party/qemu-kw-emu-m3/  QEMU에 16코어 기계를 더하는 패치 (GPL-2.0-or-later, 펌웨어에 들어가지 않음)
+third_party/qemu-kw-emu-m3/  QEMU용 16코어 머신 소스와 패치 (GPL-2.0-or-later, 펌웨어에 들어가지 않음)
 arch/common/            링커 스크립트 틀(image.ld.in), 원자 연산과 코어 간 락 (kw_atomic_emul.c, kw_swlock.c, kw_synclock.c),
                         다른 코어 시작(kw_smp_start.c)
 arch/riscv/             RISC-V(RV32, 머신 모드) 포트. 어셈블도 실행도 해 보지 못했다
@@ -130,7 +130,7 @@ cmake --build build/host-make --target arm
 | `check-qemu` | Cortex-M3, M4F, M7F 기계어 시험을 QEMU에서 실행 (`qemu-system-arm` 필요) |
 | `check-all` | 모든 테스트, 모든 보드, 크기 표. 한 시간이 넘게 걸리고, 다른 일로 바쁜 컴퓨터에서는 몇 시간이 걸린다. 평소에는 `check`를 쓴다 |
 
-**QEMU로 1분 안에 돌려 보기.** `qemu-system-arm`이 있으면 보드 없이 Cortex-M3 펌웨어를 돌린다. 자세한 것은 [doc/qemu.md](doc/qemu.md)에 있다. 코어 16개의 SMP는 [doc/qemu-smp.md](doc/qemu-smp.md)를 본다.
+**QEMU로 1분 안에 돌려 보기.** `qemu-system-arm`이 있으면 보드 없이 Cortex-M3 펌웨어를 돌린다. 자세한 것은 [doc/qemu.md](doc/qemu.md)에 있다. [16코어 SMP](doc/qemu-smp.md)는 첫 실행 때 QEMU 공식 Git에서 소스를 받아 자동으로 빌드한다.
 
 ```sh
 python3 scripts/kw build qemu_m3 -t kern_suite_kernel

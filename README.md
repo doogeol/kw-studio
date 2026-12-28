@@ -43,6 +43,14 @@ python3 scripts/kw run qemu_m3 native           # 끝내기: Ctrl-C
 
 `hello: 0 argument(s), up 0 ms`가 보이면 [첫 응용](kw-rtos/samples/native/hello.c)까지 실행된 것이다. 이 명령은 펌웨어를 바로 시작하므로 ROM 코드와 BL1을 거치지 않는다.
 
+[16코어 Cortex-M3 SMP](kw-rtos/doc/qemu-smp.md)는 첫 실행 때 공식 Git에서 QEMU를 받아 이 저장소의 머신 코드를 넣고 빌드한다. 이후에는 같은 실행 파일을 재사용한다.
+
+```sh
+cd kw-rtos
+python3 scripts/kw build qemu_m3_c16 -t smp_stress_swlock
+python3 scripts/kw run qemu_m3_c16 smp_stress_swlock
+```
+
 ## ROM 코드부터 펌웨어까지 이어서 돌리기
 
 기준 칩 `kwref_arm_m3`(Cortex-M3 두 개)의 세 파일을 만들고, 리셋부터 펌웨어의 시험 부팅까지 시뮬레이터에서 돌린다. `arm-none-eabi-gcc`만 있으면 된다.
@@ -89,6 +97,6 @@ python3 chain-test/run.py --board ref_m3 --rom kw-rom/build/ref_m3-make/rom.bin 
 
 ## 라이선스
 
-[Apache License 2.0](LICENSE). 함께 들어 있는 littlefs(`kw-rtos/third_party/littlefs`)와 TLSF(`kw-rtos/third_party/tlsf`)는 각자의 BSD 라이선스를 그대로 따른다. QEMU용 패치(`kw-rtos/third_party/qemu-kw-emu-m3`)만 GPL-2.0-or-later이며 펌웨어에는 들어가지 않는다.
+[Apache License 2.0](LICENSE). 함께 들어 있는 littlefs(`kw-rtos/third_party/littlefs`)와 TLSF(`kw-rtos/third_party/tlsf`)는 각자의 BSD 라이선스를 그대로 따른다. QEMU용 머신 소스와 패치(`kw-rtos/third_party/qemu-kw-emu-m3`)만 GPL-2.0-or-later이며 펌웨어에는 들어가지 않는다.
 
 위키: <https://github.com/doogeol/kw-studio/wiki>

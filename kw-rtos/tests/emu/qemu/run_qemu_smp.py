@@ -19,15 +19,14 @@
     limit=<s>       seconds that a run may take, default 120
     ack=yes         the SMP block keeps a request until its core takes it back (KW_SOC_EMU_IPI_ACK)
 
-QEMU is $KW_QEMU_SMP or a qemu-system-arm of the PATH, whichever knows the machine. The number of cores and the sizes of the
+QEMU is built on demand by scripts/kwqemu_build.py unless $KW_QEMU_SMP names an existing binary. The number of cores and the sizes of the
 RAM come from the build of the image. tests/target/kernel/stub.S starts it; the compiler of $KW_ARM_GCC, or
 arm-none-eabi-gcc, assembles the stub.
 
-Exit status: 0 good, 1 bad, 77 no QEMU with this machine. Without name=value that of QEMU: 0 if the firmware ended with 0."""
+Exit status: 0 good, 1 bad, including QEMU setup errors. Without name=value that of QEMU: 0 if the firmware ended with 0."""
 import json
 import os
 import re
-import shutil
 import signal
 import socket
 import subprocess
@@ -37,23 +36,13 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 sys.path.insert(0, HERE)
 from run_qemu import Image, compare                                             # noqa: E402
+from kwqemu_build import MACHINE, resolve as find_qemu                           # noqa: E402
 
-MACHINE = 'kw-emu-m3'
 STUB = os.path.join(ROOT, 'tests', 'target', 'kernel', 'stub.S')
 NAMES = ('mode', 'shift', 'repeat', 'seconds', 'exit', 'expect', 'text', 'limit', 'ack')
-
-
-def find_qemu():
-    """The first program that has the machine, or None."""
-    for name in filter(None, (os.environ.get('KW_QEMU_SMP'), 'qemu-system-arm')):
-        path = shutil.which(name)
-        if path:
-            said = subprocess.run([path, '-M', 'help'], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-            if re.search(rf'^{MACHINE}\s', said.stdout, re.M):
-                return path
-    return None
 
 
 def make_stub(folder):
@@ -204,9 +193,6 @@ def main(args):
         print(__doc__)
         return 2
     qemu = find_qemu()
-    if not qemu:
-        print(f'no QEMU with the machine {MACHINE}: doc/qemu-smp.md says how to build it; $KW_QEMU_SMP names it')
-        return 77
     image, bad = Image(args[0]), 0
     with tempfile.TemporaryDirectory(prefix='kwqemu-') as folder:
         stub = make_stub(folder)

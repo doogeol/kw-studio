@@ -31,7 +31,7 @@
 | Python 3.11 이상 (표준 라이브러리만) | 설정, 검사, 테스트 도구. `KW_PYTHON`으로 고른다 |
 | 호스트 C 컴파일러 (C11, POSIX 스레드) | 보드 `sim`: 호스트 테스트 |
 | `arm-none-eabi-gcc` 10.3 이상과 같은 이름의 `gcc-nm`, `objcopy` | Cortex-M 보드 ([컴파일러 버전](#컴파일러-버전)) |
-| `qemu-system-arm` | 없어도 된다. `qemu_*` 보드의 `kw run`과 테스트 ([qemu.md](qemu.md)) |
+| `qemu-system-arm` | `kw run`과 `kw build … -t check-qemu`에서 필요하면 [자동 빌드](qemu-smp.md)한다 ([단일 코어](qemu.md)) |
 | RISC-V GCC (`riscv32-unknown-elf-`, `riscv64-unknown-elf-`, `riscv-none-elf-` 중 하나) | `ref_rv32`. 없으면 `kwbuild.py`가 호스트 clang으로 문법만 검사한다 |
 
 ## 컴파일러 버전
@@ -167,7 +167,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어(UP), 소프트웨어 락, 락 IP |
 | `check-tools` | Python 도구, 소스 규칙, 테스트 목록, 빌드 시스템의 테스트 |
 | `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 모듈 로더 시험(`module.emu_m0`, `module.emu_m3`), 문자열 서식 시험(`emu.fmt`, `emu.print`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m3`, `emu_m0`과 파생 보드의 `check-emu` |
-| `check-qemu` | `qemu_m3`, `qemu_m4f`, `qemu_m7f`, `netduino2`, `qemu_m3_c16`의 `check-qemu`. QEMU가 없으면 빌드만 한다. 마지막 보드는 [패치한 QEMU](qemu-smp.md)가 있어야 테스트한다 |
+| `check-qemu` | `qemu_m3`, `qemu_m4f`, `qemu_m7f`, `netduino2`, `qemu_m3_c16`의 `check-qemu`. 16코어 보드는 [전용 QEMU](qemu-smp.md)를 자동 빌드한다 |
 | `arm`, `modules` | `KW_CROSS_BOARD`의 이미지 전체와 크기 표, 예제 모듈 |
 | `test-modules` | `emu_m3`, `emu_m0`과 파생 보드에서 `modhost`와 예제 모듈을 시뮬레이터로 실행 |
 | `test-modules-unicorn` | 예제 모듈을 다른 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |

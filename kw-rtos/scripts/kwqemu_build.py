@@ -1,106 +1,158 @@
 #!/usr/bin/env python3
-"""Builds the QEMU that has machine kw-emu-m3: unpacks the source, applies third_party/qemu-kw-emu-m3 and installs.
+"""Prepare kw-emu-m3 for kw run and check-qemu. The first build fetches a pinned QEMU from Git.
 
-  kwqemu_build.py --dir DIR [--tarball FILE] [--jobs N]
+  kwqemu_build.py [--jobs N] [--dir DIR] [--tarball FILE]
 
-DIR gets everything, about 1.8 GB: src/ (source), build/ and install/. No other QEMU of the computer is touched. The archive is
-FILE or DIR/qemu-11.2.0.tar.xz; this script downloads nothing. Again with the same DIR it builds only what has changed, also
-after a change of the patch. Needs ninja, pkg-config, a C compiler and the headers of glib and pixman (doc/qemu-smp.md).
-
-Exit status: 0 built, 1 a step failed, 2 usage: the archive is missing or another one than the patch is for."""
+The default tree is build/kwqemu. With --dir, also install under DIR/install for standalone use.
+--tarball accepts the original QEMU release archive for an offline source tree. See doc/qemu-smp.md.
+"""
 import argparse
+import fcntl
 import hashlib
 import os
+from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PATCH = os.path.join(ROOT, 'third_party', 'qemu-kw-emu-m3', '0001-hw-arm-kw-emu-m3.patch')
-NAME = 'qemu-11.2.0'
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT = ROOT / 'build' / 'kwqemu'
+CUSTOM = ROOT / 'third_party' / 'qemu-kw-emu-m3'
+PATCH = CUSTOM / '0001-hw-arm-kw-emu-m3.patch'
+VERSION = '11.2.0'
+NAME = 'qemu-' + VERSION
+JOBS = max(1, (os.cpu_count() or 2) // 2)
+URL = 'https://gitlab.com/qemu-project/qemu.git'
+REVISION = '88504569ca0b866453260fbc01f7990bbbf40b47'
 SHA256 = 'baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5'
-URL = f'https://download.qemu.org/{NAME}.tar.xz'
 MACHINE = 'kw-emu-m3'
 OPTIONS = ['--target-list=arm-softmmu', '--without-default-devices', '--with-devices-arm=kw', '--disable-docs', '--disable-tools',
            '--disable-guest-agent', '--disable-cocoa', '--disable-sdl', '--disable-gtk', '--disable-vnc', '--disable-slirp']
 
 
-def run(command, folder):
-    print('$ ' + ' '.join(command), flush=True)
-    if subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL).returncode:
-        sys.exit(1)
+def run(folder, *args):
+    subprocess.run(args, cwd=folder, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=True)
 
 
-def sha256(path):
-    with open(path, 'rb') as f:
-        return hashlib.file_digest(f, 'sha256').hexdigest()
+def revision(source):
+    return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True).strip()
 
 
-def read(path):
-    try:
-        with open(path, 'rb') as f:
-            return f.read()
-    except FileNotFoundError:
-        return None
-
-
-def patched_source(top, archive):
-    """The directory of the source with the patch of today."""
-    source = os.path.join(top, 'src', NAME)
-    if not os.path.isdir(source):
-        if not os.path.exists(archive):
-            print(f'{archive} is missing. Get it first:\n  curl -fL -o {archive} {URL}')
-            sys.exit(2)
-        if sha256(archive) != SHA256:
-            print(f'{archive}: its SHA-256 is not that of {NAME}, for which the patch is made: {SHA256}')
-            sys.exit(2)
-        fresh = os.path.join(top, 'src', 'unpacking')                           # a half unpacked tree never has the final name
-        # 풀다가 만 트리는 최종 이름을 갖지 않는다.
-        os.makedirs(fresh, exist_ok=True)
-        run(['tar', '-xf', archive, '-C', fresh], top)
-        os.rename(os.path.join(fresh, NAME), source)
-        os.rmdir(fresh)
-    version = (read(os.path.join(source, 'VERSION')) or b'').decode().strip()
-    if f'qemu-{version}' != NAME:
-        print(f'{source} is version {version or "unknown"}, not {NAME}')
-        sys.exit(2)
-    applied, patch = os.path.join(source, 'kw-applied.patch'), ['patch', '-p1', '--batch', '-i']
-    if read(applied) != read(PATCH):
-        if os.path.exists(applied):
-            run([*patch, applied, '-R'], source)
-            os.remove(applied)
-        run([*patch, PATCH, '--forward', '--dry-run'], source)
-        run([*patch, PATCH, '--forward'], source)
-        shutil.copyfile(PATCH, applied)
+def prepare_source(top, archive):
+    parent = top / 'src'
+    parent.mkdir(exist_ok=True)
+    source = parent / NAME
+    if not source.exists():
+        # Publish only a complete checkout. An interrupted fetch can be retried.
+        # 가져오기가 끝난 소스만 공개한다. 중간에 끊기면 다음 실행에서 다시 받는다.
+        with tempfile.TemporaryDirectory(dir=parent) as folder:
+            fresh = Path(folder) / NAME
+            if archive:
+                with archive.open('rb') as f:
+                    if hashlib.file_digest(f, 'sha256').hexdigest() != SHA256:
+                        raise ValueError(f'{archive}: wrong SHA-256 for {NAME}')
+                run(parent, 'tar', '-xf', archive, '-C', folder)
+                (fresh / 'kw-archive.sha256').write_text(SHA256)
+            else:
+                print(f'kwqemu: fetching {NAME} from {URL}', file=sys.stderr, flush=True)
+                run(parent, 'git', '-c', 'advice.detachedHead=false', 'clone', '--depth=1', '--branch', 'v' + VERSION,
+                    '--single-branch', URL, fresh)
+                if revision(fresh) != REVISION:
+                    raise ValueError(f'{NAME}: expected Git commit {REVISION}')
+            fresh.rename(source)
+    if (source / '.git').exists():
+        if revision(source) != REVISION:
+            raise ValueError(f'{source}: expected Git commit {REVISION}. Keep local changes and use a fresh build directory')
+    elif not (source / 'kw-archive.sha256').exists():
+        # A tree unpacked by the previous builder already has its patch receipt.
+        # 이전 빌드 스크립트가 풀어 둔 트리에는 적용한 패치가 남아 있다.
+        if not (archive and (source / 'kw-applied.patch').exists()):
+            raise ValueError(f'{source}: missing Git checkout or verified release archive')
+    elif (source / 'kw-archive.sha256').read_text() != SHA256:
+        raise ValueError(f'{source}: expected archive SHA-256 {SHA256}')
+    if (source / 'VERSION').read_text().strip() != VERSION:
+        raise ValueError(f'{source}: expected {NAME}')
     return source
+
+
+def customize(source):
+    applied = source / 'kw-applied.patch'
+    if not applied.exists() or applied.read_bytes() != PATCH.read_bytes():
+        patch = ['patch', '-p1', '--batch']
+        if applied.exists():
+            run(source, *patch, '-R', '--dry-run', '-i', applied)
+            run(source, *patch, '-R', '-i', applied)
+            applied.unlink()
+        run(source, *patch, '--forward', '--dry-run', '-i', PATCH)
+        run(source, *patch, '--forward', '-i', PATCH)
+        shutil.copyfile(PATCH, applied)
+
+    # The actual C files live in this repository. Ninja sees an edit through the link.
+    # C 파일은 이 저장소에서 관리한다. Ninja가 링크를 통해 수정을 감지한다.
+    files = CUSTOM / 'files'
+    for path in files.rglob('*'):
+        if path.is_file():
+            dest = source / path.relative_to(files)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if not dest.is_symlink():
+                dest.symlink_to(path)
+            elif dest.resolve() != path.resolve():
+                raise ValueError(f'{dest}: unexpected link to {dest.resolve()}')
+
+
+def check_machine(executable):
+    machines = subprocess.check_output([executable, '-M', 'help'], text=True, timeout=60)
+    if not re.search(rf'^{MACHINE}\s', machines, re.M):
+        raise ValueError(f'{executable} does not support {MACHINE}')
+    return str(executable)
+
+
+def build(top, jobs, archive=None, install=False):
+    top.mkdir(parents=True, exist_ok=True)
+    with (top / 'build.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        source = prepare_source(top, archive)
+        customize(source)
+        out, prefix = top / 'build', top / 'install'
+        out.mkdir(exist_ok=True)
+        if not (out / 'build.ninja').exists():
+            run(out, source / 'configure', f'--prefix={prefix}', *OPTIONS)
+        run(out, 'ninja', '--quiet', f'-j{jobs}', 'install' if install else 'qemu-system-arm')
+        return check_machine((prefix / 'bin' if install else out) / 'qemu-system-arm')
+
+
+def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True):
+    try:
+        if not smp and not (top / 'build' / 'qemu-system-arm').exists():
+            system = shutil.which('qemu-system-arm')
+            if system:
+                return system
+        override = os.environ.get('KW_QEMU_SMP') if smp else None
+        if override and not install and not archive:
+            return check_machine(override)
+        return build(top, jobs, archive, install)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f'kwqemu: {error} (see doc/qemu-smp.md)', file=sys.stderr)
+        sys.exit(1)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--dir', required=True)
-    parser.add_argument('--tarball')
-    parser.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    parser.add_argument('--dir', type=Path)
+    parser.add_argument('--tarball', type=Path)
+    parser.add_argument('--jobs', type=int, default=JOBS)
     args = parser.parse_args()
-    top = os.path.abspath(args.dir)
-    missing = [tool for tool in ('ninja', 'pkg-config', 'patch') if not shutil.which(tool)]
-    if missing:
-        print(f'not installed: {" ".join(missing)} (doc/qemu-smp.md)')
-        return 2
-    source = patched_source(top, os.path.abspath(args.tarball or os.path.join(top, NAME + '.tar.xz')))
-    build, install = os.path.join(top, 'build'), os.path.join(top, 'install')
-    os.makedirs(build, exist_ok=True)
-    if not os.path.exists(os.path.join(build, 'build.ninja')):
-        run([os.path.join(source, 'configure'), f'--prefix={install}', *OPTIONS], build)
-    run(['ninja', f'-j{args.jobs}'], build)
-    run(['ninja', 'install'], build)
-    qemu = os.path.join(install, 'bin', 'qemu-system-arm')
-    said = subprocess.run([qemu, '-M', 'help'], capture_output=True, text=True)
-    if MACHINE not in said.stdout:
-        print(f'{qemu} does not know the machine {MACHINE}: {said.stderr.strip()}')
-        return 1
-    print(f'\nbuilt. Let the tests and "kw run" find it:\n  export KW_QEMU_SMP={qemu}')
-    return 0
+    if args.jobs < 1:
+        parser.error('--jobs must be positive')
+    top = args.dir.resolve() if args.dir else DEFAULT
+    archive = args.tarball
+    cached = top / (NAME + '.tar.xz')
+    if args.dir and not archive and cached.exists():
+        archive = cached
+    print(resolve(top, args.jobs, archive.resolve() if archive else None, bool(args.dir)))
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    main()

@@ -194,8 +194,8 @@ def build(board, a):
     return row
 
 
-def not_in_all(board, folders):
-    """The reason in KW_BOARD_NOT_IN_ALL of the board or, if it does not set it, of its base; else ''."""
+def board_setting(board, folders, setting):
+    """A literal setting of a board or its closest base."""
     seen = set()
     while board and board not in seen:
         seen.add(board)
@@ -206,11 +206,15 @@ def not_in_all(board, folders):
         with open(path, encoding='utf-8') as f:
             text = f.read()
         found = {name: value.strip().strip('"') for name, value in
-                 re.findall(r'^[ \t]*set\((KW_BOARD_NOT_IN_ALL|KW_BOARD_BASE)\b([^)]*)\)', text, re.M)}
-        if 'KW_BOARD_NOT_IN_ALL' in found:
-            return found['KW_BOARD_NOT_IN_ALL']
+                 re.findall(rf'^[ \t]*set\(({setting}|KW_BOARD_BASE)\b([^)]*)\)', text, re.M)}
+        if setting in found:
+            return found[setting]
         board = found.get('KW_BOARD_BASE')
     return ''
+
+
+def not_in_all(board, folders):
+    return board_setting(board, folders, 'KW_BOARD_NOT_IN_ALL')
 
 
 def positive(text):
@@ -255,6 +259,13 @@ def main():
                                                     # 이름은 configure()가 비울 수 있는 디렉터리가 된다.
         if not re.fullmatch(r'[A-Za-z0-9_-]+', b) or b not in known:
             p.error(f'no board "{b}" (boards/{b}/board.cmake); boards: {" ".join(known)}')
+    if {'check-qemu', 'check-qemu-quick'}.intersection(a.target or ()) and any(
+            board_setting(b, folders, 'KW_RUNNER_RUN').startswith('qemu-system-arm ') for b in boards):
+        # The single-core tests find qemu-system-arm at configure time and run it by name.
+        # 단일 코어 테스트는 구성할 때 qemu-system-arm을 찾고 실행할 때 이름으로 부른다.
+        import kwqemu_build
+        executable = kwqemu_build.resolve(smp=False)
+        os.environ['PATH'] = os.path.dirname(executable) + os.pathsep + os.environ.get('PATH', '')
     rows, stop = [], False
     for b in boards:
         if stop:
