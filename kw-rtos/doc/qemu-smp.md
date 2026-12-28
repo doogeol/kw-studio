@@ -125,6 +125,7 @@ cmake --build build/qemu_m3_c16 --target check-qemu
 
 - **`KW_ATOMIC_NATIVE`가 통과해도 실제 칩에서 된다는 뜻이 아니다.** QEMU의 `LDREX`/`STREX`는 코어 사이에서도 동작한다. 버스에 전역 배타 모니터가 없는 칩에서는 그렇지 않다. 또 QEMU는 `STREX`를 값 비교로 처리해서, 다른 코어가 값을 바꿨다가 되돌린 것을 알아채지 못한다. 보드의 기본은 `emu_m3`과 같은 소프트웨어 락이다.
 - 사이클 수, 버스 경합, 인터럽트 지연은 맞지 않는다. 그런 시험은 `scripts/kwemu`로 한다.
+- `port_conf`는 `smp.*` 항목이 모두 통과하지만 `time.busy_wait`는 실패로 나온다. `qemu_m3`에서처럼 QEMU에 사이클 카운터가 없어서다.
 - 빠진 배리어가 `mt`에서 드러나는지는 호스트 CPU에 달렸다. arm64 호스트에서 확인했다. x86-64는 메모리 순서가 더 엄격해서 덜 드러날 수 있다.
 - 공유 타이머 `timer0`이 없다. 틱리스와 `KW_CFG_TICK_FROM_SYSTIMER`는 여기서 시험하지 못한다.
 - 상태 저장(`savevm`)과 마이그레이션은 되지 않는다.
