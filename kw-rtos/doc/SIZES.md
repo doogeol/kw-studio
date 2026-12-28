@@ -433,6 +433,33 @@ Bytes. file: the .kwm file. ram: image, bss and stack; the loader adds its entry
 | qemu_m3 | native_talker | 232 | 176 | 688 | 512 | 1376 | ram 8 % |
 | qemu_m3 | shellcmd_drv | 242 | 176 | 4 | 0 | 180 | file 1 % |
 | qemu_m3 | twofile_drv | 154 | 92 | 0 | 0 | 92 | file 1 % |
+| qemu_m3_c16 | cortex-m3 | modhost | 43020 | 4392 | 256 | 11368 | 512 | 128 | 0 | 47668 / 114688 | 12264 / 65304 | load 42 % |
+| qemu_m3_c16 | cortex-m3 | native | 11904 | 1288 | 32 | 7056 | 8192 | 2048 | 140 | 13224 / 114688 | 17468 / 65304 | load 86 % |
+| qemu_m3_c16 | cortex-m3 | native_mod | 26852 | 3672 | 80 | 25388 | 8192 | 2048 | 140 | 30604 / 114688 | 35848 / 65304 | ram 55 % |
+| qemu_m3_c16 | cortex-m3 | port_conf | 18708 | 1292 | 48 | 21988 | 16384 | 2144 | 140 | 20048 / 114688 | 40704 / 65304 | ram 62 % |
+| qemu_m3_c16 | cortex-m3 | port_drv | 10756 | 636 | 32 | 9272 | 8192 | 2144 | 140 | 11424 / 114688 | 19780 / 65304 | ram 30 % |
+| qemu_m3_c16 | cortex-m3 | smp_app_native | 11820 | 40 | 32 | 19328 | 8192 | 2048 | 24 | 11892 / 114688 | 29624 / 65304 | ram 45 % |
+| qemu_m3_c16 | cortex-m3 | smp_app_swlock | 11780 | 40 | 32 | 19328 | 8192 | 2048 | 140 | 11852 / 114688 | 29740 / 65304 | ram 45 % |
+| qemu_m3_c16 | cortex-m3 | smp_app_synclock | 11640 | 40 | 32 | 19328 | 8192 | 2048 | 8 | 11712 / 114688 | 29608 / 65304 | ram 45 % |
+| qemu_m3_c16 | cortex-m3 | smp_boot | 8584 | 8 | 52 | 6340 | 8192 | 2048 | 140 | 8644 / 114688 | 16772 / 65304 | ram 26 % |
+| qemu_m3_c16 | cortex-m3 | smp_demo | 11572 | 868 | 32 | 21020 | 8192 | 2048 | 140 | 12472 / 114688 | 31432 / 65304 | load 87 % |
+| qemu_m3_c16 | cortex-m3 | smp_demo_lto | 10332 | 856 | 32 | 20928 | 8192 | 2048 | 140 | 11220 / 114688 | 31340 / 65304 | load 84 % |
+| qemu_m3_c16 | cortex-m3 | smp_ipi_native | 9076 | 20 | 0 | 8464 | 8192 | 2048 | 24 | 9096 / 114688 | 18728 / 65304 | ram 29 % |
+| qemu_m3_c16 | cortex-m3 | smp_ipi_swlock | 9040 | 20 | 0 | 8464 | 8192 | 2048 | 140 | 9060 / 114688 | 18844 / 65304 | ram 29 % |
+| qemu_m3_c16 | cortex-m3 | smp_ipi_synclock | 8900 | 20 | 0 | 8464 | 8192 | 2048 | 8 | 8920 / 114688 | 18712 / 65304 | ram 29 % |
+| qemu_m3_c16 | cortex-m3 | smp_stress_ack | 10008 | 260 | 32 | 32424 | 8192 | 2048 | 140 | 10300 / 114688 | 42836 / 65304 | ram 65 % |
+| qemu_m3_c16 | cortex-m3 | smp_stress_native | 10044 | 260 | 32 | 32424 | 8192 | 2048 | 24 | 10336 / 114688 | 42720 / 65304 | ram 65 % |
+| qemu_m3_c16 | cortex-m3 | smp_stress_no_lock | 9980 | 260 | 32 | 32424 | 8192 | 2048 | 140 | 10272 / 114688 | 42836 / 65304 | ram 65 % |
+| qemu_m3_c16 | cortex-m3 | smp_stress_short_native | 10044 | 260 | 32 | 32424 | 8192 | 2048 | 24 | 10336 / 114688 | 42720 / 65304 | ram 65 % |
+| qemu_m3_c16 | cortex-m3 | smp_stress_short_swlock | 10000 | 260 | 32 | 32424 | 8192 | 2048 | 140 | 10292 / 114688 | 42836 / 65304 | ram 65 % |
+| qemu_m3_c16 | cortex-m3 | smp_stress_short_synclock | 9860 | 260 | 32 | 32424 | 8192 | 2048 | 8 | 10152 / 114688 | 42704 / 65304 | ram 65 % |
+| qemu_m3_c16 | cortex-m3 | smp_stress_swlock | 10000 | 260 | 32 | 32424 | 8192 | 2048 | 140 | 10292 / 114688 | 42836 / 65304 | ram 65 % |
+| qemu_m3_c16 | cortex-m3 | smp_stress_synclock | 9860 | 260 | 32 | 32424 | 8192 | 2048 | 8 | 10152 / 114688 | 42704 / 65304 | ram 65 % |
+| qemu_m3_c16 | counter_app | 132 | 84 | 4 | 1024 | 1112 | ram 7 % |
+| qemu_m3_c16 | hello_app | 178 | 120 | 0 | 1024 | 1144 | ram 7 % |
+| qemu_m3_c16 | hello_drv | 408 | 312 | 64 | 0 | 376 | file 2 % |
+| qemu_m3_c16 | shellcmd_drv | 242 | 176 | 4 | 0 | 180 | file 1 % |
+| qemu_m3_c16 | twofile_drv | 154 | 92 | 0 | 0 | 92 | file 1 % |
 | qemu_m4f | counter_app | 132 | 84 | 4 | 1024 | 1112 | ram 7 % |
 | qemu_m4f | heap_app_list | 276 | 224 | 0 | 768 | 992 | ram 6 % |
 | qemu_m4f | heap_app_tlsf | 276 | 224 | 0 | 768 | 992 | ram 6 % |

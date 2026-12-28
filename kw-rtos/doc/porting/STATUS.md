@@ -16,6 +16,7 @@ By hand: no log proves these items. The level counts only if somebody has checke
 | emu_m3_s | emu_m3 | emu_m3_s <- emu_m3 <- emu_m0 | cortex-m3 | 4 |  |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy fault.stack flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback smp.atomic smp.ipi smp.lockstep smp.migrate smp.mutex smp.online smp.run smp.spin smp.tick spi.nor_id spmi.read tick.tickless time.clock timer.alarm wdt.feed wdt.reset | 0 | 5d3dadbee282dbd7 a7da3b05207aa4bb | emulated |
 | netduino2 |  | stm32f205 | cortex-m3 | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m3 |  | mps2_an385 <- mps2 | cortex-m3 | - | no port-check.json |  |  |  |  |  | emulated |
+| qemu_m3_c16 | emu_m3_c16 | emu_m3_c16 <- emu_m3 <- emu_m0 | cortex-m3 | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m4f | qemu_m3 | mps2_an386 <- mps2 | cortex-m4f | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m7f | qemu_m3 | mps2_an500 <- mps2 | cortex-m7f | - | no port-check.json |  |  |  |  |  | emulated |
 | ref_m0 |  | kwref_arm_m0 <- kwref_arm | cortex-m0 | - | no port-check.json |  |  |  |  |  |  |
