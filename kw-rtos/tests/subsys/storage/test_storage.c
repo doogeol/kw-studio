@@ -244,16 +244,16 @@ static void pattern(uint8_t *p, uint32_t len, uint32_t seed)
     for (i = 0; i < len; i++)
         p[i] = (uint8_t)(i * 13u + (i >> 7) + seed * 31u);
 }
-/* Mounts, writes, mounts again and reads. n: bytes of the larger file.
- * 마운트 후 쓰고 다시 마운트해 읽는다. n은 더 큰 파일의 바이트 수다. */
+/* Mounts (formats first what holds no file system), writes, mounts again and reads. n: bytes of the larger file.
+ * 마운트하고(파일 시스템이 없으면 먼저 포맷한다) 쓴 뒤 다시 마운트해 읽는다. n은 더 큰 파일의 바이트 수다. */
 static int round_trip(kw_fs_t *f, struct kw_part_blockdev *d, uint8_t *tx, uint8_t *rx, uint32_t n, uint32_t seed)
 {
-    int ok = kw_fs_mount(f, &d->bd, 1) == KW_OK;
+    int ok = kw_fs_mount(f, &d->bd) == KW_OK || (kw_fs_format(f, &d->bd) == KW_OK && kw_fs_mount(f, &d->bd) == KW_OK);
 
     pattern(tx, n, seed);
     ok = ok && (kw_fs_mkdir(f, "/d") | KW_EEXIST) == KW_EEXIST;         /* there from an earlier trip / 앞선 실행에서 남아 있다 */
     ok = ok && kw_fs_write_file(f, "/d/big", tx, n) == KW_OK && kw_fs_write_file(f, "/s", "small", 5) == KW_OK;
-    ok = ok && kw_fs_unmount(f) == KW_OK && kw_fs_mount(f, &d->bd, 0) == KW_OK;
+    ok = ok && kw_fs_unmount(f) == KW_OK && kw_fs_mount(f, &d->bd) == KW_OK;
     memset(rx, 0, n);
     ok = ok && kw_fs_read_file(f, "/d/big", rx, n) == (int)n && memcmp(rx, tx, n) == 0;
     ok = ok && kw_fs_read_file(f, "/s", rx, 8) == 5 && memcmp(rx, "small", 5) == 0;
@@ -271,21 +271,22 @@ static void test_fs_on_flash(void)
     CHECK(beside == 0);                                     /* the file system stayed in its window
                                                              * 파일 시스템이 지정 범위를 벗어나지 않았다 */
     CHECK(kw_blockdev_from_partition(b, &pb, 8192) == KW_OK && round_trip(&fs, &pb, buf, back, 8000, 2));
-    CHECK(kw_blockdev_from_partition(a, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) != KW_OK && count_of(array0, 0x10000, 0xA7) == 0x10000);
+    CHECK(kw_blockdev_from_partition(a, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd) != KW_OK && kw_fs_format(&fs, &pb.bd) != KW_OK &&
+          count_of(array0, 0x10000, 0xA7) == 0x10000);
 }
 
 static void test_fs_on_ram_disk(void)
 {
 #if KW_CFG_FS_CACHE >= 512
-    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) == KW_OK);           /* the smallest one: 4 blocks
+    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_format(&fs, &pb.bd) == KW_OK && kw_fs_mount(&fs, &pb.bd) == KW_OK);    /* the smallest one: 4 blocks
          * 가장 작은 것은 4블록이다 */
     CHECK(kw_fs_write_file(&fs, "/s", "small", 5) == KW_OK && kw_fs_unmount(&fs) == KW_OK);
-    CHECK(kw_fs_mount(&fs, &pb.bd, 0) == KW_OK && kw_fs_read_file(&fs, "/s", back, 8) == 5 && memcmp(back, "small", 5) == 0);
+    CHECK(kw_fs_mount(&fs, &pb.bd) == KW_OK && kw_fs_read_file(&fs, "/s", back, 8) == 5 && memcmp(back, "small", 5) == 0);
     CHECK(kw_fs_unmount(&fs) == KW_OK);
     CHECK(kw_blockdev_from_partition(ram, &pb, 512) == KW_OK && round_trip(&fs, &pb, buf, back, 5000, 4));
     CHECK(kw_part_read(ram_head, 0, back, 8) == KW_OK && count_of(back, 4096, 0) == 4096);
 #else
-    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) == KW_EINVAL);       /* the cache is too small
+    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd) == KW_EINVAL && kw_fs_format(&fs, &pb.bd) == KW_EINVAL);     /* the cache is too small
          * 캐시가 너무 작다 */
 #endif
 }
@@ -341,7 +342,7 @@ static int cut_at(uint32_t n, int work, uint32_t seed)
     int r;
 
     memcpy(array1, copy, sizeof copy);
-    if (kw_fs_mount(&fs, &pb.bd, 0) != KW_OK || !holds(old_text))
+    if (kw_fs_mount(&fs, &pb.bd) != KW_OK || !holds(old_text))
         return 0;
     if (work)
         hw1.cut_work = n;
@@ -350,7 +351,7 @@ static int cut_at(uint32_t n, int work, uint32_t seed)
     hw1.seed = seed;
     r = kw_fs_write_file(&fs, "/cfg", new_text, CUT_LEN);
     runs += hw1.dead;
-    if (!start_again() || kw_fs_mount(&fs, &pb.bd, 0) != KW_OK)     /* takes the place of the mount that broke off
+    if (!start_again() || kw_fs_mount(&fs, &pb.bd) != KW_OK)        /* takes the place of the mount that broke off
          * 도중에 중단된 마운트를 대신한다 */
         return 0;
     if (holds(new_text))
@@ -371,11 +372,11 @@ static void test_power_cut(void)
     pattern(old_text, CUT_LEN, 70);
     pattern(new_text, CUT_LEN, 71);
     CHECK(kw_blockdev_from_partition(&kw_partitions[KW_PART_CUT], &pb, 0) == KW_OK && pb.bd.block_count == 8);
-    CHECK(kw_fs_mount(&fs, &pb.bd, 1) == KW_OK && kw_fs_write_file(&fs, "/cfg", old_text, CUT_LEN) == KW_OK);
+    CHECK(kw_fs_format(&fs, &pb.bd) == KW_OK && kw_fs_mount(&fs, &pb.bd) == KW_OK && kw_fs_write_file(&fs, "/cfg", old_text, CUT_LEN) == KW_OK);
     CHECK(kw_fs_unmount(&fs) == KW_OK);
     memcpy(copy, array1, sizeof copy);
 
-    CHECK(kw_fs_mount(&fs, &pb.bd, 0) == KW_OK);
+    CHECK(kw_fs_mount(&fs, &pb.bd) == KW_OK);
     hw1.cut = hw1.cut_work = far;
     CHECK(kw_fs_write_file(&fs, "/cfg", new_text, CUT_LEN) == KW_OK);
     total = far - hw1.cut;

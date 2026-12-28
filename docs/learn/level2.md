@@ -96,7 +96,7 @@ DMA 복사 후 값 = 300
 
 이 실습의 파일 시스템은 [littlefs](../../kw-rtos/third_party/littlefs/)다. [실습용 eMMC](examples/23-storage/emmc.overlay.dts)의 `scratch`는 8번 파티션이다. `reg`의 길이 `0x1800`은 6,144바이트다. `kw_part_find`로 파티션을 찾고, `kw_blockdev_from_partition`으로 파일 시스템이 쓰는 1,024바이트 블록 여섯 개로 묶는다. [빌드 설정](examples/23-storage/CMakeLists.txt)의 `KW_CFG_FS_CACHE=512`는 섹터 하나를 담는다.
 
-**마운트**는 장치에 있는 파일 시스템을 열어 쓸 수 있게 하는 일이다. 먼저 빈 모델만 한 번 포맷한다. `kw_fs_mount(&fs, &disk.bd, 0)`으로 열고 `kw_fs_write_file`로 한 글자 A를 확정한다. 이어서 `try_update`가 B를 쓴다. 첫 시도는 쓰기 직후, 다음 시도는 `kw_fs_sync` 성공 직후에 열린 파일을 닫지 않고 **같은 객체로 다시 마운트**한다. 두 경우 모두 아직 확정하지 않은 버퍼는 버린다.
+**마운트**는 장치에 있는 파일 시스템을 열어 쓸 수 있게 하는 일이다. 먼저 빈 모델만 한 번 포맷한다. `kw_fs_mount(&fs, &disk.bd)`으로 열고 `kw_fs_write_file`로 한 글자 A를 확정한다. 이어서 `try_update`가 B를 쓴다. 첫 시도는 쓰기 직후, 다음 시도는 `kw_fs_sync` 성공 직후에 열린 파일을 닫지 않고 **같은 객체로 다시 마운트**한다. 두 경우 모두 아직 확정하지 않은 버퍼는 버린다.
 
 ```sh
 app=docs/learn/examples/23-storage
@@ -127,7 +127,7 @@ sync 후 재마운트 → B
 
 1. CS0에도 `kw_spi_mem`을 직접 쓰면 될까? **풀이** — 플래시에 배정된 선은 일반 SPI 명령을 `KW_EPERM`으로 거절한다. 플래시 드라이버를 거친다. 보통 응용의 데이터 읽기에는 `kw_part_read`로 지정된 파티션 안에서 접근한다.
 2. 파일 시스템 블록을 4,096바이트로 바꾸면? **풀이** — 6,144바이트에 완전한 블록 하나만 들어간다. 마운트에는 적어도 네 블록이 필요하다. 이 모델에서는 1,024바이트를 유지한다.
-3. 운영 중 마운트가 실패했다. 마지막 인자를 1로 바꿔 복구해도 될까? **풀이** — 실패하면 자동 포맷을 시도하므로 기존 파일이 지워질 수 있다. 0을 유지하고 장치 상태와 파티션 크기, 캐시 설정을 확인한다. 데이터를 보존한 뒤 초기화 여부를 결정한다.
+3. 운영 중 마운트가 실패했다. `kw_fs_format`을 불러 복구해도 될까? **풀이** — 포맷하면 기존 파일이 모두 지워진다. 마운트는 실패해도 장치를 바꾸지 않으므로 먼저 장치 상태와 파티션 크기, 캐시 설정을 확인한다. 데이터를 보존한 뒤 초기화 여부를 결정한다.
 
 **소스 따라가기** · [SPI](../../kw-rtos/include/kw/drivers/spi.h) · [NOR](../../kw-rtos/include/kw/drivers/flash.h) · [eMMC의 쓰기와 동기화](../../kw-rtos/include/kw/emmc.h) · [파티션과 블록 변환](../../kw-rtos/include/kw/storage.h) → [파일 API](../../kw-rtos/include/kw/kw_fs.h) → [재마운트 시 열린 파일을 버리는 코드](../../kw-rtos/subsys/fs/kw_fs.c)의 `forget`
 

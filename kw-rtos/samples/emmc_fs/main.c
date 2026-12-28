@@ -89,14 +89,15 @@ static int add_line(void)
 
 static int mount(void)
 {
-    int r = kw_fs_mount(&fs, &disk.bd, 0);
+    int r = kw_fs_mount(&fs, &disk.bd);
 
     if (r == KW_OK)
         return r;
     print("partition \"fs\" cannot be mounted: -", (uint32_t)-r);
 #if KW_SAMPLE_EMMC_FS_FORMAT
     kw_console_puts("formatting it (KW_SAMPLE_EMMC_FS_FORMAT=ON): all its data is lost\n");
-    return kw_fs_mount(&fs, &disk.bd, 1);
+    r = kw_fs_format(&fs, &disk.bd);
+    return r == KW_OK ? kw_fs_mount(&fs, &disk.bd) : r;
 #else
     kw_console_puts("nothing was erased. If the medium is blank, build once with -DKW_SAMPLE_EMMC_FS_FORMAT=ON to format it\n");
     return r;

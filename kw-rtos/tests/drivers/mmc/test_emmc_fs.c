@@ -26,13 +26,13 @@ static void test_files(void)
     uint32_t i;
 
     open_partition();
-    CHECK(kw_fs_mount(&fs, &pb.bd, 1) == KW_OK);
+    CHECK(kw_fs_format(&fs, &pb.bd) == KW_OK && kw_fs_mount(&fs, &pb.bd) == KW_OK);
     for (i = 0; i < 6u; i++) {
         mmc_fill(mmc_buf, 9, i);
         CHECK(kw_fs_write_file(&fs, i & 1u ? "/odd" : "/even", mmc_buf, 9u * 512u) == KW_OK);
     }
     CHECK(kw_fs_unmount(&fs) == KW_OK && kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);
-    CHECK(kw_fs_mount(&fs, &pb.bd, 0) == KW_OK && holds("/odd", 9, 5) && holds("/even", 9, 4));
+    CHECK(kw_fs_mount(&fs, &pb.bd) == KW_OK && holds("/odd", 9, 5) && holds("/even", 9, 4));
     CHECK(kw_fs_unmount(&fs) == KW_OK && kw_part_sync(&kw_partitions[KW_PART_FS]) == KW_OK && mmc_sound());
 }
 
@@ -53,7 +53,7 @@ static void test_power_cut(void)
     CHECK(mmc_probe() == 0 && (H->card.flags & KW_EMMC_F_CACHE));
 #endif
     mmc_fill(mmc_buf, 5, 1);
-    CHECK(kw_fs_mount(&fs, &pb.bd, 1) == KW_OK && kw_fs_write_file(&fs, "/cfg", mmc_buf, 2560) == KW_OK);
+    CHECK(kw_fs_format(&fs, &pb.bd) == KW_OK && kw_fs_mount(&fs, &pb.bd) == KW_OK && kw_fs_write_file(&fs, "/cfg", mmc_buf, 2560) == KW_OK);
     mmc_card.fault.power_cut_block = far;
     CHECK(kw_fs_write_file(&fs, "/cfg", mmc_buf, 2560) == KW_OK);
     total = (uint32_t)(far - mmc_card.fault.power_cut_block);
@@ -70,7 +70,7 @@ static void test_power_cut(void)
         r = kw_fs_write_file(&fs, "/cfg", mmc_buf, 2560);
         mmc_card.fault.power_cut_block = -1;
         mmc_power_cycle();
-        bad += kw_emmc_restart(HOST) != KW_OK || kw_fs_mount(&fs, &pb.bd, 0) != KW_OK;
+        bad += kw_emmc_restart(HOST) != KW_OK || kw_fs_mount(&fs, &pb.bd) != KW_OK;
         (void)kw_emmc_sync(HOST);                               /* tells of what went with the power
                                                                  * 전원 차단으로 사라진 내용을 알린다. */
         if (holds("/cfg", 5, seed))
@@ -90,7 +90,7 @@ static void test_power_cut(void)
 static void test_small_cache(void)
 {
     open_partition();
-    CHECK(kw_fs_mount(&fs, &pb.bd, 1) == KW_EINVAL && kw_fs_format(&fs, &pb.bd) == KW_EINVAL && mmc_card.nlog == 0u);
+    CHECK(kw_fs_mount(&fs, &pb.bd) == KW_EINVAL && kw_fs_format(&fs, &pb.bd) == KW_EINVAL && mmc_card.nlog == 0u);
 }
 #endif
 

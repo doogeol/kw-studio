@@ -113,8 +113,11 @@ static int mount_disk(int fresh)
         return KW_ENOMEM;
     if (fresh)
         memset(mem, 0xFF, blocks * DISK_BLOCK);
-    if (kw_ramdisk_init(&disk, mem, (uint32_t)((uintptr_t)__kw_data_free_end - (uintptr_t)mem), DISK_BLOCK, blocks) != KW_OK ||
-        kw_fs_mount(&fs, &disk.dev, 1) != KW_OK)
+    if (kw_ramdisk_init(&disk, mem, (uint32_t)((uintptr_t)__kw_data_free_end - (uintptr_t)mem), DISK_BLOCK, blocks) != KW_OK)
+        return KW_EIO;
+    if (kw_fs_mount(&fs, &disk.dev) != KW_OK &&     /* RAM that holds no disk yet: nothing is lost by formatting it
+                                                     * 아직 디스크가 없는 RAM이므로 포맷해도 잃을 것이 없다. */
+        (kw_fs_format(&fs, &disk.dev) != KW_OK || kw_fs_mount(&fs, &disk.dev) != KW_OK))
         return KW_EIO;
     kw_fs_set_root(&fs);                    /* what a module gets from kw_fs_root() / 모듈이 kw_fs_root()에서 받는 값 */
     (void)kw_fs_shell_init(&fs);

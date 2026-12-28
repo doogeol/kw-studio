@@ -237,10 +237,10 @@ const struct spi_nor_family kw_board_nor_families[] = {
 static kw_spinor_t chip = { .select = spi_cs, .xfer = spi_xfer, .ctx = &spi1 };
 
 kw_spinor_init(&chip, 0);
-kw_fs_mount(&fs, &chip.dev, 0);     /* 포맷하지 않는다 */
+kw_fs_mount(&fs, &chip.dev);        /* 실패해도 지우지 않는다 */
 ```
 
-셋째 인자가 0이 아니면 마운트할 수 없는 칩을 지우고 포맷한다. 데이터가 없다고 아는 새 칩에만 그렇게 한다.
+새 칩은 `kw_fs_format(&fs, &chip.dev)`으로 한 번 포맷한 뒤 마운트한다. 이 호출은 칩의 내용을 모두 지우므로 데이터가 없다고 아는 칩에만 쓴다.
 
 한 줄, 4 KiB 지우기만 쓴다. 보호, 네 줄, 보안 레지스터는 없다.
 

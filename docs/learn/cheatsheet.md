@@ -93,7 +93,7 @@
 | `r = kw_flash_read(nor, 1, &byte, 1);` | NOR의 1번 바이트를 읽는다 |
 | `p = kw_part_find(8);` | `kw,index`가 8인 파티션을 찾는다. 없으면 `NULL`이다 |
 | `r = kw_blockdev_from_partition(p, &disk, 1024);` | [23강](examples/23-storage/main.c)에서 파티션을 1,024바이트 블록으로 묶는다 |
-| `r = kw_fs_mount(&fs, &disk.bd, 0);` | 자동 포맷을 금지하고 마운트한다 |
+| `r = kw_fs_mount(&fs, &disk.bd);` | 마운트한다. 실패해도 장치를 지우지 않는다. 포맷은 `kw_fs_format`만 한다 |
 | `r = kw_fs_open(&fs, &file, "/mode", KW_FS_O_RDWR);` | 기존 파일을 연다. 처음 쓰는 `kw_file_t`는 0으로 초기화한다 |
 | `n = kw_fs_read(&file, buf, sizeof buf);` | 실제 읽은 바이트 수를 확인한다. 파일 끝이면 0이다 |
 | `n = kw_fs_write(&file, "B", 1);` | 받아들인 바이트 수를 확인한다 |

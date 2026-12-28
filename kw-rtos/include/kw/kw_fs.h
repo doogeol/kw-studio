@@ -190,22 +190,20 @@ typedef struct kw_fs_dirent {
  * 핸들러에서 호출하면 KW_EISR이다. 경로는 '/'로 구분하며 맨 앞에 '/'가 있든 없든 최상위 디렉터리에서 시작한다. */
 
 /**
- * \~english @brief Mount the file system on `dev`.
+ * \~english @brief Mount the file system on `dev`: writes nothing, also when it fails. Only kw_fs_format() formats.
  *             fs                 work space of the caller; its old contents do not matter. No other thread may use it meanwhile.
  *             dev                the storage; it and `fs` must stay valid until kw_fs_unmount()
- *           format_if_needed   non-zero: a device that cannot be mounted is formatted, which ERASES it, and mounted If `fs` is
- *                              mounted already, that mount ends as if the power had failed: nothing is written, and what was open
- *                              on it is not open any more. KW_EINVAL also for a device whose geometry does not fit
- *                              KW_CFG_FS_CACHE, or that has 2^32 pieces of read_size bytes or more. KW_EIO: without
- *                              format_if_needed, also for a file system that was made for a device of another size.
- * \~korean  @brief `dev`의 파일 시스템을 마운트한다.
+ *           If `fs` is mounted already, that mount ends as if the power had failed: nothing is written, and what was open on it
+ *           is not open any more. KW_EINVAL also for a device whose geometry does not fit KW_CFG_FS_CACHE, or that has 2^32
+ *           pieces of read_size bytes or more. KW_EIO also for a blank device, and for a file system that was made for a device
+ *           of another size.
+ * \~korean  @brief `dev`의 파일 시스템을 마운트한다. 실패해도 장치에 아무것도 쓰지 않는다. 포맷은 kw_fs_format()만 한다.
  *           fs는 호출자의 작업 공간이며 기존 내용은 상관없다. 작업 중 다른 스레드가 쓰면 안 된다. dev는 저장 장치로 `fs`와 함께
- *           kw_fs_unmount()까지 유효해야 한다. format_if_needed가 0이 아니면 마운트할 수 없는 장치를 포맷해 내용을 지우고
- *           마운트한다. `fs`가 이미 마운트돼 있다면 전원이 끊긴 것처럼 기존 마운트를 끝낸다. 아무것도 쓰지 않으며 열려 있던
- *           객체는 모두 닫힌다. 장치 구성이 KW_CFG_FS_CACHE에 맞지 않거나 장치에 read_size바이트 조각이 2^32개 이상이면 이 경우도
- *           KW_EINVAL이다. format_if_needed가 꺼져 있으면 크기가 다른 장치용으로 만든 파일 시스템도 KW_EIO다.
+ *           kw_fs_unmount()까지 유효해야 한다. `fs`가 이미 마운트돼 있다면 전원이 끊긴 것처럼 기존 마운트를 끝낸다. 아무것도
+ *           쓰지 않으며 열려 있던 객체는 모두 닫힌다. 장치 구성이 KW_CFG_FS_CACHE에 맞지 않거나 장치에 read_size바이트 조각이 2^32개 이상이면 이 경우도
+ *           KW_EINVAL이다. 빈 장치와 크기가 다른 장치용으로 만든 파일 시스템도 KW_EIO다.
  */
-int kw_fs_mount(kw_fs_t *fs, const kw_blockdev_t *dev, int format_if_needed);
+int kw_fs_mount(kw_fs_t *fs, const kw_blockdev_t *dev);
 
 /**
  * \~english @brief End the use of the device.

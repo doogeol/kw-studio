@@ -32,9 +32,9 @@ static void exercise(kw_fs_t *fs, const kw_blockdev_t *dev)
     char buf[64];
     int n, files = 0, dirs = 0;
 
-    CHECK(kw_fs_mount(fs, dev, 0) != KW_OK);            /* blank device / 빈 장치 */
+    CHECK(kw_fs_mount(fs, dev) != KW_OK);            /* blank device / 빈 장치 */
     CHECK(kw_fs_open(fs, &f, "/x", KW_FS_O_RDONLY) == KW_EINVAL);  /* not mounted / 마운트되지 않음 */
-    CHECK(kw_fs_mount(fs, dev, 1) == KW_OK);            /* formats, then mounts / 포맷한 뒤 마운트한다 */
+    CHECK(kw_fs_format(fs, dev) == KW_OK && kw_fs_mount(fs, dev) == KW_OK);
     CHECK(kw_fs_usage(fs, &used0, &total) == KW_OK && total == dev->block_count);
 
     CHECK(kw_fs_read_file(fs, "/hello.txt", buf, sizeof(buf)) == KW_ENOENT);
@@ -99,7 +99,7 @@ static void exercise(kw_fs_t *fs, const kw_blockdev_t *dev)
     CHECK(kw_fs_usage(fs, &used1, NULL) == KW_OK && used1 > used0);
     CHECK(kw_fs_unmount(fs) == KW_OK);
     CHECK(kw_fs_unmount(fs) == KW_EINVAL);
-    CHECK(kw_fs_mount(fs, dev, 0) == KW_OK);            /* no format this time / 이번에는 포맷하지 않는다 */
+    CHECK(kw_fs_mount(fs, dev) == KW_OK);
     memset(back, 0, sizeof(back));
     CHECK(kw_fs_read_file(fs, "/big.dat", back, sizeof(back)) == (int)sizeof(back));
     CHECK(memcmp(big, back, sizeof(big)) == 0);
@@ -139,7 +139,63 @@ static void test_ramdisk(void)
     CHECK(kw_fs_unmount(&fs) == KW_OK);
     bad = rd.dev;
     bad.block_size = 100;                               /* cache does not divide it / 캐시 크기로 나누어떨어지지 않는다 */
-    CHECK(kw_fs_mount(&fs, &bad, 1) == KW_EINVAL);
+    CHECK(kw_fs_mount(&fs, &bad) == KW_EINVAL && kw_fs_format(&fs, &bad) == KW_EINVAL);
+}
+
+/* A mount that fails has written nothing: whether the medium is blank or holds data that this firmware cannot read, only the
+ * application knows. Nor does one that succeeds.
+ * 실패한 마운트는 아무것도 쓰지 않는다. 매체가 비었는지, 이 펌웨어가 읽지 못하는 자료가 있는지는 애플리케이션만 안다. 성공한
+ * 마운트도 쓰지 않는다. */
+static kw_ramdisk_t quiet;
+static uint32_t quiet_writes;
+static int quiet_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
+{
+    return quiet.dev.read(ctx, block, off, buf, size);
+}
+static int quiet_prog(void *ctx, uint32_t block, uint32_t off, const void *buf, uint32_t size)
+{
+    quiet_writes++;
+    return quiet.dev.prog(ctx, block, off, buf, size);
+}
+static int quiet_erase(void *ctx, uint32_t block)
+{
+    quiet_writes++;
+    return quiet.dev.erase(ctx, block);
+}
+static void test_mount_writes_nothing(void)
+{
+    enum { BLANK_FF, BLANK_00, FOREIGN, NO_SUPERBLOCK, SMALLER, GOOD, KINDS };
+    static uint8_t mem[32 * 512], before[sizeof(mem)];
+    static kw_fs_t fs;
+    kw_blockdev_t dev;
+    uint32_t kind, i;
+
+    CHECK(kw_ramdisk_init(&quiet, mem, sizeof(mem), 512, 32) == KW_OK);
+    for (kind = 0; kind < KINDS; kind++) {
+        dev = quiet.dev;
+        dev.read = quiet_read;
+        dev.prog = quiet_prog;
+        dev.erase = quiet_erase;
+        memset(mem, kind == BLANK_00 ? 0 : 0xFF, sizeof(mem));
+        if (kind == FOREIGN)
+            for (i = 0; i < sizeof(mem); i++)
+                mem[i] = (uint8_t)(i * 13u + (i >> 8));
+        if (kind >= NO_SUPERBLOCK) {
+            CHECK(kw_fs_format(&fs, &dev) == KW_OK && kw_fs_mount(&fs, &dev) == KW_OK);
+            CHECK(kw_fs_write_file(&fs, "/f", "kept", 4) == KW_OK && kw_fs_unmount(&fs) == KW_OK);
+        }
+        if (kind == NO_SUPERBLOCK)
+            for (i = 0; i < 2u * 512u; i += 16u)        /* blocks 0 and 1: both copies / 블록 0과 1의 두 사본 모두 */
+                mem[i] ^= 0x55u;
+        if (kind == SMALLER)
+            dev.block_count = 16;
+        memcpy(before, mem, sizeof(mem));
+        quiet_writes = 0;
+        CHECK(kw_fs_mount(&fs, &dev) == (kind == GOOD ? KW_OK : KW_EIO));
+        CHECK(quiet_writes == 0 && memcmp(mem, before, sizeof(mem)) == 0);
+        CHECK(kw_fs_unmount(&fs) == (kind == GOOD ? KW_OK : KW_EINVAL));
+        CHECK(quiet_writes == 0 && memcmp(mem, before, sizeof(mem)) == 0);
+    }
 }
 
 /* A request that leaves the disk or its block is refused and touches nothing. 1 << 23 blocks of 512 bytes are 4 GiB: in 32 bits
@@ -186,7 +242,7 @@ static void test_write_too_long(void)
     char got[8];
 
     CHECK(kw_ramdisk_init(&rd, mem, sizeof(mem), 512, 32) == KW_OK);
-    CHECK(kw_fs_mount(&fs, &rd.dev, 1) == KW_OK && kw_fs_write_file(&fs, "/f", "kept", 4) == KW_OK);
+    CHECK(kw_fs_format(&fs, &rd.dev) == KW_OK && kw_fs_mount(&fs, &rd.dev) == KW_OK && kw_fs_write_file(&fs, "/f", "kept", 4) == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/f", "x", 0x80000000u) == KW_EINVAL && kw_fs_write_file(&fs, "/f", "x", 0xFFFFFFFFu) == KW_EINVAL);
     CHECK(kw_fs_read_file(&fs, "/f", got, sizeof(got)) == 4 && memcmp(got, "kept", 4) == 0);     /* not even cut to 0
          * 길이를 0으로 줄이지도 않는다 */
@@ -226,7 +282,7 @@ static void test_put_size(void)
     char got[8];
 
     CHECK(kw_ramdisk_init(&rd, mem, sizeof(mem), 512, 32) == KW_OK);
-    CHECK(kw_fs_mount(&fs, &rd.dev, 1) == KW_OK && kw_fs_write_file(&fs, "/keep", "kept", 4) == KW_OK);
+    CHECK(kw_fs_format(&fs, &rd.dev) == KW_OK && kw_fs_mount(&fs, &rd.dev) == KW_OK && kw_fs_write_file(&fs, "/keep", "kept", 4) == KW_OK);
     CHECK(kw_fs_shell_init(&fs) == KW_OK);
     kw_shell_init(&sh, &io);
     CHECK(strstr(type(&sh, "put /new 4294967297\nArm /keep\n"), "usage: put") != NULL);
@@ -283,7 +339,7 @@ static void test_df_of_much(void)
                                     .block_size = 4096, .block_count = row[i].blocks };
 
         memset(huge_mem, 0xFF, sizeof(huge_mem));
-        CHECK(kw_fs_mount(&fs, &dev, 1) == KW_OK && kw_fs_shell_init(&fs) == KW_OK);
+        CHECK(kw_fs_format(&fs, &dev) == KW_OK && kw_fs_mount(&fs, &dev) == KW_OK && kw_fs_shell_init(&fs) == KW_OK);
         CHECK(strstr(type(&sh, "df\n"), row[i].text) != NULL);
         CHECK(kw_fs_unmount(&fs) == KW_OK);
     }
@@ -339,7 +395,7 @@ static void test_power_loss(void)
     norsim_reset(&nor);
     chip_setup();
     CHECK(kw_spinor_init(&chip, 0) == KW_OK);
-    CHECK(kw_fs_mount(&fs, &chip.dev, 1) == KW_OK);
+    CHECK(kw_fs_format(&fs, &chip.dev) == KW_OK && kw_fs_mount(&fs, &chip.dev) == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/cfg", va, sizeof(va)) == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/keep", "do not lose me", 14) == KW_OK);
     CHECK(kw_fs_unmount(&fs) == KW_OK);
@@ -357,7 +413,7 @@ static void test_power_loss(void)
         nor.dead = 0;
         nor.wel = 0;
         nor.ops_left = -1;
-        CHECK(kw_fs_mount(&fs, &chip.dev, 0) == KW_OK);
+        CHECK(kw_fs_mount(&fs, &chip.dev) == KW_OK);
         nor.ops_left = cut;
         r = kw_fs_write_file(&fs, "/cfg", vb, sizeof(vb));
         if (r == KW_OK && !nor.dead)
@@ -368,7 +424,7 @@ static void test_power_loss(void)
         nor.dead = 0;                                   /* power back on / 전원을 다시 켰다 */
         nor.wel = 0;
         nor.ops_left = -1;
-        if (kw_fs_mount(&fs, &chip.dev, 0) != KW_OK) {  /* must NOT need a format / 포맷이 필요하면 안 된다 */
+        if (kw_fs_mount(&fs, &chip.dev) != KW_OK) {  /* must NOT need a format / 포맷이 필요하면 안 된다 */
             CHECK(!"mount after power loss");
             break;
         }
@@ -427,7 +483,7 @@ static void test_fs_threads(void)
     CHECK(kw_ramdisk_init(&rd, mem, sizeof(mem), 1024, sizeof(mem) / 1024) == KW_OK);
     kw_sem_init(&fs_done, 0, 0);
     fs_bad = 0;
-    CHECK(kw_fs_mount(&shared_fs, &rd.dev, 1) == KW_OK);
+    CHECK(kw_fs_format(&shared_fs, &rd.dev) == KW_OK && kw_fs_mount(&shared_fs, &rd.dev) == KW_OK);
     for (i = 0; i < FS_THREADS; i++)
         CHECK(kw_thread_create(&fs_thr[i], "fs", fs_worker, (void *)(uintptr_t)i,
                                fs_stk[i], sizeof(fs_stk[i]), 12, KW_AFFINITY_ANY) == KW_OK);
@@ -453,7 +509,7 @@ static void two_disks(void)
     memset(disk_b, 0xFF, sizeof(disk_b));
     CHECK(kw_ramdisk_init(&ram_a, disk_a, sizeof(disk_a), 512, sizeof(disk_a) / 512) == KW_OK);
     CHECK(kw_ramdisk_init(&ram_b, disk_b, sizeof(disk_b), 512, sizeof(disk_b) / 512) == KW_OK);
-    CHECK(kw_fs_mount(&fs_a, &ram_a.dev, 1) == KW_OK && kw_fs_mount(&fs_b, &ram_b.dev, 1) == KW_OK);
+    CHECK(kw_fs_format(&fs_a, &ram_a.dev) == KW_OK && kw_fs_mount(&fs_a, &ram_a.dev) == KW_OK && kw_fs_format(&fs_b, &ram_b.dev) == KW_OK && kw_fs_mount(&fs_b, &ram_b.dev) == KW_OK);
     CHECK(kw_fs_write_file(&fs_a, "/ten", "0123456789", 10) == KW_OK);
 }
 
@@ -522,7 +578,7 @@ static void test_not_open(void)
     refused(&g);
     CHECK(kw_fs_readdir(&d, &e) == KW_EINVAL && kw_fs_closedir(&d) == KW_EINVAL);
     CHECK(kw_fs_write(&f, "b", 1) == 1 && kw_fs_sync(&f) == KW_OK);
-    CHECK(kw_fs_mount(&fs_b, &ram_b.dev, 0) == KW_OK);
+    CHECK(kw_fs_mount(&fs_b, &ram_b.dev) == KW_OK);
     refused(&f);
     CHECK(kw_fs_read_file(&fs_b, "/b", &c, 1) == 1 && c == 'b');
     CHECK(kw_fs_unmount(&fs_b) == KW_OK);
@@ -580,7 +636,7 @@ static void test_close_during_read(void)
     gate_dev.read = gate_read;
     for (i = 0; i < 8000; i++)
         big[i] = (uint8_t)(i * 11u + (i >> 8));
-    CHECK(kw_fs_mount(&fs_a, &gate_dev, 0) == KW_OK && kw_fs_write_file(&fs_a, "/big", big, 8000) == KW_OK);
+    CHECK(kw_fs_mount(&fs_a, &gate_dev) == KW_OK && kw_fs_write_file(&fs_a, "/big", big, 8000) == KW_OK);
     for (way = 0; way < 2; way++) {                             /* closed by kw_fs_close(), then by kw_fs_purge()
                                                                  * kw_fs_close()로 닫은 다음에는 kw_fs_purge()로 닫는다 */
         kw_sem_init(&fs_done, 0, 0);
@@ -651,7 +707,7 @@ static void test_unmount_before_a_waiting_call(void)
     CHECK(kw_fs_unmount(&fs_a) == KW_OK);
     gate_dev = ram_a.dev;
     gate_dev.read = gate_read;
-    CHECK(kw_fs_mount(&fs_a, &gate_dev, 0) == KW_OK && kw_fs_write_file(&fs_a, "/big", big, 8000) == KW_OK);
+    CHECK(kw_fs_mount(&fs_a, &gate_dev) == KW_OK && kw_fs_write_file(&fs_a, "/big", big, 8000) == KW_OK);
     kw_sem_init(&fs_done, 0, 0);
     kw_sem_init(&gate_reached, 0, 0);
     kw_sem_init(&gate_open, 0, 0);
@@ -837,7 +893,7 @@ static void test_purge_power_loss(void)
     memset(vb, 'B', sizeof(vb));
     norsim_reset(&nor);
     chip_setup();
-    CHECK(kw_spinor_init(&chip, 0) == KW_OK && kw_fs_mount(&fs, &chip.dev, 1) == KW_OK);
+    CHECK(kw_spinor_init(&chip, 0) == KW_OK && kw_fs_format(&fs, &chip.dev) == KW_OK && kw_fs_mount(&fs, &chip.dev) == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/cfg", "old", 3) == KW_OK && kw_fs_write_file(&fs, "/log", "one,", 4) == KW_OK);
     CHECK(kw_fs_unmount(&fs) == KW_OK);
     memcpy(baseline, nor.mem, NOR_SIZE);
@@ -846,7 +902,7 @@ static void test_purge_power_loss(void)
         int synced, n;
 
         memcpy(nor.mem, baseline, NOR_SIZE);
-        CHECK(kw_fs_mount(&fs, &chip.dev, 0) == KW_OK);
+        CHECK(kw_fs_mount(&fs, &chip.dev) == KW_OK);
         memset(&mem, 0, sizeof(mem));
         CHECK(kw_fs_open(&fs, &m->f[0], "/cfg", KW_FS_O_WRONLY | KW_FS_O_TRUNC) == KW_OK);
         CHECK(kw_fs_open(&fs, &m->f[1], "/log", KW_FS_O_WRONLY | KW_FS_O_APPEND) == KW_OK);
@@ -865,7 +921,7 @@ static void test_purge_power_loss(void)
         nor.wel = 0;
         nor.ops_left = -1;
         memset(m, 0x5A, sizeof(*m));
-        if (kw_fs_mount(&fs, &chip.dev, 0) != KW_OK) {
+        if (kw_fs_mount(&fs, &chip.dev) != KW_OK) {
             CHECK(!"mount after power loss");
             break;
         }
@@ -891,6 +947,7 @@ static void test_purge_power_loss(void)
 
 KW_TESTS_BEGIN
     KW_TEST_NAMED("test_fs_ramdisk", test_ramdisk)
+    KW_TEST_NAMED("test_fs_mount_writes_nothing", test_mount_writes_nothing)
     KW_TEST_NAMED("test_fs_ramdisk_range", test_ramdisk_range)
     KW_TEST_NAMED("test_fs_write_too_long", test_write_too_long)
     KW_TEST_NAMED("test_fs_put_size", test_put_size)

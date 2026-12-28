@@ -76,7 +76,7 @@ static void test_requests(void)
 
     memset(arena, 0xA5, sizeof arena);
     device(SMALL);
-    CHECK(kw_fs_mount(&fs, &dev, 1) == KW_OK && kw_fs_bad_requests(&fs) == 0u);
+    CHECK(kw_fs_format(&fs, &dev) == KW_OK && kw_fs_mount(&fs, &dev) == KW_OK && kw_fs_bad_requests(&fs) == 0u);
     kw_sweep_begin(&medium);
     kw_sweep_edges(&blocks, SMALL, 1);
     kw_sweep_wraps(&blocks, BS);
@@ -131,12 +131,12 @@ static void test_geometry(void)
     uint32_t before = entered;
 
     odd.block_count = 1u << 27;
-    CHECK(kw_fs_mount(&fs, &odd, 1) == KW_EINVAL && kw_fs_format(&fs, &odd) == KW_EINVAL);
+    CHECK(kw_fs_mount(&fs, &odd) == KW_EINVAL && kw_fs_format(&fs, &odd) == KW_EINVAL);
     odd.block_count = (1u << 27) + SMALL;                   /* modulo 2^32 it has the right size
                                                              * 2^32로 나눈 나머지만 보면 크기가 맞는다 */
-    CHECK(kw_fs_mount(&fs, &odd, 1) == KW_EINVAL && entered == before);
+    CHECK(kw_fs_mount(&fs, &odd) == KW_EINVAL && entered == before);
     odd.block_count = 1u << 23;
-    CHECK(kw_fs_mount(&fs, &odd, 0) == KW_EIO && entered != before);
+    CHECK(kw_fs_mount(&fs, &odd) == KW_EIO && entered != before);
 }
 
 /* A file system that was made for twice the blocks that are there: a smaller chip, a partition that has shrunk.
@@ -150,14 +150,14 @@ static void test_superblock(void)
 
     memset(arena, 0xFF, sizeof arena);
     device(LARGE);
-    CHECK(kw_fs_format(&fs, &dev) == KW_OK && kw_fs_mount(&fs, &dev, 0) == KW_OK);
+    CHECK(kw_fs_format(&fs, &dev) == KW_OK && kw_fs_mount(&fs, &dev) == KW_OK);
     for (i = 0; i < sizeof some; i++)
         some[i] = (uint8_t)(i * 13u);
     CHECK(kw_fs_write_file(&fs, "/a", some, sizeof some) == KW_OK && kw_fs_write_file(&fs, "/b", some, sizeof some) == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/c", some, sizeof some) == KW_OK && kw_fs_unmount(&fs) == KW_OK);
     kw_sweep_begin(&medium);
     device(SMALL);
-    r = kw_fs_mount(&fs, &dev, 0);
+    r = kw_fs_mount(&fs, &dev);
     CHECK(r == KW_EIO && kw_fs_usage(&fs, NULL, &total) == KW_EINVAL && kw_fs_bad_requests(&fs) == 0u);
     CHECK(memcmp(arena, should, sizeof arena) == 0);        /* it was looked at and left alone / 확인만 하고 그대로 뒀다 */
     if (r == KW_OK) {                                       /* a layer is missing: it is in use now
@@ -177,8 +177,7 @@ static void test_superblock(void)
         CHECK(kw_fs_bad_requests(&fs) != 0u || (KW_GUARD_MUT) != KW_GUARD_BIT(FS_L1));
         (void)fields_hold(SMALL);
     }
-    CHECK(kw_fs_mount(&fs, &dev, 1) == KW_OK && kw_fs_usage(&fs, NULL, &total) == KW_OK && total == SMALL);     /* formatted
-         * 포맷한 상태 */
+    CHECK(kw_fs_format(&fs, &dev) == KW_OK && kw_fs_mount(&fs, &dev) == KW_OK && kw_fs_usage(&fs, NULL, &total) == KW_OK && total == SMALL);
 }
 
 /* A pointer in the memory of an open file is damaged: littlefs programs whatever block it names.
@@ -202,7 +201,7 @@ static void test_file_pointer(void)
         CHECK(kw_fs_write(&f, buf, 100) == KW_EINVAL && kw_fs_bad_requests(&fs) == 1u);
         (void)kw_fs_close(&f);
         CHECK(fields_hold(SMALL) && trip().trips == 0u);
-        CHECK(kw_fs_unmount(&fs) == KW_OK && kw_fs_mount(&fs, &dev, 0) == KW_OK && kw_fs_bad_requests(&fs) == 0u);
+        CHECK(kw_fs_unmount(&fs) == KW_OK && kw_fs_mount(&fs, &dev) == KW_OK && kw_fs_bad_requests(&fs) == 0u);
         CHECK(kw_fs_read_file(&fs, "/keep", got, 4) == 4 && memcmp(got, "kept", 4) == 0);
     }
     CHECK(kw_fs_unmount(&fs) == KW_OK && kw_fs_bad_requests(&fs) == 0u);
@@ -217,7 +216,7 @@ static void test_dest(void)
     uint32_t i, k;
 
     memset(buf, 0x11, 2000);
-    CHECK(kw_fs_mount(&fs, &dev, 0) == KW_OK && kw_fs_write_file(&fs, "/a", buf, 2000) == KW_OK && kw_fs_write_file(&fs, "/s", buf, 40) == KW_OK);
+    CHECK(kw_fs_mount(&fs, &dev) == KW_OK && kw_fs_write_file(&fs, "/a", buf, 2000) == KW_OK && kw_fs_write_file(&fs, "/s", buf, 40) == KW_OK);
     memset(buf, 0x5A, 4096);
     kw_guard_code[0] = (uintptr_t)buf + 1024u;
     kw_guard_code[1] = (uintptr_t)buf + 2048u;

@@ -41,7 +41,7 @@ options are on. A source that is in no image of a column has a dash there.
 | spi | xspi.c | 1536 | 1536 | 1504 | 1504 |
 | spmi | spmi_core.c | 898 | 892 | 900 | 898 |
 | spmi | xspmi.c | 774 | 774 | 732 | 732 |
-| subsys/emmc | kw_emmc.c | 3404 | 4086 | 3338 | 4000 |
+| subsys/emmc | kw_emmc.c | 3488 | 4196 | 3408 | 4084 |
 | subsys/emmc | kw_emmc_erase.c | - | 368 | - | 340 |
 | subsys/emmc | kw_emmc_storage.c | 618 | 730 | 632 | 740 |
 | subsys/storage | kw_storage.c | 1490 | 1490 | 1312 | 1312 |

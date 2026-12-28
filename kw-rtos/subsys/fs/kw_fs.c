@@ -231,7 +231,7 @@ int kw_fs_format(kw_fs_t *fs, const kw_blockdev_t *dev)
     return r;
 }
 
-int kw_fs_mount(kw_fs_t *fs, const kw_blockdev_t *dev, int format_if_needed)
+int kw_fs_mount(kw_fs_t *fs, const kw_blockdev_t *dev)
 {
     int r = kw_mutex_lock(&mounts_lock, KW_FOREVER);
 
@@ -240,11 +240,6 @@ int kw_fs_mount(kw_fs_t *fs, const kw_blockdev_t *dev, int format_if_needed)
     r = setup(fs, dev);
     if (!r) {
         r = mount_medium(fs);
-        if (r && format_if_needed) {
-            r = lfs_format(&fs->lfs, &fs->cfg);
-            if (!r)
-                r = mount_medium(fs);
-        }
         if (!r) {
             fs->next = mounts;
             mounts = fs;

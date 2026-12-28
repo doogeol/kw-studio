@@ -294,7 +294,7 @@ static void test_file_system(void)
     kw_sweep_begin(&flash);
     CHECK(kw_blockdev_from_partition(&kw_partitions[KW_PART_FACTORY], &pb, 0) == KW_OK && kw_fs_format(&fs, &pb.bd) != KW_OK);
     CHECK(kw_sweep_accepted(&flash, "file system", 0, 0, 0, 1));
-    CHECK(set(4, 1) == KW_OK && kw_fs_format(&fs, &pb.bd) == KW_OK && kw_fs_mount(&fs, &pb.bd, 0) == KW_OK);
+    CHECK(set(4, 1) == KW_OK && kw_fs_format(&fs, &pb.bd) == KW_OK && kw_fs_mount(&fs, &pb.bd) == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/a", "kept", 4) == KW_OK && set(4, 0) == KW_OK);
     memcpy(should + 0x110000, array + 0x110000, 0x10000);
     CHECK(kw_sweep_accepted(&flash, "file system", 1, 0, 0, 1));

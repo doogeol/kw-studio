@@ -39,7 +39,7 @@ static int try_update(int sync)
     }
 
     /* 정전 모의 실험. 여기서만 일부러 close를 건너뛴다. */
-    r = kw_fs_mount(&fs, &disk.bd, 0);
+    r = kw_fs_mount(&fs, &disk.bd);
     if (r != KW_OK)
         return r;
     char mode = 0;
@@ -67,7 +67,7 @@ int run_lesson(void)
     /* 이 이미지에서만 만든 빈 RAM 모델이다. 운영 데이터에는 포맷 금지. */
     r = kw_fs_format(&fs, &disk.bd);
     if (r == KW_OK)
-        r = kw_fs_mount(&fs, &disk.bd, 0);
+        r = kw_fs_mount(&fs, &disk.bd);
     if (r == KW_OK)
         r = kw_fs_write_file(&fs, "/mode", "A", 1);
     if (r == KW_OK)

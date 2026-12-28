@@ -1317,7 +1317,7 @@ static void test_shell_init(void)
     CHECK(commands("load") == 0 && commands("run") == 0);
     memset(disk_mem, 0xFF, sizeof(disk_mem));
     CHECK(kw_ramdisk_init(&disk, disk_mem, sizeof(disk_mem), 512, 64) == KW_OK);
-    CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK);
+    CHECK(kw_fs_format(&fs, &disk.dev) == KW_OK && kw_fs_mount(&fs, &disk.dev) == KW_OK);
     kw_fs_set_root(&fs);
     CHECK(kw_mod_shell_init(&fs) == KW_OK && kw_mod_shell_init(&fs) == KW_OK && kw_mod_shell_init(NULL) == KW_OK);
     CHECK(sh("help") == KW_OK && commands("insmod") == 1 && commands("load") == 1 && commands("run") == 1);
@@ -1472,7 +1472,7 @@ static void test_read_error(void)
     for (fs_goes = 0; fs_goes < 2; fs_goes++) {
         for (i = errors = 0, r = KW_EIO; i < 100u && r != KW_OK; i++) {
             reads_left = 0xFFFFFFFFu;
-            CHECK(kw_fs_mount(&bad_fs, &flaky, 0) == KW_OK);
+            CHECK(kw_fs_mount(&bad_fs, &flaky) == KW_OK);
             reads_left = i;
             in0 = inits;
             r = kw_fs_load_module(&bad_fs, "/flaky.kwm", KW_MOD_COMMIT, 0, NULL, NULL);

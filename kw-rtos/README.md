@@ -554,7 +554,7 @@ static kw_spinor_t nor = { .select = spi_cs, .xfer = spi_xfer, .ctx = &spi1 };
 static kw_fs_t fs;
 
 kw_spinor_init(&nor, 0);                    /* JEDEC ID로 용량 인식 */
-kw_fs_mount(&fs, &nor.dev, 0);              /* 포맷하지 않는다. 1이면 마운트가 안 되는 칩을 지운다 */
+kw_fs_mount(&fs, &nor.dev);                 /* 지우지 않는다. 새 칩은 먼저 kw_fs_format(&fs, &nor.dev) */
 kw_fs_write_file(&fs, "/cfg", &cfg, sizeof(cfg));
 kw_fs_load_modules(&fs, "/mod", NULL, NULL);  /* /mod의 .kwm 파일을 모두 싣는다 */
 kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */

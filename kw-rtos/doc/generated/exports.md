@@ -40,8 +40,8 @@
 | app | the application of the firmware | 3 | 24 | 56 | 56 |
 | all |  | 267 | 2136 | 14730 | 8084 |
 
-What only these functions call: 3758 bytes more.
-The load image is 14164 bytes larger than with an empty table.
+What only these functions call: 3828 bytes more.
+The load image is 14236 bytes larger than with an empty table.
 
 - **kernel**: `kw_atomic_cas_val` 28, `kw_atomic_load` 4, `kw_atomic_rmw` 30, `kw_cond_broadcast` 44, `kw_cond_init` 10, `kw_cond_signal` 38, `kw_cond_wait` 192, `kw_evt_clear` 26, `kw_evt_init` 22, `kw_evt_set` 174, `kw_evt_wait` 204, `kw_irq_lock` 8, `kw_irq_unlock` 10, `kw_is_in_isr` 12, `kw_mutex_init` 20, `kw_mutex_lock` 96, `kw_mutex_unlock` 128, `kw_sem_give` 58, `kw_sem_init` 38, `kw_sem_take` 56, `kw_spin_lock` 8, `kw_spin_unlock` 10, `kw_thread_create` 260, `kw_thread_exit` 52, `kw_thread_join` 112, `kw_thread_notify` 60, `kw_thread_notify_wait` 132, `kw_thread_self` 12, `kw_thread_sleep` 48, `kw_thread_yield` 44, `kw_tick_get` 32, `kw_timer_init` 30, `kw_timer_start` 72, `kw_timer_status_get` 24, `kw_timer_status_sync` 76, `kw_timer_stop` 32, `kw_uptime_ms` 30
 - **ipc**: `kw_heap_add` 128, `kw_heap_alloc` 244, `kw_heap_alloc_aligned` 156, `kw_heap_free` 50, `kw_heap_info` 156, `kw_heap_init` 36, `kw_heap_overhead` 4, `kw_heap_realloc` 94, `kw_heap_resize` 236, `kw_msgq_count` 18, `kw_msgq_init` 82, `kw_msgq_peek` 48, `kw_msgq_purge` 80, `kw_msgq_recv` 216, `kw_msgq_send` 232, `kw_pipe_init` 62, `kw_pipe_read` 206, `kw_pipe_write` 208, `kw_pool_alloc` 32, `kw_pool_free` 30, `kw_pool_init` 78, `kw_queue_append` 6, `kw_queue_get` 152, `kw_queue_init` 24, `kw_queue_is_empty` 14, `kw_queue_peek` 18, `kw_queue_prepend` 6, `kw_queue_remove` 22

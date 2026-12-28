@@ -518,7 +518,7 @@ static void test_file(void)
     int r;
 
     CHECK(kw_ramdisk_init(&disk, mem, sizeof mem, 512, 128) == KW_OK);
-    CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK);
+    CHECK(kw_fs_format(&fs, &disk.dev) == KW_OK && kw_fs_mount(&fs, &disk.dev) == KW_OK);
     good_read = disk.dev.read;
     disk.dev.read = failing_read;
     CHECK(run("update file fw a.img\r") == 2 && strstr(out, "usage: ") != NULL);        /* none was given yet
