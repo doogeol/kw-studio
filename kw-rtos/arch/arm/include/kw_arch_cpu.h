@@ -213,7 +213,13 @@ KW_ARM_INLINE void kw_arch_pend_switch(void)
     __asm volatile("dsb sy" : : : "memory");
 #endif
 }
-KW_ARM_INLINE void kw_arch_cpu_relax(void) { __asm volatile("nop"); }
+/**
+ * \~english @brief yield: does what nop does on a Cortex-M, in the same size and time.
+ *           An emulator that runs all cores in one thread goes on with the next core here instead of waiting for nothing.
+ * \~korean  @brief yield 명령이다. Cortex-M에서는 nop과 동작, 크기, 시간이 같다.
+ *           모든 코어를 스레드 하나로 실행하는 에뮬레이터는 여기서 헛되이 기다리지 않고 다음 코어로 넘어간다.
+ */
+KW_ARM_INLINE void kw_arch_cpu_relax(void) { __asm volatile("yield"); }
 KW_ARM_INLINE void kw_arch_mb(void) { __asm volatile("dmb sy" : : : "memory"); }
 #if KW_CFG_ARM_DCACHE
 /**
