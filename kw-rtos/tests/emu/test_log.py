@@ -47,7 +47,7 @@ def split(entries):
 class Log(unittest.TestCase):
     def setUp(self):
         with open(DT, encoding='utf-8') as f:
-            self.cores = len({m for m in re.findall(r'cpu@(\d+)', f.read())}) or 1
+            self.cores = len({m for m in re.findall(r'cpu@([0-9a-f]+)', f.read())}) or 1
 
     def check(self, records):
         """The records of one start, its marker first."""

@@ -17,12 +17,18 @@ add_test(NAME emu.status
           ${CMAKE_BINARY_DIR}/images/diag_shell/gen/devicetree_generated.json)
 set_tests_properties(emu.status PROPERTIES LABELS emu TIMEOUT 600)
 # The log of a real firmware: its texts are in the ELF file only, and it survives a warm reset. The ring
-# holds the records of two starts.
+# holds the records of two starts, and every core writes some.
 # 실제 펌웨어 로그다. 텍스트는 ELF 파일에만 있고 로그는 웜 리셋 후에도 남는다. 링에 두 번의 시동 기록이 들어간다.
+# 코어마다 기록을 남기므로 코어가 많으면 링도 커야 한다.
+set(ring 1024)
+kw_get_config(diag_shell KW_CFG_NUM_CORES cores)
+if(cores GREATER 4)
+  set(ring 4096)
+endif()
 kw_add_image(diag_log
   COMPONENTS kernel work arch arch_kernel arch_common soc boot libc libgcc crc fmt err mline shell diag
   SOURCES    log_main.c
-  CONFIG     KW_CFG_SHELL=1 KW_CFG_IMAGE_INFO=1 KW_CFG_LOG_LEVEL=4 KW_CFG_LOG_KEEP=1 KW_CFG_LOG_RING=1024 KW_CFG_COUNTERS=1
+  CONFIG     KW_CFG_SHELL=1 KW_CFG_IMAGE_INFO=1 KW_CFG_LOG_LEVEL=4 KW_CFG_LOG_KEEP=1 KW_CFG_LOG_RING=${ring} KW_CFG_COUNTERS=1
              KW_CFG_DIAG_SHELL=1
   DT_OVERLAYS ${KW_ROOT}/soc/emu_m0/console.overlay.dts)
 add_test(NAME emu.log

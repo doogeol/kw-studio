@@ -93,7 +93,10 @@ add_dependencies(port_conf.normal port_probe)
 
 # A board of the simulator runs both images.
 # 시뮬레이터 보드는 두 이미지를 모두 실행한다.
-if(KW_RUNNER_RUN STREQUAL "kwemu" AND TARGET port_drv.normal AND CMAKE_SOURCE_DIR STREQUAL KW_ROOT)
+# With more than 4 cores only by hand: every core adds 10000 times under one lock, which takes the simulator far too long.
+# 코어가 4개를 넘으면 직접 실행한다. 모든 코어가 잠금 하나로 10000번씩 더하는 항목이 시뮬레이터에서 너무 오래 걸린다.
+kw_get_config(port_conf KW_CFG_NUM_CORES cores)
+if(cores LESS_EQUAL 4 AND KW_RUNNER_RUN STREQUAL "kwemu" AND TARGET port_drv.normal AND CMAKE_SOURCE_DIR STREQUAL KW_ROOT)
   add_test(NAME emu.port
     COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/test_port.py ${KW_BOARD} ${CMAKE_BINARY_DIR})
   set_tests_properties(emu.port PROPERTIES LABELS emu TIMEOUT 4000)

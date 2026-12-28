@@ -70,6 +70,11 @@ set(gaps 3000 4000 7000)                    # steps of all cores of the chip; be
 if(KW_BOARD MATCHES "_s$")                  # a chip with one core
                                             # 코어가 하나인 칩
   set(gaps 1200 1800 2500)
+elseif(KW_BOARD STREQUAL "emu_m3_c16")      # 16 cores share the steps, not two: from eight times as many up to what lets
+                                            # 1500 frames fit into the 60 million steps of a run
+                                            # 두 코어가 아니라 16개 코어가 스텝을 나누므로 8배부터 쓴다. 상한은 1500프레임이
+                                            # 한 번의 실행 한도인 6000만 스텝에 들어가는 값이다
+  set(gaps 24000 28000 36000)
 endif()
 foreach(n ${cores})
   soft_image(trig_soft_${n} soft.c ${n} trig.overlay.dts ${least})

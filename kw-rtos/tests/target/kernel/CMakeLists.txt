@@ -118,6 +118,19 @@ endif()
 if(KW_CPU_ISA STREQUAL "v7m")
   include(v7m.cmake)
 endif()
+if(KW_BOARD STREQUAL "emu_m3_c16")
+  # 16 cores, the most that the simulator is tested with: threads run on every one of them. The samples
+  # of the sensor come from a thread that is pinned to core 1 and reach the logger on any core.
+  # 시뮬레이터에서 시험하는 가장 많은 코어 수인 16개다. 모든 코어에서 스레드가 실행돼야 한다. 센서 샘플은 코어 1에 고정한
+  # 스레드에서 나와 코어를 건너 로거에 도달한다.
+  set(expect samples_received:+,last_sample:+,kw_fault_count:0)
+  foreach(core RANGE 15)
+    string(PREPEND expect work_done[${core}]:+,)
+  endforeach()
+  foreach(schedule lockstep cycles)
+    kern_test(smp_demo_16_${schedule} run_checks.py smp_demo exit=any schedule=${schedule} steps=8000000 expect=${expect})
+  endforeach()
+endif()
 if(NOT KW_BOARD MATCHES "^emu_m[03]$")
   return()
 endif()

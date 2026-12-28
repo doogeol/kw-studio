@@ -91,6 +91,7 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `sim` | `sim` | `host` | 테스트마다 다름 | 호스트 테스트 |
 | `emu_m3` | `emu_m3` | `cortex-m3` | 2 | `scripts/kwemu`에서 실행: 예제와 커널 시험. 칩은 코어만 다른 `emu_m0` |
 | `emu_m3_s` | `emu_m3_s` | `cortex-m3` | 1 | 코어와 RAM이 적은 `emu_m3`. 한 코어의 시험과 ARMv7-M에만 있는 것의 시험 |
+| `emu_m3_c16` | `emu_m3_c16` | `cortex-m3` | 16 | 파생 예: 코어가 16개인 `emu_m3` ([16코어로 돌려 보기](#16코어로-돌려-보기)) |
 | `emu_m0` | `emu_m0` | `cortex-m0` | 2 | `scripts/kwemu`에서 실행: 예제와 커널 시험 |
 | `emu_m0_s` | `emu_m0_s` | `cortex-m0` | 1 | 파생 예: 코어와 RAM이 적은 `emu_m0` |
 | `emu_m0p` | `emu_m0p` | `cortex-m0plus` | 2 | 파생 예: `VTOR`와 MPU가 있는 `emu_m0`. 스택 가드 시험 |
@@ -246,9 +247,28 @@ ctest --test-dir build/emu_m3-make -R '^emu\.kern_app_2_SWLOCK_lockstep$' -V
 |------|------|
 | `emu_m3`, `emu_m0` | 1~4코어의 커널 전체를 락 방식마다, 코어 시작, 락 포화, 인터럽트 동기화, 모듈 메모리 정리. `emu_m3`에서는 `LDREX`/`STREX`(`NATIVE`), `BASEPRI`로 막는 커널, MPU 스택 가드도 |
 | `emu_m3_s`, `emu_m0_s` | 한 코어의 커널. `emu_m3_s`에서는 `tests/target/qemu/`의 ARMv7-M 시험(폴트 종류마다의 기록, 막는 범위, 우선순위, 한 코어의 `LDREX`/`STREX`)도 (`tests/target/kernel/v7m.cmake`) |
+| `emu_m3_c16` | 예제 `smp_demo`: 16개 코어가 모두 스레드를 돌리는지(`emu.smp_demo_16_*`). 16개 코어의 로그(`emu.log`). 한 코어용 펌웨어는 나머지 15개 코어가 스텁에서 기다리는 칩에서 돈다 |
 | `emu_m0p` | `VTOR`, MPU 스택 가드 |
 
 버스에 전역 배타 모니터가 있을 때만 `NATIVE`를 쓸 수 있으므로, 실행 스크립트는 그 이미지에만 모니터를 붙인다. 다른 이미지는 모니터 없이 통과해야 한다.
+
+### 16코어로 돌려 보기
+
+보드 `emu_m3_c16`은 `emu_m3`에서 코어 수만 16으로 바꾼 파생 보드다. RAM은 64 KB 그대로다.
+
+```sh
+python3 scripts/kw build emu_m3_c16 -t smp_demo -t kern_stub
+ctest --test-dir build/emu_m3_c16 -R '^emu\.smp_demo_16' -V
+```
+
+시험 `emu.smp_demo_16_lockstep`과 `emu.smp_demo_16_cycles`는 예제를 800만 스텝 돌린 뒤 변수를 읽는다. `work_done[0]`부터 `work_done[15]`까지, 곧 코어마다 스레드가 일을 마친 횟수가 모두 0이 아니어야 하고, 센서의 샘플이 로거에 도달하고 폴트가 없어야 한다. 하나에 약 30초 걸린다. `smp_demo`는 콘솔이 없는 보드에서는 아무것도 출력하지 않으므로 결과는 변수로 본다.
+
+콘솔이 있는 16코어 펌웨어로는 적합성 이미지가 있다. `smp.online`, `smp.run`, `smp.ipi`가 몇 분 안에 차례로 나온다. 모든 코어가 락 하나로 1만 번씩 더하는 `smp.mutex`는 시뮬레이터에서 한 시간쯤 걸려서, 이 보드의 `check-emu`에는 `emu.port`가 없다. 끝까지 돌린 결과는 [STATUS.md](porting/STATUS.md)에 있다(모든 항목 통과, 수준 4). 끝내기는 Ctrl-C다.
+
+```sh
+python3 scripts/kw build emu_m3_c16 -t port_conf
+python3 scripts/kw run emu_m3_c16 port_conf -- --schedule cycles
+```
 
 ## 설정
 

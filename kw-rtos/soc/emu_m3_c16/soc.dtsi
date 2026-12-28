@@ -1,0 +1,22 @@
+/* emu_m3 with 16 cores. Only the differences.
+ * 코어가 16개인 emu_m3이다. 차이만 적었다. */
+#include <emu_m3/soc.dtsi>
+
+/ {
+	cpus {
+		cpu2: cpu@2 { compatible = EMU_CPU; reg = <2>; };
+		cpu3: cpu@3 { compatible = EMU_CPU; reg = <3>; };
+		cpu4: cpu@4 { compatible = EMU_CPU; reg = <4>; };
+		cpu5: cpu@5 { compatible = EMU_CPU; reg = <5>; };
+		cpu6: cpu@6 { compatible = EMU_CPU; reg = <6>; };
+		cpu7: cpu@7 { compatible = EMU_CPU; reg = <7>; };
+		cpu8: cpu@8 { compatible = EMU_CPU; reg = <8>; };
+		cpu9: cpu@9 { compatible = EMU_CPU; reg = <9>; };
+		cpu10: cpu@a { compatible = EMU_CPU; reg = <10>; };
+		cpu11: cpu@b { compatible = EMU_CPU; reg = <11>; };
+		cpu12: cpu@c { compatible = EMU_CPU; reg = <12>; };
+		cpu13: cpu@d { compatible = EMU_CPU; reg = <13>; };
+		cpu14: cpu@e { compatible = EMU_CPU; reg = <14>; };
+		cpu15: cpu@f { compatible = EMU_CPU; reg = <15>; };
+	};
+};

@@ -420,7 +420,7 @@ class ConfigureAccepted(BuildSystem):
         self.expect(self.cmake(tree, '-DKW_BOARD=sim', f'-DKW_EXTRA_ROOTS={far}'), 0)
         name = 'build.ninja' if self.generator == NINJA else 'CMakeFiles/check-emu.dir/build.make'
         lists = {frozenset(x.split(',')) for x in re.findall(r'--boards (\S+) --keep-going --target check-emu', self.read(tree, name))}
-        self.assertEqual(lists, {frozenset(('emu_m0', 'emu_m0_s', 'emu_m0p', 'emu_m3', 'emu_m3_s', 'tiny'))})
+        self.assertEqual(lists, {frozenset(('emu_m0', 'emu_m0_s', 'emu_m0p', 'emu_m3', 'emu_m3_c16', 'emu_m3_s', 'tiny'))})
         self.assertIn(f'--root {far}', self.read(tree, name))
 
     def test_shell_environment_is_ignored(self):

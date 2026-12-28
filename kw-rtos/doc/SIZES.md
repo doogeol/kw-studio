@@ -144,6 +144,26 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m3 (placeholder) | cortex-m3 | two_users_2 | 31188 | 1788 | 32 | 3924 | 2048 | 256 | 28 | 33008 / 114688 | 6288 / 65472 | load 29 % |
 | emu_m3 (placeholder) | cortex-m3 | upd_app | 33600 | 3468 | 64 | 6852 | 2048 | 256 | 28 | 37132 / 114688 | 9248 / 65472 | load 32 % |
 | emu_m3 (placeholder) | cortex-m3 | upd_diag | 35528 | 3720 | 128 | 6860 | 2048 | 256 | 28 | 39376 / 114688 | 9320 / 65472 | load 34 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | crash | 48720 | 3856 | 352 | 20484 | 8192 | 2304 | 140 | 52928 / 114688 | 31472 / 65304 | ram 48 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | diag_log | 18508 | 1852 | 96 | 22924 | 8192 | 9488 | 140 | 20456 / 114688 | 40840 / 65304 | ram 62 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | diag_shell | 20812 | 2028 | 192 | 8120 | 8192 | 5640 | 140 | 23032 / 114688 | 22284 / 65304 | ram 34 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | dma250 | 9612 | 168 | 0 | 6132 | 8192 | 2048 | 140 | 9780 / 114688 | 16512 / 65304 | ram 25 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | dma250_all | 9804 | 168 | 0 | 6528 | 8192 | 2048 | 140 | 9972 / 114688 | 16908 / 65304 | ram 26 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | drvmod_1 | 21560 | 1392 | 48 | 2496 | 1024 | 128 | 0 | 23000 / 114688 | 3696 / 65304 | load 20 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | i2ct_1 | 20316 | 1128 | 4 | 15832 | 1024 | 128 | 0 | 21448 / 114688 | 16988 / 65304 | ram 26 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | layout | 6148 | 12 | 4 | 4680 | 8192 | 2056 | 144 | 6164 / 114688 | 15076 / 65304 | ram 23 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | layout_lto | 5304 | 12 | 4 | 4552 | 8192 | 2056 | 144 | 5320 / 114688 | 14948 / 65304 | ram 23 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | modhost | 40492 | 4144 | 224 | 11236 | 512 | 128 | 0 | 44860 / 114688 | 12100 / 65304 | load 39 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | native | 7844 | 468 | 0 | 7016 | 8192 | 2048 | 140 | 8312 / 114688 | 17396 / 65304 | ram 80 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | port_conf | 18708 | 1292 | 48 | 21988 | 16384 | 2144 | 140 | 20048 / 114688 | 40704 / 65304 | ram 62 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | port_drv | 10756 | 636 | 32 | 9272 | 8192 | 2144 | 140 | 11424 / 114688 | 19780 / 65304 | ram 30 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | smp_demo | 9804 | 36 | 0 | 20980 | 8192 | 2048 | 140 | 9840 / 114688 | 31360 / 65304 | load 80 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | smp_demo_lto | 8432 | 36 | 0 | 20888 | 8192 | 2048 | 140 | 8468 / 114688 | 31268 / 65304 | ram 79 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | trig_jobs_1 | 9124 | 80 | 0 | 2716 | 512 | 128 | 0 | 9204 / 114688 | 3356 / 65304 | load 8 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | trig_list_1 | 8424 | 160 | 0 | 3988 | 512 | 128 | 0 | 8584 / 114688 | 4628 / 65304 | load 7 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | trig_soft_1 | 11764 | 260 | 0 | 4548 | 1024 | 128 | 0 | 12024 / 114688 | 5700 / 65304 | load 10 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | trig_soft_any_1 | 9920 | 92 | 0 | 1984 | 1024 | 128 | 0 | 10012 / 114688 | 3136 / 65304 | load 9 % |
+| emu_m3_c16 (placeholder) | cortex-m3 | trigmod_1 | 22568 | 1148 | 0 | 2636 | 1024 | 128 | 0 | 23716 / 114688 | 3788 / 65304 | load 21 % |
 | emu_m3_s (placeholder) | cortex-m3 | crash | 45060 | 3856 | 352 | 16220 | 512 | 384 | 0 | 49268 / 81920 | 17468 / 49104 | load 60 % |
 | emu_m3_s (placeholder) | cortex-m3 | diag_log | 15172 | 1852 | 96 | 4672 | 512 | 1376 | 0 | 17120 / 81920 | 6656 / 49104 | load 21 % |
 | emu_m3_s (placeholder) | cortex-m3 | diag_shell | 17616 | 2028 | 192 | 3796 | 512 | 600 | 0 | 19836 / 81920 | 5100 / 49104 | load 24 % |
@@ -378,6 +398,16 @@ Bytes. file: the .kwm file. ram: image, bss and stack; the loader adds its entry
 | emu_m3 (placeholder) | trigmod_left | 350 | 268 | 236 | 0 | 504 | ram 3 % |
 | emu_m3 (placeholder) | trigmod_scene | 366 | 284 | 80 | 0 | 364 | file 2 % |
 | emu_m3 (placeholder) | twofile_drv | 154 | 92 | 0 | 0 | 92 | file 1 % |
+| emu_m3_c16 (placeholder) | counter_app | 132 | 84 | 4 | 1024 | 1112 | ram 7 % |
+| emu_m3_c16 (placeholder) | crashing | 552 | 476 | 860 | 2048 | 3384 | ram 21 % |
+| emu_m3_c16 (placeholder) | drvmod_pair | 410 | 332 | 948 | 768 | 2048 | ram 12 % |
+| emu_m3_c16 (placeholder) | drvmod_xspmi | 922 | 820 | 0 | 0 | 820 | file 6 % |
+| emu_m3_c16 (placeholder) | hello_drv | 408 | 312 | 64 | 0 | 376 | file 2 % |
+| emu_m3_c16 (placeholder) | plain | 296 | 232 | 4 | 512 | 748 | ram 5 % |
+| emu_m3_c16 (placeholder) | shellcmd_drv | 242 | 176 | 4 | 0 | 180 | file 1 % |
+| emu_m3_c16 (placeholder) | trigmod_left | 350 | 268 | 236 | 0 | 504 | ram 3 % |
+| emu_m3_c16 (placeholder) | trigmod_scene | 366 | 284 | 80 | 0 | 364 | file 2 % |
+| emu_m3_c16 (placeholder) | twofile_drv | 154 | 92 | 0 | 0 | 92 | file 1 % |
 | emu_m3_s (placeholder) | counter_app | 132 | 84 | 4 | 1024 | 1112 | ram 7 % |
 | emu_m3_s (placeholder) | crashing | 552 | 476 | 860 | 2048 | 3384 | ram 21 % |
 | emu_m3_s (placeholder) | drvmod_pair | 410 | 332 | 948 | 768 | 2048 | ram 12 % |
@@ -482,5 +512,5 @@ Bytes. file: the .kwm file. ram: image, bss and stack; the loader adds its entry
 | ref_m7f (placeholder) | shellcmd_drv | 242 | 176 | 4 | 0 | 180 | file 1 % |
 | ref_m7f (placeholder) | twofile_drv | 154 | 92 | 0 | 0 | 92 | file 1 % |
 
-- 383 images kern_* are not listed: programs of the tests
-- 226 images doc_* are not listed: programs of the tests
+- 406 images kern_* are not listed: programs of the tests
+- 255 images doc_* are not listed: programs of the tests
