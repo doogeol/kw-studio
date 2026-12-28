@@ -108,7 +108,7 @@ CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, �
 
 ## 빌드
 
-CMake 3.21 이상, Python 3.12 이상, 호스트 C 컴파일러가 필요하다. 보드용 이미지에는 `arm-none-eabi-gcc` 10.3 이상이 더 필요하다. 10.3부터 15.3까지 돌려 보았다. Python 패키지는 필요 없다. 결과물은 모두 `build/` 아래에 생긴다. 자세한 설명은 [doc/BUILD.md](doc/BUILD.md)에 있다.
+CMake 3.21 이상, Python 3.11 이상, 호스트 C 컴파일러가 필요하다. 보드용 이미지에는 `arm-none-eabi-gcc` 10.3 이상이 더 필요하다. 10.3부터 15.3까지 돌려 보았다. Python 패키지는 필요 없다. 결과물은 모두 `build/` 아래에 생긴다. 자세한 설명은 [doc/BUILD.md](doc/BUILD.md)에 있다.
 
 ```sh
 export CMAKE_BUILD_PARALLEL_LEVEL=2

@@ -16,7 +16,7 @@ if(KW_PYTHON MATCHES "/" AND
 endif()
 # The scripts use what older versions do not have, and most of them would run for a while before they fail.
 # 스크립트가 예전 버전에 없는 기능을 쓰며 대부분 한동안 실행된 뒤에야 실패한다.
-set(KW_PYTHON_NEEDS 3.12)                   # as doc/BUILD.md and scripts/kwcli/doctor.py say
+set(KW_PYTHON_NEEDS 3.11)                   # as doc/BUILD.md and scripts/kwcli/doctor.py say
                                             # doc/BUILD.md와 scripts/kwcli/doctor.py의 설명과 같다.
 execute_process(COMMAND ${KW_PYTHON} -c "import sys; print('%d.%d.%d' % sys.version_info[:3])"
                 RESULT_VARIABLE python_status OUTPUT_VARIABLE python_version ERROR_VARIABLE python_error

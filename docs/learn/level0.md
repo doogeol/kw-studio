@@ -16,7 +16,7 @@ python3 kw-rtos/scripts/kw doctor --require qemu_m3,emu_m3
 
 | 찾는 도구 | 하는 일 | 이 교재에서 쓴 버전 |
 |---|---|---|
-| Python 3.12 이상 | 프로젝트의 명령 도구 `scripts/kw`와 시뮬레이터 실행 | 3.12.4 |
+| Python 3.11 이상 | 프로젝트의 명령 도구 `scripts/kw`와 시뮬레이터 실행 | 3.12.4 |
 | CMake 3.21 이상, Make | 보드 설정을 읽고 소스를 빌드 | 3.30.1, 3.81 |
 | `arm-none-eabi-gcc` 10.3 이상과 부속 도구 | Cortex-M3용 컴파일과 링크 | 13.3.1 |
 | `qemu-system-arm` | Arm 보드와 주변 장치 모사 | 11.2.0 |

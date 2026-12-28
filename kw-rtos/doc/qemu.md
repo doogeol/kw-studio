@@ -13,7 +13,7 @@
 
 ## 1분 안에 돌려 보기
 
-필요한 것은 CMake, Python 3.12, `arm-none-eabi-gcc`, 그리고 `qemu-system-arm`이다. macOS는 `brew install qemu`, Debian과 Ubuntu는 `apt install qemu-system-arm`으로 설치한다. `python3 scripts/kw doctor`가 무엇이 있고 없는지 알려 준다.
+필요한 것은 CMake, Python 3.11 이상, `arm-none-eabi-gcc`, 그리고 `qemu-system-arm`이다. macOS는 `brew install qemu`, Debian과 Ubuntu는 `apt install qemu-system-arm`으로 설치한다. `python3 scripts/kw doctor`가 무엇이 있고 없는지 알려 준다.
 
 ```sh
 export CMAKE_BUILD_PARALLEL_LEVEL=2

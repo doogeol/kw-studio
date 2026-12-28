@@ -1,7 +1,7 @@
 # kwemu - a Cortex-M simulator for tests
 
 kwemu runs real Cortex-M3, Cortex-M0 and Cortex-M0+ machine code, on one core or on several cores that share one memory.
-It is plain Python 3.12 (standard library only) and has no build step. It exists to test boot code, loadable
+It is plain Python, 3.11 or later (standard library only) and has no build step. It exists to test boot code, loadable
 modules, the context switch and multi-core locks of kw-rtos without a chip.
 
 A firmware from reset to its exit, then a single function as in a unit test (the comments show the output):

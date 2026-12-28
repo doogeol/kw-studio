@@ -64,7 +64,9 @@ class Source:
             self.git('archive', '--format=tar', '-o', archive, self.commit)      # of the directory it runs in
                 # 실행 디렉터리 기준
             with tarfile.open(archive) as tar:
-                tar.extractall(target, filter='tar')
+                # Python 3.11.0 to 3.11.3 have no filters. The archive is the one that git has just written here.
+                # Python 3.11.0~3.11.3에는 필터가 없다. 이 아카이브는 방금 git이 여기에 쓴 것이다.
+                tar.extractall(target, **({'filter': 'tar'} if hasattr(tarfile, 'tar_filter') else {}))
             os.unlink(archive)
             return
         for name in self.git('ls-files', '-z').split('\0'):

@@ -28,7 +28,7 @@
 | 도구 | 쓰는 곳 |
 |------|---------|
 | CMake 3.21 이상, Ninja 또는 make | 모든 빌드 |
-| Python 3.12 이상 (표준 라이브러리만) | 설정, 검사, 테스트 도구. `KW_PYTHON`으로 고른다 |
+| Python 3.11 이상 (표준 라이브러리만) | 설정, 검사, 테스트 도구. `KW_PYTHON`으로 고른다 |
 | 호스트 C 컴파일러 (C11, POSIX 스레드) | 보드 `sim`: 호스트 테스트 |
 | `arm-none-eabi-gcc` 10.3 이상과 같은 이름의 `gcc-nm`, `objcopy` | Cortex-M 보드 ([컴파일러 버전](#컴파일러-버전)) |
 | `qemu-system-arm` | 없어도 된다. `qemu_*` 보드의 `kw run`과 테스트 ([qemu.md](qemu.md)) |

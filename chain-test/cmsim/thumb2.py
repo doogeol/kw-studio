@@ -540,7 +540,7 @@ class Decoder:
                      'F[0] = r >> 31; F[1] = r == 0' + ('; F[2] = c' if carry else ''))
         else:
             _, first, second, plus = ARITHMETIC[plain]
-            lines = (f'x = {first.format(x='R[n]')}; y = {second.format(y=y)}; s = x + y{plus}; r = s & M',
+            lines = (f'x = {first.format(x="R[n]")}; y = {second.format(y=y)}; s = x + y{plus}; r = s & M',
                      *(() if compare else (f'R[d] = r & {mask}' if f.d == 13 else 'R[d] = r',)),
                      'F[0] = r >> 31; F[1] = r == 0; F[2] = s >> 32; F[3] = ((x ^ r) & (y ^ r)) >> 31')
         registers = ([] if compare else [REG[f.d]]) + ([] if plain in ('mov', 'mvn') else [REG[f.n]])

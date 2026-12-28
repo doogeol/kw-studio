@@ -21,7 +21,7 @@ RTOS가 처음이라면 [배우는 과정](docs/learn/README.md)부터 보면 �
 
 ## 보드 없이 시작하기
 
-macOS나 Linux에서 Python 3.12 이상, CMake 3.21 이상, C 컴파일러, Make가 있으면 된다. 모든 명령은 저장소의 맨 위에서 시작한다.
+macOS나 Linux에서 Python 3.11 이상, CMake 3.21 이상, C 컴파일러, Make가 있으면 된다. 모든 명령은 저장소의 맨 위에서 시작한다.
 
 ```sh
 cd kw-rtos

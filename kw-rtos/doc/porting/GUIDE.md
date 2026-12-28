@@ -57,7 +57,7 @@ kw-rtos를 새 칩, 파생 칩, 새 보드, 파생 보드, 새 CPU 아키텍처�
 python3 scripts/kw doctor --require emu_m3
 ```
 
-없는 도구와, 없어서 못 하는 일이 나온다. Python 3.12 이상, CMake 3.21 이상, `make`나 Ninja, `arm-none-eabi-gcc`가 있어야 한다. 이 명령은 아무것도 설치하지 않는다.
+없는 도구와, 없어서 못 하는 일이 나온다. Python 3.11 이상, CMake 3.21 이상, `make`나 Ninja, `arm-none-eabi-gcc`가 있어야 한다. 이 명령은 아무것도 설치하지 않는다.
 
 ### 2. 칩과 보드 만들기
 
