@@ -265,7 +265,7 @@ class ConfigureRefused(BuildSystem):
         self.expect(self.cmake(self.new_tree(), '-DKW_BOARD=ref_m3', f'-DCMAKE_TOOLCHAIN_FILE={self.at("own.cmake")}'), 1, 'is GCC 10.2.*too old')
 
     def test_version_of_python(self):
-        for version, pattern in (('3.9.6', r'is Python 3\.9\.6, but Python 3\.12 or later is needed'), ('3.11.9', r'is Python 3\.11\.9, but'),
+        for version, pattern in (('3.9.6', r'is Python 3\.9\.6, but Python 3\.11 or later is needed'), ('3.10.14', r'is Python 3\.10\.14, but'),
                                  (None, r'does not run: 3')):
             with self.subTest(version):
                 old = self.at(f'python-{version}')
