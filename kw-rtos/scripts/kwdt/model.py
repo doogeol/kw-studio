@@ -898,7 +898,16 @@ class Generator:
             regs = self.registers(node)
             if len(regs) != 1 or regs[0][1] < 0x300:
                 raise DtError("kw,qemu-ipi needs a register block of at least 0x300 bytes", node.loc)
+            if regs[0][0] != 0x40001000:
+                raise DtError("kw,qemu-ipi is wired at 0x40001000, got 0x%08x" % regs[0][0], node.props['reg'].loc)
             self.packet_ipi = node
+        for d in self.devices:
+            if 'kw,qemu-console' in d.binding['compatible']:
+                if len(d.regs) != 1 or d.regs[0][0] != 0x40000000 or d.regs[0][1] < 0x14:
+                    raise DtError("kw,qemu-console needs at least 0x14 bytes at 0x40000000", d.node.loc)
+                irqs = [line for line, _ in d.irqs]
+                if irqs != [0]:
+                    raise DtError(f"kw,qemu-console is wired to IRQ 0, got {irqs}", d.node.loc)
         for node, specs in [(d.node, d.irqs) for d in self.devices] + self.hw_irqs:
             for line, _ in specs:
                 if line in lines:
