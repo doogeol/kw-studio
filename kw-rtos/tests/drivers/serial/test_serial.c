@@ -668,6 +668,15 @@ static void test_callback(void)
             CHECK(!"set_rx_callback");
         set(&old->dead, 1);             /* from here on the old function must never be entered
                                          * 이제부터 이전 함수에 다시 진입하면 안 된다. */
+        /* Exercise both callbacks in each quarter of the run, even if the host
+         * pauses the feeder. Keep all 10,000 replacements and the checks below.
+         * 송신 스레드가 늦어져도 2,500회마다 양쪽 콜백으로 입력을 받는다.
+         * 교체 1만 회와 아래의 검사도 그대로 수행한다. */
+        if (i % 2500u == 0u || i % 2500u == 2499u) {
+            uint32_t before = value(&now->n);
+
+            UNTIL(value(&now->n) - before >= 16u);
+        }
         if (i % 16u == 0u)
             kw_thread_yield();
     }
