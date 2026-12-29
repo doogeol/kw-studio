@@ -536,6 +536,15 @@ def generate(parts, swap=None, bindings=BINDINGS, **kw):
     return gen, emit(gen, 't.dts')
 
 
+def extra_clocks(count):
+    nodes = []
+    for n in range(count):
+        reg = 0x40002000 + 4096 * n
+        nodes.append(f'clk{n}: clock-controller@{reg:x} {{ compatible = "kw,placeholder-clkc"; '
+                     f'reg = <0x{reg:x} 0x1000>; #clock-cells = <1>; clocks = <&osc>; }};')
+    return ''.join(nodes)
+
+
 def board_message(parts, more=None, **kw):
     if more:
         r = with_bindings(more, lambda roots: generate(parts, bindings=load_bindings(roots, CLASSES), **kw))
@@ -1430,6 +1439,21 @@ class Boards(unittest.TestCase):
             self.assertRegex(outs['devicetree_generated.c'], r'NULL, +/\* 14 \*/\n};')
         with self.assertRaisesRegex(DtError, 'less urgent than the inter-processor'):
             generate(('', '', node % 7 + IPI % 'interrupts = <31 6>;'))
+
+    def test_class_membership_size(self):
+        """Only large classes share a registry walk. Smaller classes still use direct comparisons."""
+        def render(count):
+            extra = extra_clocks(count - 1)
+            out = generate(('', '', extra))[1]
+            return out['devicetree_generated.h'], out['devicetree_generated.c']
+
+        small, code = render(6)
+        self.assertNotIn('kw_dt_has_class', small + code)
+        for count in (7, 253):   # one more device, the UART
+            header, code = render(count)
+            self.assertIn('kw_dt_has_class((d), KW_CLASS_CLOCK)', header)
+            self.assertIn('#define KW_DT_IS_SERIAL(d) ((d) == &kw_dev_uart0)', header)
+            self.assertEqual(code.count('int kw_dt_has_class('), 1)
 
     def test_devices_of_a_class(self):
         def counts(**kw):

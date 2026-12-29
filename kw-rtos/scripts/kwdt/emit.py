@@ -172,19 +172,33 @@ def emit(gen, src_name, src_dir='.'):
     # 호출자가 넘긴 포인터를 읽기 전에 주소부터 비교한다. 정적 장치는 필드 추가 없이 컴파일할 때 판정된다.
     h.append('/* Membership by object identity. Use side-effect-free local arguments. */')
     h.append('#define KW_DT_RESOLVE(kind, s) KW_DT_RESOLVE_##kind(s)')
+    shared_check = False
     for name, _ in sorted(gen.classes.items(), key=lambda kv: kv[1]['id']):
         members = [d for d in devs if d.binding['class'] == name]
         checks = ['(d) == &' + d.sym for d in members]
-        h.append('#define KW_DT_IS_%s(d) (%s)' % (name.upper(), ' || '.join(checks) or '0'))
-        # Small classes resolve directly. Bound the inline code for larger classes by using the registry.
-        # 장치가 적은 종류는 직접 찾는다. 많으면 공용 목록을 써서 인라인 코드 크기를 제한한다.
-        if not members:
-            expr = '(void)(s), NULL'
-        elif len(members) <= 2:
-            expr = ''.join('(s) == %du ? &%s : ' % (index[d] + 1, d.sym) for d in members) + 'NULL'
+        # With Arm GCC 13.3 -Os on M0/M3, a call and a shared scan cost less than seven comparisons.
+        # M0/M3에서 Arm GCC 13.3 -Os로 빌드하면 주소 7개를 비교하는 코드가 공용 검사와 호출부를 합친 것보다 크다.
+        kind = name.upper()
+        if len(checks) <= 6:
+            h.append('#define KW_DT_IS_%s(d) (%s)' % (kind, ' || '.join(checks) or '0'))
         else:
-            expr = 'kw_dev_resolve_slot((s), KW_CLASS_%s)' % name.upper()
-        h.append('#define KW_DT_RESOLVE_%s(s) (%s)' % (name.upper(), expr))
+            if not shared_check:
+                h.append('int kw_dt_has_class(const struct kw_device *dev, uint32_t class_id);')
+                shared_check = True
+            # A known address can still fold to a constant, even in a large class.
+            # 주소를 컴파일할 때 알면 장치가 많아도 상수로 판정할 수 있다.
+            h.append(f"#define KW_DT_MATCH_{kind}(d) ({' || '.join(checks)})")
+            h.append(f'#define KW_DT_IS_{kind}(d) (__builtin_constant_p(KW_DT_MATCH_{kind}(d)) ? '
+                     f'KW_DT_MATCH_{kind}(d) : kw_dt_has_class((d), KW_CLASS_{kind}))')
+        # Keep a known slot constant. A variable slot needs at most two inline comparisons.
+        # 슬롯이 상수이면 주소도 상수가 된다. 가변 슬롯은 인라인으로 최대 두 번 비교한다.
+        if members:
+            expr = ''.join('(s) == %du ? &%s : ' % (index[d] + 1, d.sym) for d in members) + 'NULL'
+            if len(members) > 2:
+                expr = f'__builtin_constant_p(s) ? ({expr}) : kw_dev_resolve_slot((s), KW_CLASS_{kind})'
+        else:
+            expr = '(void)(s), NULL'
+        h.append('#define KW_DT_RESOLVE_%s(s) (%s)' % (kind, expr))
     h.append('')
     h.append('/* Highest DMA channel that an enabled node names in its dmas property + 1. */')
     h += ['#define KW_DT_DMA_SLOTS %d' % gen.dma_slots, '']
@@ -341,6 +355,13 @@ def emit(gen, src_name, src_dir='.'):
         c.append('const uint8_t kw_dev_class[KW_DT_NUM_DEVICES] = {')
         c += _cols([('    KW_CLASS_%s,' % d.binding['class'].upper(), '%2d %s' % (i, d.ident)) for i, d in enumerate(devs)])
         c += ['};', '']
+        if shared_check:
+            c += ['int kw_dt_has_class(const struct kw_device *dev, uint32_t class_id)', '{',
+                  '    if (dev == NULL)', '        return 0;',
+                  '    for (unsigned i = 0; i < KW_DT_NUM_DEVICES; i++)',
+                  '        if (kw_devices[i] == dev)',
+                  '            return kw_dev_class[i] == class_id;',
+                  '    return 0;', '}', '']
         ends, total = [], 0
         for d in devs:
             total += len(d.deps)

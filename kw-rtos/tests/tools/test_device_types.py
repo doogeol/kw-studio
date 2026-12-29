@@ -2,6 +2,7 @@
 """Type errors must be errors even without -Werror. Always compile a valid call first."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -102,6 +103,46 @@ class DeviceTypes(unittest.TestCase):
         self.assertNotIn('kw_dev_find_slot', asm)
         self.assertNotIn('kw_dev_resolve_slot', asm)
         self.assertIn('kw_dev_nor0', asm)
+
+    @unittest.skipUnless(shutil.which('cc'), 'needs the host compiler')
+    def test_large_registry_dispatch(self):
+        """Exercise the final address check on both sides of the inline threshold."""
+        from test_kwdt_model import BOARD, HEAD, extra_clocks
+
+        root = Path(dt_run.ROOT)
+        bindings = (str(root / 'tests/tools/dt_bindings'),)
+        source = '''#include "devicetree_generated.c"
+#include <kw/drivers/clock.h>
+#include <kw/drivers/serial.h>
+const struct kw_driver kw_drv_clkc = {0}, kw_drv_xuart = {0};
+const struct kw_serial_ops xuart_api = {0};
+static int enable(const struct kw_device *dev, uint32_t id) { (void)dev; return (int)id; }
+const struct kw_clock_ops clkc_api = { .enable = enable };
+int main(void)
+{
+    struct kw_device copy = kw_dev_clkc;
+    for (unsigned i = 0; i < KW_DT_NUM_DEVICES; i++) {
+        const struct kw_device *dev = kw_devices[i];
+        if (kw_clkdev_enable(dev, 5) != (dev == &kw_dev_uart0 ? KW_EINVAL : 5))
+            return 1;
+    }
+    return kw_clkdev_enable(NULL, 5) != KW_EINVAL || kw_clkdev_enable(&copy, 5) != KW_EINVAL;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='kw-many-') as folder:
+            out = Path(folder)
+            common = dt_run.headers(str(out / 'common'), bindings=bindings)
+            paths = [out, common, root / 'include', root / 'arch/sim/include', root / 'soc/sim', root / 'drivers']
+            for count in (6, 7, 253):
+                with self.subTest(count=count):
+                    board = out / 'board.dts'
+                    board.write_text(HEAD + BOARD % ('', '', extra_clocks(count - 1)), encoding='utf-8')
+                    dt_run.generate(str(out), [str(board)], dt_run.search_path([]), bindings=bindings)
+                    test = str(out / 'test')
+                    subprocess.run(['cc', '-std=c11', '-Os', '-Wall', '-Wextra', '-Werror', '-DKW_CFG_DRIVER_MODEL=1',
+                                    '-DKW_CFG_NUM_CORES=1', *('-I' + str(d) for d in paths), '-include', 'devicetree_facts.h',
+                                    '-x', 'c', '-', '-o', test], input=source, text=True, check=True)
+                    subprocess.run([test], check=True)
 
     def test_board_alias(self):
         self.compile_call('kw_flash_read(KW_HANDLE(NOR0), 0, buf, sizeof(buf))')
