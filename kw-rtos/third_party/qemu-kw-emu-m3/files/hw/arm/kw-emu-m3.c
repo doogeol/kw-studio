@@ -7,9 +7,9 @@
  * An invented chip for running multi-core firmware; no silicon has this
  * map. It follows hw/arm/mps2.c (one core) and hw/arm/armsse.c (several
  * containers with one CPU each).
- * 멀티코어 펌웨어를 실행하려고 만든 가상의 칩이다. 이 메모리 맵을 쓰는 실제
- * 칩은 없다. 단일 코어는 hw/arm/mps2.c를, CPU를 하나씩 담은 컨테이너 여러
- * 개는 hw/arm/armsse.c를 따랐다.
+ * 멀티코어 펌웨어용 가상 칩이다. 이 메모리 맵을 쓰는
+ * 실제 칩은 없다. 단일 코어는 hw/arm/mps2.c를 따랐다.
+ * CPU별 컨테이너는 hw/arm/armsse.c를 따랐다.
  *
  *   0x00000000  ROM         16 KB
  *   0x10000000  code RAM    property code-ram-size
@@ -18,24 +18,33 @@
  *                           +4 W  ends the run; the value is the exit code
  *                           +8 R  oldest input byte, 0 without one
  *                           +12 R bit 0: input waits, bit 1: always 1
+ *                           +16 RW status mask for IRQ 0 on CPU 0
  *   0x40001000  SMP block   +0 R  number of the reading core
  *                           +4 R  number of cores
  *                           +8 W  1 << core: pends line ipi-irq there
  *                           +12   only with ipi-ack=on: R the requests,
  *                                 W 1 << core takes one back
+ *                  ipi-packet=on replaces +8/+12 with per-CPU mailboxes:
+ *                  +0x10 TX, +0x20 SEND, +0x24 result, +0x28 RX status,
+ *                  +0x2c take reasons, +0x30 FIFO, +0x40 POP, +0x44 mask,
+ *                  +0x50 CALL, +0x60 POP, +0x64 fast, +0x68 ready,
+ *                  +0x6c/+0x70 microseconds since reset (low/high),
+ *                  +0x100 + (32 * destination) counters.
  *   0x40002000  lock cell   R: 1 and the cell is taken, or 0; W: frees it
  *
  * All cores leave reset together and start through the vector table at 0:
  * the program there tells them apart. Each has its own NVIC, SysTick, MPU.
- * 모든 코어는 동시에 리셋에서 나와 주소 0의 벡터 표로 시작한다. 그 자리의
- * 프로그램이 코어를 구별한다. NVIC, SysTick, MPU는 코어마다 따로 있다.
+ * 모든 코어는 동시에 리셋에서 나와 주소 0의 벡터 표로
+ * 시작한다. 그 자리의 프로그램이 코어를 구별한다.
+ * NVIC, SysTick, MPU는 코어마다 따로 있다.
  *
  * There is no migration state: savevm and migration are not supported.
- * 이주 상태를 두지 않으므로 savevm과 마이그레이션은 지원하지 않는다.
+ * savevm과 마이그레이션은 지원하지 않는다.
  */
 
 #include "qemu/osdep.h"
 #include "qemu/units.h"
+#include "qemu/timer.h"
 #include "qemu/error-report.h"
 #include "qapi/error.h"
 #include "hw/core/boards.h"
@@ -56,6 +65,8 @@
 
 #define KW_MAX_CORES 16
 #define KW_NUM_IRQ   32
+#define KW_PACKET_IRQS 240
+#define KW_IPI_DEPTH 16
 #define KW_FIFO_SIZE 16
 
 #define KW_ROM_BASE      0x00000000
@@ -69,6 +80,25 @@
 #define TYPE_KW_EMU_M3_MACHINE MACHINE_TYPE_NAME("kw-emu-m3")
 OBJECT_DECLARE_SIMPLE_TYPE(KwEmuM3State, KW_EMU_M3_MACHINE)
 
+enum {
+    KW_IPI_OK, KW_IPI_FULL, KW_IPI_OFFLINE, KW_IPI_INVALID,
+};
+enum {
+    KW_IPI_RESCHED = 1, KW_IPI_WAKE, KW_IPI_CALL, KW_IPI_IRQ_WORK,
+};
+
+typedef struct KwPacket {
+    uint32_t word[4];
+} KwPacket;
+
+typedef struct KwMailbox {
+    KwPacket tx, call, fifo[KW_IPI_DEPTH];
+    uint32_t result, fast;
+    bool has_call, masked, level;
+    unsigned head, used;
+    uint32_t accepted, merged, high_water, full, wakes, calls, assertions;
+} KwMailbox;
+
 struct KwEmuM3State {
     MachineState parent_obj;
 
@@ -76,8 +106,9 @@ struct KwEmuM3State {
     /*
      * A region can sit in one container only, and every core puts its own
      * PPB over what it is given: cores 1.. get an alias of the whole map.
-     * 리전은 컨테이너 하나에만 들어갈 수 있고 코어마다 받은 메모리 위에 자기
-     * PPB를 얹는다. 그래서 코어 1부터는 전체 맵의 별칭을 받는다.
+     * 리전은 컨테이너 하나에만 들어간다. 코어마다
+     * 메모리 위에 자기 PPB를 얹으므로 코어 1부터는
+     * 전체 맵의 별칭을 받는다.
      */
     MemoryRegion alias[KW_MAX_CORES];
     MemoryRegion rom, code_ram, data_ram, console, smp, lock;
@@ -86,21 +117,40 @@ struct KwEmuM3State {
     CharFrontend chr;
     uint8_t fifo[KW_FIFO_SIZE];
     unsigned fifo_head, fifo_used;
+    uint32_t console_mask;
     bool ended;
 
     uint32_t requests;
     bool taken;
 
     uint32_t cpu_hz, code_ram_size, data_ram_size, ipi_irq;
-    bool ipi_ack;
+    bool ipi_ack, ipi_packet;
+    uint32_t ready;
+    int64_t reset_us;
+    KwMailbox box[KW_MAX_CORES];
 };
 
 /*
  * The handlers below run under the BQL, so each access is one step for all
  * cores.
- * 아래 핸들러는 BQL을 잡고 실행되므로 접근 하나하나가 모든 코어에 대해
- * 원자적이다.
+ * 아래 핸들러는 BQL을 잡고 실행한다. 따라서 모든
+ * 코어에 대해 각 접근이 원자적이다.
  */
+
+/*
+ * Keep the line asserted until the FIFO is drained or the source is masked.
+ * FIFO를 비우거나 마스킹할 때까지 IRQ를 유지한다.
+ */
+static uint32_t kw_console_status(KwEmuM3State *s)
+{
+    return s->fifo_used ? 3 : 2;
+}
+
+static void kw_console_update(KwEmuM3State *s)
+{
+    qemu_set_irq(qdev_get_gpio_in(DEVICE(&s->armv7m[0]), 0),
+                 !!(kw_console_status(s) & s->console_mask));
+}
 
 static int kw_console_can_receive(void *opaque)
 {
@@ -115,6 +165,9 @@ static void kw_console_receive(void *opaque, const uint8_t *buf, int size)
 
     while (size-- > 0 && s->fifo_used < KW_FIFO_SIZE) {
         s->fifo[(s->fifo_head + s->fifo_used++) % KW_FIFO_SIZE] = *buf++;
+    }
+    if (s->console_mask) {
+        kw_console_update(s);
     }
 }
 
@@ -131,10 +184,15 @@ static uint64_t kw_console_read(void *opaque, hwaddr addr, unsigned size)
         byte = s->fifo[s->fifo_head];
         s->fifo_head = (s->fifo_head + 1) % KW_FIFO_SIZE;
         s->fifo_used--;
+        if (!s->fifo_used && s->console_mask) {
+            kw_console_update(s);
+        }
         qemu_chr_fe_accept_input(&s->chr);
         return byte;
     case 12:
-        return s->fifo_used ? 3 : 2;
+        return kw_console_status(s);
+    case 16:
+        return s->console_mask;
     default:
         return 0;
     }
@@ -149,13 +207,16 @@ static void kw_console_write(void *opaque, hwaddr addr, uint64_t value,
     /*
      * The cores run on for a moment after the end: nothing they do then
      * counts.
-     * 종료 요청 뒤에도 코어는 잠시 더 실행된다. 그동안 한 일은 무시한다.
+     * 종료 요청 뒤 코어가 잠시 더 한 일은 무시한다.
      */
     if (s->ended) {
         return;
     }
     if (addr == 0) {
         qemu_chr_fe_write_all(&s->chr, &byte, 1);
+    } else if (addr == 16) {
+        s->console_mask = value & 3;
+        kw_console_update(s);
     } else if (addr == 4) {
         s->ended = true;
         fprintf(stderr, "kw-emu-m3: exit 0x%08" PRIx32 "\n", (uint32_t)value);
@@ -165,10 +226,199 @@ static void kw_console_write(void *opaque, hwaddr addr, uint64_t value,
     }
 }
 
+/*
+ * One level input per destination. The FIFO, single CALL slot and coalesced
+ * requests have independent storage. Masking the FIFO cannot delay a CALL.
+ * 목적지마다 레벨 입력 하나를 쓴다. FIFO, CALL 슬롯,
+ * 병합 요청은 독립적이다. FIFO를 마스킹해도 CALL은
+ * 전달된다.
+ */
+static void kw_ipi_update(KwEmuM3State *s, unsigned dst)
+{
+    KwMailbox *m = &s->box[dst];
+    bool level = m->fast || m->has_call || (m->used && !m->masked);
+
+    if (m->level != level) {
+        m->level = level;
+        m->assertions += level;
+        qemu_set_irq(qdev_get_gpio_in(DEVICE(&s->armv7m[dst]),
+                                      s->ipi_irq + dst), level);
+    }
+}
+
+static uint32_t kw_ipi_stats(const KwMailbox *m, unsigned reg)
+{
+    switch (reg) {
+    case 0x00:
+        return m->accepted;
+    case 0x04:
+        return m->merged;
+    case 0x08:
+        return m->high_water;
+    case 0x0c:
+        return m->full;
+    case 0x10:
+        return m->used;
+    case 0x14:
+        return m->wakes;
+    case 0x18:
+        return m->calls;
+    case 0x1c:
+        return m->assertions;
+    default:
+        return 0;
+    }
+}
+
+static uint32_t kw_ipi_read(KwEmuM3State *s, unsigned cpu, hwaddr addr)
+{
+    KwMailbox *m = &s->box[cpu];
+    uint32_t fast;
+
+    if (addr >= 0x100 && addr < 0x300) {
+        return kw_ipi_stats(&s->box[(addr - 0x100) / 32], addr % 32);
+    }
+    switch (addr) {
+    case 0x24:
+        return m->result;
+    case 0x28:
+        return (m->fast ? 1 : 0) | (m->has_call ? 2 : 0) |
+               (m->used ? 4 : 0) | (m->result ? 8 : 0);
+    case 0x2c:
+        /* This snapshot and the clear are a single MMIO transaction. */
+        /* 한 번의 MMIO로 읽고 지운다. */
+        fast = m->fast;
+        m->fast = 0;
+        kw_ipi_update(s, cpu);
+        return fast;
+    case 0x30 ... 0x3c:
+        return m->used ? m->fifo[m->head].word[(addr - 0x30) / 4] : 0;
+    case 0x44:
+        return m->masked;
+    case 0x50 ... 0x5c:
+        return m->has_call ? m->call.word[(addr - 0x50) / 4] : 0;
+    case 0x68:
+        return s->ready;
+    case 0x6c:
+    case 0x70: {
+        uint64_t us = qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) - s->reset_us;
+
+        return addr == 0x6c ? (uint32_t)us : us >> 32;
+    }
+    default:
+        return 0;
+    }
+}
+
+static uint32_t kw_ipi_send(KwEmuM3State *s, unsigned src, unsigned dst,
+                            unsigned reasons, const KwPacket *tx)
+{
+    KwMailbox *m;
+    KwPacket *packet = NULL;
+
+    if (dst >= MACHINE(s)->smp.cpus) {
+        return KW_IPI_INVALID;
+    }
+    if (!(s->ready & (1u << dst))) {
+        return KW_IPI_OFFLINE;
+    }
+    m = &s->box[dst];
+    if (tx) {
+        switch (tx->word[0] & 0xff) {
+        case KW_IPI_WAKE:
+            if (m->used == KW_IPI_DEPTH) {
+                m->full++;
+                return KW_IPI_FULL;
+            }
+            packet = &m->fifo[(m->head + m->used) % KW_IPI_DEPTH];
+            m->used++;
+            m->high_water = MAX(m->used, m->high_water);
+            m->wakes++;
+            break;
+        case KW_IPI_CALL:
+            if (m->has_call) {
+                m->full++;
+                return KW_IPI_FULL;
+            }
+            packet = &m->call;
+            m->has_call = true;
+            m->calls++;
+            break;
+        case KW_IPI_RESCHED:
+            reasons = 1;
+            break;
+        case KW_IPI_IRQ_WORK:
+            reasons = tx->word[2] & 6;
+            break;
+        default:
+            return KW_IPI_INVALID;
+        }
+    }
+    if (packet) {
+        *packet = *tx;
+        /* Both endpoint IDs come from the bus transaction. */
+        /* 두 코어 번호 모두 실제 버스 접근에서 가져온다. */
+        packet->word[0] = (tx->word[0] & 0xff0000ffu) |
+                          (src << 8) | (dst << 16);
+    } else {
+        if (!reasons || (reasons & ~7u)) {
+            return KW_IPI_INVALID;
+        }
+        m->merged += m->fast != 0;
+        m->fast |= reasons | (1u << (16 + src));
+    }
+    m->accepted++;
+    kw_ipi_update(s, dst);
+    return KW_IPI_OK;
+}
+
+static void kw_ipi_write(KwEmuM3State *s, unsigned cpu, hwaddr addr,
+                         uint32_t value)
+{
+    KwMailbox *m = &s->box[cpu];
+
+    switch (addr) {
+    case 0x10 ... 0x1c:
+        m->tx.word[(addr - 0x10) / 4] = value;
+        return;
+    case 0x20:
+        m->result = kw_ipi_send(s, cpu, value, 0, &m->tx);
+        return;
+    case 0x40:
+        if (m->used) {
+            m->head = (m->head + 1) % KW_IPI_DEPTH;
+            m->used--;
+        }
+        break;
+    case 0x44:
+        m->masked = value & 1;
+        break;
+    case 0x60:
+        m->has_call = false;
+        break;
+    case 0x64:
+        m->result = kw_ipi_send(s, cpu, value & 0xff, value >> 8, NULL);
+        return;
+    case 0x68:
+        if (value & 1) {
+            s->ready |= 1u << cpu;
+        } else {
+            s->ready &= ~(1u << cpu);
+        }
+        return;
+    default:
+        return;
+    }
+    kw_ipi_update(s, cpu);
+}
+
 static uint64_t kw_smp_read(void *opaque, hwaddr addr, unsigned size)
 {
     KwEmuM3State *s = opaque;
 
+    if (s->ipi_packet && addr >= 8) {
+        return current_cpu ? kw_ipi_read(s, current_cpu->cpu_index, addr) : 0;
+    }
     switch (addr) {
     case 0:
         return current_cpu ? current_cpu->cpu_index : 0;
@@ -187,6 +437,12 @@ static void kw_smp_write(void *opaque, hwaddr addr, uint64_t value,
     KwEmuM3State *s = opaque;
     uint32_t set = value;
 
+    if (s->ipi_packet) {
+        if (current_cpu) {
+            kw_ipi_write(s, current_cpu->cpu_index, addr, set);
+        }
+        return;
+    }
     if (addr == 12) {
         s->requests &= ~set;
     } else if (addr == 8) {
@@ -233,6 +489,8 @@ static const MemoryRegionOps kw_console_ops = {
 static const MemoryRegionOps kw_smp_ops = {
     .read = kw_smp_read,
     .write = kw_smp_write,
+    .valid.min_access_size = 4,
+    .valid.max_access_size = 4,
     .endianness = DEVICE_LITTLE_ENDIAN,
 };
 
@@ -248,6 +506,17 @@ static void kw_emu_m3_reset(void *opaque)
 {
     KwEmuM3State *s = opaque;
 
+    s->console_mask = 0;
+    kw_console_update(s);
+    if (s->ipi_packet) {
+        for (int i = 0; i < MACHINE(s)->smp.cpus; i++) {
+            qemu_set_irq(qdev_get_gpio_in(DEVICE(&s->armv7m[i]),
+                                          s->ipi_irq + i), 0);
+        }
+        s->ready = 0;
+        s->reset_us = qemu_clock_get_us(QEMU_CLOCK_VIRTUAL);
+        memset(s->box, 0, sizeof(s->box));
+    }
     s->requests = 0;
     s->taken = false;
 }
@@ -264,7 +533,12 @@ static void kw_emu_m3_init(MachineState *machine)
     KwEmuM3State *s = KW_EMU_M3_MACHINE(machine);
     MemoryRegion *sysmem = get_system_memory();
 
-    if (s->ipi_irq >= KW_NUM_IRQ) {
+    if (s->ipi_packet) {
+        if (s->ipi_irq != KW_PACKET_IRQS - KW_MAX_CORES || s->ipi_ack) {
+            error_report("ipi-packet=on requires ipi-irq=224 and ipi-ack=off");
+            exit(1);
+        }
+    } else if (s->ipi_irq >= KW_NUM_IRQ) {
         error_report("ipi-irq must be below %d", KW_NUM_IRQ);
         exit(1);
     }
@@ -286,10 +560,10 @@ static void kw_emu_m3_init(MachineState *machine)
                 s->data_ram_size);
 
     memory_region_init_io(&s->console, OBJECT(s), &kw_console_ops, s,
-                          "kw.console", 0x10);
+                          "kw.console", 0x14);
     memory_region_add_subregion(sysmem, KW_CONSOLE_BASE, &s->console);
     memory_region_init_io(&s->smp, OBJECT(s), &kw_smp_ops, s, "kw.smp",
-                          s->ipi_ack ? 0x10 : 0xc);
+                          s->ipi_packet ? 0x300 : (s->ipi_ack ? 0x10 : 0xc));
     memory_region_add_subregion(sysmem, KW_SMP_BASE, &s->smp);
     memory_region_init_io(&s->lock, OBJECT(s), &kw_lock_ops, s, "kw.lock", 4);
     memory_region_add_subregion(sysmem, KW_LOCK_BASE, &s->lock);
@@ -320,7 +594,8 @@ static void kw_emu_m3_init(MachineState *machine)
         }
         object_initialize_child(OBJECT(s), name, &s->armv7m[i], TYPE_ARMV7M);
         dev = DEVICE(&s->armv7m[i]);
-        qdev_prop_set_uint32(dev, "num-irq", KW_NUM_IRQ);
+        qdev_prop_set_uint32(dev, "num-irq",
+                             s->ipi_packet ? KW_PACKET_IRQS : KW_NUM_IRQ);
         qdev_prop_set_uint8(dev, "num-prio-bits", 3);
         qdev_prop_set_string(dev, "cpu-type", machine->cpu_type);
         qdev_prop_set_bit(dev, "enable-bitband", false);
@@ -348,6 +623,16 @@ static bool kw_get_ipi_ack(Object *obj, Error **errp)
 static void kw_set_ipi_ack(Object *obj, bool value, Error **errp)
 {
     KW_EMU_M3_MACHINE(obj)->ipi_ack = value;
+}
+
+static bool kw_get_ipi_packet(Object *obj, Error **errp)
+{
+    return KW_EMU_M3_MACHINE(obj)->ipi_packet;
+}
+
+static void kw_set_ipi_packet(Object *obj, bool value, Error **errp)
+{
+    KW_EMU_M3_MACHINE(obj)->ipi_packet = value;
 }
 
 static void kw_emu_m3_instance_init(Object *obj)
@@ -386,6 +671,10 @@ static void kw_emu_m3_class_init(ObjectClass *oc, const void *data)
     mc->no_floppy = 1;
     mc->no_cdrom = 1;
     mc->no_parallel = 1;
+    object_class_property_add_bool(oc, "ipi-packet", kw_get_ipi_packet,
+                                   kw_set_ipi_packet);
+    object_class_property_set_description(oc, "ipi-packet",
+        "240 external lines and mailbox IRQs 224 through 239");
     object_class_property_add_bool(oc, "ipi-ack", kw_get_ipi_ack,
                                    kw_set_ipi_ack);
     object_class_property_set_description(oc, "ipi-ack",

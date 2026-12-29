@@ -145,10 +145,16 @@ class Lint(ToolTest):
             return build([('.vectors', 1, A, 0x900, 0x900, struct.pack(f'<{len(words)}I', *words)),
                           ('.text', 1, A | X, 0x1000, 0x1000, b'\0\xbf' * 16)], symbols)
 
-        def go(elf, ipi=2, isa='v6m'):
-            facts = self.write('facts.h', f'#define KW_DT_IPI_IRQ              {ipi}\n' if ipi is not None else '')
+        def go(elf, ipi=2, isa='v6m', count=None):
+            extra = '' if count is None else f'#define KW_DT_IPI_IRQ_COUNT {count}\n'
+            facts = self.write('facts.h', f'#define KW_DT_IPI_IRQ              {ipi}\n' + extra if ipi is not None else '')
             return self.lint(elf, '--vectors', 'table', '--facts', facts, isa=isa, cpu='cortex-m0')
 
+        # Each destination needs its own vector, including the last one.
+        # 마지막 목적지까지 각자 전용 벡터가 있어야 한다.
+        self.expect(go(table([0x100D, 0x100D, 0x100F, 0x100F]), count=2), 0)
+        self.expect(go(table([0x100D, 0x100D, 0x100F, 0x100D]), count=2), 1, 'line 3.*not kw_arm_ipi_isr')
+        self.expect(go(table([0x100D, 0x100D, 0x100F]), count=2), 1, 'no word for interrupt line 3')
         one_core = {'kw_arm_ipi_isr': 0}
         self.expect(go(table([0x100D, 0x100D, 0x100F])), 0)
         self.expect(go(table([0x100D, 0x100D, 0x100D], one_core)), 0)

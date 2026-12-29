@@ -48,6 +48,9 @@ struct kw_cpu {
     uint32_t stamp;             /* port cycle counter at the last accounting / 마지막 집계 시점의 포트 사이클 카운터 */
     uint8_t online;
     uint8_t resched;
+#if KW_IPI_PACKETS
+    uint8_t ipi_deferred, ipi_batches, ipi_throttled;
+#endif
 };
 
 extern struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
@@ -273,6 +276,11 @@ void kw_rwlock_writer_left(kw_rwlock_t *l);
 void kw_prio_update(kw_thread_t *t);
 
 void kw_smp_init(void);
+#if KW_IPI_PACKETS
+void kw_ipi_irq_work(uint32_t core, uint32_t reasons);
+int kw_ipi_sleeping(const kw_thread_t *t);
+void kw_ipi_drain(uint32_t core);
+#endif
 /* True while t is inside kw_smp_call() and other cores may use what it gave them. It must not end then: its stack may
  * hold the argument, and nobody else could begin a call. Kernel lock held, or t is the thread that runs here.
  * t가 kw_smp_call() 안에 있고 다른 코어가 넘겨받은 값을 사용할 수 있는 동안 참이다. 인자가 t의 스택에 있을 수 있고 다른

@@ -37,3 +37,17 @@ diff --git a/hw/arm/meson.build b/hw/arm/meson.build
  arm_common_ss.add(when: 'CONFIG_MPS2', if_true: files('mps2.c'))
  arm_common_ss.add(when: 'CONFIG_MPS2', if_true: files('mps2-tz.c'))
  arm_common_ss.add(when: 'CONFIG_MSF2', if_true: files('msf2-soc.c'))
+
+diff --git a/hw/intc/armv7m_nvic.c b/hw/intc/armv7m_nvic.c
+--- a/hw/intc/armv7m_nvic.c
++++ b/hw/intc/armv7m_nvic.c
+@@ -1019,7 +1019,8 @@
+         if (!arm_feature(&cpu->env, ARM_FEATURE_V7)) {
+             goto bad_offset;
+         }
+-        return ((s->num_irq - NVIC_FIRST_IRQ) / 32) - 1;
++        /* ICTR counts partial groups too (240 external lines: 8 groups). */
++        return DIV_ROUND_UP(s->num_irq - NVIC_FIRST_IRQ, 32) - 1;
+     case 0xc: /* CPPWR */
+         if (!arm_feature(&cpu->env, ARM_FEATURE_V8)) {
+             goto bad_offset;

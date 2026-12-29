@@ -10,8 +10,8 @@ set(small KW_CFG_PRIO_LEVELS=16 KW_CFG_HANDLER_STACK_SIZE=512 KW_CFG_TIME_SLICE_
 
 # smp_image(<name> <source> [<macro>[=<value>]...] [CONFIG <option>...])
 function(smp_image name source)
-  cmake_parse_arguments(A "" "" "CONFIG" ${ARGN})
-  kw_add_image(${name} COMPONENTS ${components} SOURCES ${source} CONFIG ${small} ${A_CONFIG})
+  cmake_parse_arguments(A "" "" "CONFIG;DT_OVERLAYS" ${ARGN})
+  kw_add_image(${name} COMPONENTS ${components} SOURCES ${source} CONFIG ${small} ${A_CONFIG} DT_OVERLAYS ${A_DT_OVERLAYS})
   get_property(targets GLOBAL PROPERTY KW_SET_${name}_TARGETS)
   foreach(target ${targets})
     target_compile_definitions(${target} PRIVATE ${A_UNPARSED_ARGUMENTS})
@@ -29,16 +29,62 @@ function(smp_test name image)
                        RESOURCE_LOCK kw_qemu)
 endfunction()
 
+# The two priority levels must be exercised on one NVIC, with the real SMP kernel and a running virtual clock.
+# 실제 SMP 커널과 가상 시계를 사용해 한 NVIC에서 두 우선순위를 검사한다.
+if(EXISTS "${KW_ROOT}/tests/port/CMakeLists.txt" AND NOT "port_conf" IN_LIST KW_BOARD_SKIP_IMAGES)
+  set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES port_conf)
+  smp_test(port_conf port_conf mode=icount shift=3,4 seconds=45 limit=60
+           "text=pass,0,\"time.busy_wait\"|pass,0,\"irq.mask\"|pass,0,\"irq.nest\"|pass,0,\"irq.enable\"|pass,0,\"smp.ipi\"|$KT,end,3,")
+endif()
+
+smp_image(smp_bench bench.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_image(smp_bench_legacy bench.c CONFIG KW_CFG_DRIVER_MODEL=0 DT_OVERLAYS legacy.overlay.dts)
+foreach(image smp_bench smp_bench_legacy)
+  target_link_options(${image}.elf PRIVATE "LINKER:--wrap=kw_sched_swap" "LINKER:--wrap=kw_ipi_isr")
+endforeach()
+smp_test(bench smp_bench mode=icount shift=3 limit=30
+         expect=call_ipis:256,call_swaps:0,work_ipis:256,work_swaps:0,wake_ipis:256,wake_cycles:>0,total_cycles:>0)
+smp_test(bench_legacy smp_bench_legacy mode=icount shift=3 limit=30
+         expect=call_ipis:256,call_swaps:>0,work_ipis:256,work_swaps:>0,wake_ipis:256,wake_cycles:>0,total_cycles:>0)
+
+smp_image(smp_pressure pressure.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(pressure_icount smp_pressure mode=icount shift=0,3 limit=20 expect=progress:8,accepted:>127,stale:>127,full:>0)
+smp_test(pressure_mt smp_pressure mode=mt repeat=3 limit=20 expect=progress:8,accepted:>127,stale:>127)
+
+smp_image(smp_slots slots.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(slots_mt smp_slots mode=mt repeat=4 limit=20 expect=delivered:65,stale:128,done:64)
+smp_test(slots_icount smp_slots mode=icount shift=0,3 limit=20 expect=delivered:65,stale:128,done:64)
+
+smp_image(smp_wake wake.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(wake_mt smp_wake mode=mt repeat=5 limit=20 expect=accepted:498,delivered:16,stale:482,served:13)
+smp_test(wake_icount smp_wake mode=icount shift=0,3 limit=20 expect=accepted:498,delivered:16,stale:482,served:13)
+
+smp_image(smp_routes routes.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(routes_mt smp_routes mode=mt repeat=4 expect=pairs:240 limit=20)
+smp_test(routes_icount smp_routes mode=icount shift=0,3 expect=pairs:240 limit=20)
+
+smp_image(smp_mailbox mailbox.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(mailbox smp_mailbox mode=icount shift=3 limit=10)
+smp_test(mailbox_mt smp_mailbox mode=mt repeat=3 limit=10)
+
+smp_image(smp_irq irq.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(irq_icount smp_irq mode=icount shift=0,3 expect=served:0xffff)
+smp_test(irq_mt smp_irq mode=mt repeat=5 expect=served:0xffff)
+
+if(TARGET native_mod)
+  set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES native_mod)
+  smp_test(irq_shell native_mod mode=mt seconds=10 command=irqs
+           "text=kw> irqs|Global tick CPU 1, console IRQ 0, IPI 224-239|CPU  IPI  DEVICE IRQs|0  224  0 16|15  239  15 31|207 223|REQ MERGED PEAK FULL STALE|kw> " expect=kw_irq_spurious:0)
+endif()
+
 # What a firmware finds at its start.
 # 펌웨어 시작 시의 상태를 확인한다.
 smp_image(smp_boot ${kernel_tests}/boot.c)
 smp_test(boot_icount smp_boot mode=icount shift=0,3,5 expect=cores:16,info_ok:1,online:0)
 smp_test(boot_mt smp_boot mode=mt repeat=20 expect=cores:16,info_ok:1,online:0)
 
-# app.c waits at stage 2 for a device to raise a line, and this machine has none: what comes before, threads, calls between
-# the cores and work queues, has to be good, and the rest of the program is the business of scripts/kwemu.
-# app.c는 2단계에서 장치가 인터럽트 라인을 올리기를 기다리는데 이 머신에는 그런 장치가 없다. 그 앞의 스레드, 코어 간 호출, 작업
-# 큐까지 통과해야 하고 나머지는 scripts/kwemu에서 시험한다.
+# Inject the missing device IRQ from each CPU, then test fault recovery using an undefined instruction.
+# 각 코어에서 비어 있는 장치 IRQ를 요청한 다음 미정의 명령으로 폴트 복구를 확인한다.
 # ../kernel/ipi.c is not here: it judges the answer of another core by a number of loops, which says nothing when the host
 # decides how long that core stands still. The stress image has calls and wake-ups between the cores without a limit.
 # ../kernel/ipi.c는 넣지 않았다. 이 프로그램은 다른 코어의 응답을 루프 횟수로 판정하는데, 호스트가 코어를 얼마나 멈춰 둘지 정하는
@@ -49,13 +95,13 @@ foreach(backend SWLOCK SYNCLOCK NATIVE)
   smp_test(stress_${lower}_mt smp_stress_${lower} mode=mt repeat=3 limit=300)
   smp_image(smp_stress_short_${lower} stress.c ROUNDS=600u CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})
   smp_test(stress_${lower}_icount smp_stress_short_${lower} mode=icount shift=0,1,2,3 limit=300)
-  smp_image(smp_app_${lower} ${kernel_tests}/app.c CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})
-  smp_test(app_${lower}_icount smp_app_${lower} mode=icount shift=2,3 seconds=10 expect=started:0xffff,stage:2)
-  smp_test(app_${lower}_mt smp_app_${lower} mode=mt repeat=2 seconds=10 expect=started:0xffff,stage:2)
+  smp_image(smp_app_${lower} ${kernel_tests}/app.c TEST_SELF_PEND TEST_NO_BUS_ERRORS CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})
+  smp_test(app_${lower}_icount smp_app_${lower} mode=icount shift=2,3 limit=30 expect=started:0xffff,stage:3,lines_seen:48)
+  smp_test(app_${lower}_mt smp_app_${lower} mode=mt repeat=2 limit=30 expect=started:0xffff,stage:3,lines_seen:48)
 endforeach()
 # The same with a chip that keeps the request until its handler takes it back.
 # 핸들러가 거둘 때까지 칩이 요청을 유지하는 경우다.
-smp_image(smp_stress_ack stress.c KW_SOC_EMU_IPI_ACK)
+smp_image(smp_stress_ack stress.c KW_SOC_EMU_IPI_ACK DT_OVERLAYS legacy.overlay.dts)
 smp_test(stress_ack_mt smp_stress_ack mode=mt ack=yes limit=300)
 
 # Would the test see a lock that does not lock?

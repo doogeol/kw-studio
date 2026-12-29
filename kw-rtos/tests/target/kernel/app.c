@@ -133,7 +133,13 @@ static volatile uint32_t runs;
 static uint32_t line_runs(void) { return runs; }
 void kw_irq_dispatch(uint32_t line)
 {
-    if (kw_arch_core_id() != KW_CFG_IRQ_CORE || !kw_arch_in_isr() || line != TEST_LINE)
+#if KW_CFG_IRQ_AFFINITY && KW_CFG_NUM_CORES > 1
+    uint32_t owner = kw_board_irq_core(TEST_LINE);
+#else
+    uint32_t owner = KW_CFG_IRQ_CORE;
+#endif
+
+    if (kw_arch_core_id() != owner || !kw_arch_in_isr() || line != TEST_LINE)
         line_core_bad++;
     kw_arch_irq_disable(line);
     runs++;
@@ -236,7 +242,7 @@ static void check_lines(void)
     if (!msp_at_top())
         finish(0xE012);
 
-    if (kw_arch_irq_enable(TEST_LINE, KW_DT_IRQ_PRIO_LEVELS) != KW_EINVAL || kw_arch_irq_enable(200, 1) != KW_EINVAL)
+    if (kw_arch_irq_enable(TEST_LINE, KW_DT_IRQ_PRIO_LEVELS) != KW_EINVAL || kw_arch_irq_enable(KW_ARCH_NUM_IRQS, 1) != KW_EINVAL)
         finish(0xE00B);
 #if KW_CFG_NUM_CORES > 1
     if (kw_arch_irq_enable(KW_DT_IPI_IRQ, 1) != KW_EINVAL)
@@ -262,6 +268,11 @@ static void check_lines(void)
             seen = line_runs();
             if (kw_arch_irq_enable(TEST_LINE, 1) != KW_OK)
                 finish(0xE00C);
+#ifdef TEST_SELF_PEND
+            /* The QEMU board has no peripheral on this input. Exercise its real NVIC from every CPU.
+             * QEMU 보드의 이 입력에는 장치가 없다. 모든 코어에서 해당 NVIC에 직접 요청한다. */
+            kw_arch_irq_pend(TEST_LINE);
+#endif
             while (line_runs() == seen) { }
             kw_arch_irq_sync(TEST_LINE);
             lines_seen++;

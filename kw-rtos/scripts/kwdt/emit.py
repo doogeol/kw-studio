@@ -102,11 +102,15 @@ def emit(gen, src_name, src_dir='.'):
     f += _defs(rows) + ['']
     rows = []
     for node, specs in gen.hw_irqs:
-        up = node_ident(node).upper()
+        # The port uses KW_DT_IPI_* even when an alias precedes the ipi label.
+        # 앞에 다른 레이블이 있어도 포트는 KW_DT_IPI_*를 사용한다.
+        up = 'IPI' if node is gen.packet_ipi else node_ident(node).upper()
         regs = [(cpu_address(node, a), s) for a, s in reg_entries(node)]
         if regs and regs[0][0] is not None:
             rows.append(('KW_DT_%s_REG_BASE' % up, '0x%08x' % regs[0][0], node.path()))
             rows.append(('KW_DT_%s_REG_SIZE' % up, '0x%08x' % regs[0][1], None))
+        if node is gen.packet_ipi:
+            rows.append(('KW_DT_IPI_IRQ_COUNT', '%d' % len(specs), 'one mailbox interrupt per CPU, starting at KW_DT_IPI_IRQ'))
         for k, (line, prio) in enumerate(specs):
             rows.append(('KW_DT_%s_IRQ%s' % (up, '' if k == 0 else '_%d' % k), '%d' % line, None))
             rows.append(('KW_DT_%s_IRQ%s_PRIO' % (up, '' if k == 0 else '_%d' % k), '%d' % gen.prio(prio), None))

@@ -186,7 +186,9 @@
  * \~korean  @brief 이 이미지에 벡터가 있는 인터럽트 컨트롤러의 라인이다.
  *           devicetree에서 추출한 정보가 필요하다.
  */
-#if defined(KW_DT_IPI_IRQ) && KW_CFG_NUM_CORES > 1 && KW_DT_IPI_IRQ >= KW_DT_NUM_IRQS
+#if KW_IPI_PACKETS
+#define KW_ARCH_NUM_IRQS (KW_DT_IPI_IRQ + KW_DT_IPI_IRQ_COUNT)
+#elif defined(KW_DT_IPI_IRQ) && KW_CFG_NUM_CORES > 1 && KW_DT_IPI_IRQ >= KW_DT_NUM_IRQS
 #define KW_ARCH_NUM_IRQS (KW_DT_IPI_IRQ + 1)
 #else
 #define KW_ARCH_NUM_IRQS KW_DT_NUM_IRQS
@@ -284,13 +286,15 @@ void     kw_arch_start(struct kw_thread *idle) __attribute__((noreturn));
  *           below kw_boot_cores() are asked: no other core waits at a gate, and without an information block none does. Returns a
  *           mask of the cores that answered; bit 0, the caller, is always set. A core that does not answer within
  *           KW_CFG_SMP_START_POLLS looks is left out; if KW_CFG_TICK_CORE or KW_CFG_IRQ_CORE is missing, the call ends in
- *           kw_fatal_hook(5). Cores that the image is not built for stay parked. Boot, core 0, after kw_kernel_init() and before
+ *           kw_fatal_hook(5). With KW_CFG_IRQ_AFFINITY on Cortex-M all configured cores must answer.
+ *           Cores that the image is not built for stay parked. Boot, core 0, after kw_kernel_init() and before
  *           kw_kernel_start().
  * \~korean  @brief 이미지의 다른 코어(1 ..
  *           KW_CFG_NUM_CORES - 1)를 넘겨받아 kw_kernel_start()로 보내 코어 0을 기다리게 한다. KW_CFG_BOOT를 켜면 번호가
  *           kw_boot_cores()보다 작은 코어만 요청한다. 다른 코어는 진입점에서 기다리지 않으며 정보 블록이 없으면 어느 코어도
  *           기다리지 않는다. 응답한 코어의 마스크를 반환한다. 호출자인 비트 0은 항상 설정된다. KW_CFG_SMP_START_POLLS번 확인해도
- *           응답이 없는 코어는 제외한다. KW_CFG_TICK_CORE나 KW_CFG_IRQ_CORE가 빠지면 kw_fatal_hook(5)으로 끝난다. 이미지의 대상이
+ *           응답이 없는 코어는 제외한다. KW_CFG_TICK_CORE나 KW_CFG_IRQ_CORE가 빠지면 kw_fatal_hook(5)으로 끝난다.
+ *           Cortex-M에서 KW_CFG_IRQ_AFFINITY를 쓰면 설정한 모든 코어가 응답해야 한다. 이미지의 대상이
  *           아닌 코어는 멈춘 채로 둔다. 부팅 중 코어 0에서 kw_kernel_init() 후 kw_kernel_start() 전에 호출한다.
  */
 #if KW_CFG_NUM_CORES > 1
@@ -300,12 +304,12 @@ static inline uint32_t kw_arch_start_secondaries(void) { return 1u; }
 #endif
 
 /**
- * \~english @brief Sets the priority of a line of the interrupt controller, then enables it, on core KW_CFG_IRQ_CORE.
+ * \~english @brief Sets the priority of a line of the interrupt controller, then enables it on its assigned core.
  *           `prio`: level as in the devicetree, 0 is the most urgent. KW_OK, or KW_EINVAL: no such line, the line of the
  *           inter-processor interrupt, a level that this chip does not have or that the kernel cannot mask, on Arm with several
  *           cores one less urgent than the inter-processor interrupt, or an interrupt core that is not online (at boot: every
  *           core but 0). Thread or boot.
- * \~korean  @brief 코어 KW_CFG_IRQ_CORE에서 인터럽트 컨트롤러 라인의 우선순위를 설정하고 활성화한다.
+ * \~korean  @brief 담당 코어에서 인터럽트 컨트롤러 라인의 우선순위를 설정하고 활성화한다.
  *           `prio`는 devicetree의 우선순위로 0이 가장 높다. 성공하면 KW_OK를 반환한다. 없는 라인, 프로세서 간 인터럽트 라인, 칩이
  *           지원하지 않거나 커널이 막을 수 없는 우선순위, 멀티코어 Arm에서 프로세서 간 인터럽트보다 낮은 우선순위, 오프라인
  *           인터럽트 코어(부팅 시 0 이외의 모든 코어)에는 KW_EINVAL을 반환한다. 스레드 또는 부팅 중에 호출한다.
@@ -427,9 +431,9 @@ void  kw_ipi_isr(void);
 void  kw_alarm_isr(void);
 /**
  * \~english @brief Interrupt of a device line: calls the handler of its driver (drivers/core).
- *           Interrupt, core KW_CFG_IRQ_CORE.
+ *           Interrupt on the core assigned to this line.
  * \~korean  @brief 장치 라인 인터럽트에서 드라이버의 핸들러(drivers/core)를 호출한다.
- *           코어 KW_CFG_IRQ_CORE의 인터럽트에서 실행한다.
+ *           이 라인을 담당하는 코어의 인터럽트에서 실행한다.
  */
 void  kw_irq_dispatch(uint32_t line);
 /**

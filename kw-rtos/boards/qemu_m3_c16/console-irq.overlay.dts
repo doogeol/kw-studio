@@ -1,0 +1,7 @@
+/* The QEMU extension of the console has a level interrupt on CPU 0.
+ * QEMU의 확장 콘솔은 코어 0에 레벨 인터럽트를 보낸다. */
+&emu_console {
+	compatible = "kw,qemu-console";
+	reg = <0x40000000 0x14>;
+	interrupts = <0 3>;
+};

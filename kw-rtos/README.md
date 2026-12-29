@@ -317,19 +317,21 @@ kw_thread_migrate(NULL, 5);                     /* 자기 자신: 반환 시 이
 
 ## IPI
 
-코어당 하드웨어 인터럽트 선 하나를 쓴다. 사유는 따로 전하지 않는다 (`kernel/kw_smp.c`). IPI를 받은 코어는 늘 스케줄러를 다시 돌리고, 자기 차례의 코어 간 호출이 있으면 그 함수도 실행한다. 할 일이 없는 IPI는 해가 없다.
+코어당 수신용 인터럽트 선 하나를 쓴다. 기존 포트는 IPI를 받으면 스케줄러를 다시 돌리고 대기 중인 호출이 있으면 함께 실행한다. [16코어 QEMU 보드](doc/qemu-smp.md)는 목적지별 IRQ 224~239와 [패킷 메일박스](doc/qemu-ipi-design.md)를 사용한다. 원격 호출이나 IRQ 작업만 있으면 별도 스케줄링을 요청하지 않는다.
 
 | 받은 코어가 하는 일 | 쓰이는 곳 |
 |------|-----------|
 | 스케줄러를 다시 돌림 | 다른 코어의 스레드 깨우기, 선점, 정지, 코어 이동 |
 | 지정 함수를 실행 | `kw_smp_call` |
+| 장치 IRQ 작업 | 원격 마스킹과 pending |
+| 등록한 수면을 비동기로 해제 | 패킷 모드의 `kw_ipi_sleep`, `kw_ipi_token_get`, `kw_ipi_wake` |
 
 ```c
 static void flush_cache(void *arg) { /* 코어별 레지스터 설정 등 */ }
 kw_smp_call(KW_AFFINITY_ANY, flush_cache, NULL);   /* 모든 코어에서 실행 후 반환 */
 ```
 
-칩 쪽에서는 선을 올리고 내리는 `kw_soc_ipi_send(core)`, `kw_soc_ipi_ack()`만 정의하면 된다. 어느 선인지는 디바이스트리의 `ipi` 노드에 적고, 핸들러는 `arch/arm/kw_arm_irq.c`에 있다.
+기존 칩 포트는 `kw_soc_ipi_send(core)`, `kw_soc_ipi_ack()`를 정의한다. 패킷 모드의 레지스터 접근은 [보드 헤더](boards/qemu_m3_c16/kw_ipi_mailbox.h)에 있다. 어느 선인지는 디바이스트리의 `ipi` 노드에 적고, 핸들러는 `arch/arm/kw_arm_irq.c`에 있다.
 
 ## 이벤트 프레임워크
 

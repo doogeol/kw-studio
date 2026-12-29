@@ -1,0 +1,13 @@
+/* Compatibility and comparison with the original 32-line machine.
+ * 기존 32라인 머신의 호환성 검사와 성능 비교에 사용한다. */
+/ {
+	chosen {
+		kw,irq-lines = <32>;
+	};
+};
+
+&ipi {
+	compatible = "kw,emu-smp";
+	reg = <0x40001000 0x10>;
+	interrupts = <31 3>;
+};

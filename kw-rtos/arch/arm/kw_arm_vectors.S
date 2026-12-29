@@ -56,7 +56,11 @@ kw_vectors:
     .rept KW_ARCH_NUM_IRQS              @ 16 + line
                                         @ 벡터 번호는 16 + line이다.
 #if KW_CFG_NUM_CORES > 1
+#if KW_IPI_PACKETS
+    .if line >= KW_DT_IPI_IRQ
+#else
     .if line == KW_DT_IPI_IRQ
+#endif
     .word kw_arm_ipi_isr
     .else
     .word kw_arm_irq_entry

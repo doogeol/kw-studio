@@ -15,6 +15,12 @@
 
 #ifndef KW_MODULE_BUILD                 /* a module sees the CPU, not the SoC / 모듈에서는 CPU만 보이고 SoC는 보이지 않는다. */
 #include <kw_soc.h>
+#if KW_IPI_PACKETS && !defined(__ASSEMBLER__)
+#include <kw_ipi_mailbox.h>
+#endif
+#if KW_CFG_IRQ_AFFINITY && KW_CFG_NUM_CORES > 1 && !defined(__ASSEMBLER__)
+#include <kw_irq_affinity.h>
+#endif
 #endif
 
 #if defined(__ARM_ARCH_6M__)

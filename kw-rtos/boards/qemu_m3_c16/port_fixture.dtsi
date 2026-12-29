@@ -1,0 +1,7 @@
+/* The mask and nesting tests need both inputs on one NVIC. 20 and 36 belong to CPU 4.
+ * 마스킹과 중첩 검사는 같은 NVIC의 두 입력을 사용한다. 20과 36은 코어 4가 담당한다. */
+#include "../emu_m3/port_fixture.dtsi"
+
+&port_irq_b {
+	interrupts = <36 2>;
+};

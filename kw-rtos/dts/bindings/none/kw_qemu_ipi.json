@@ -1,0 +1,5 @@
+{
+  "doc": "kw-emu-m3 packet mailboxes, one interrupt per destination NVIC in ascending CPU order",
+  "compatible": "kw,qemu-ipi",
+  "driver": null
+}

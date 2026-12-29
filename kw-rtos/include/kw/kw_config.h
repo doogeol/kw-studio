@@ -26,6 +26,17 @@
 #define KW_CFG_NUM_CORES 16
 #endif
 
+/* One incoming mailbox line per core, described by the board.
+ * 보드가 코어마다 메일박스 라인을 하나씩 정의한다. */
+#if defined(KW_DT_IPI_IRQ_COUNT) && KW_CFG_NUM_CORES > 1
+#if KW_CFG_NUM_CORES > KW_DT_IPI_IRQ_COUNT
+#error "The mailbox has no IPI line for one or more configured cores"
+#endif
+#define KW_IPI_PACKETS 1
+#else
+#define KW_IPI_PACKETS 0
+#endif
+
 /* @kwopt KW_CFG_PRIO_LEVELS int 4..32
  * Thread priority levels, 0 = most urgent. 8 bytes of RAM per level and core. */
 #ifndef KW_CFG_PRIO_LEVELS
@@ -280,11 +291,18 @@
 #endif
 
 /* @kwopt KW_CFG_IRQ_CORE int 0..31
- * The core that takes all device interrupts. If it does not answer at start, kw_arch_start_secondaries()
+ * Default core for device interrupts. If it does not answer at start, kw_arch_start_secondaries()
  * ends in kw_fatal_hook(5). Must be 0 on a board with a device that is probed before the scheduler starts:
  * console, system timer, watchdog. */
 #ifndef KW_CFG_IRQ_CORE
 #define KW_CFG_IRQ_CORE 0
+#endif
+
+/* @kwopt KW_CFG_IRQ_AFFINITY bool
+ * Cortex-M SMP only. Use kw_board_irq_core(line) in the board's kw_irq_affinity.h for a fixed owner per
+ * device line. Match the hardware routing and keep early devices on core 0. All cores must start. */
+#ifndef KW_CFG_IRQ_AFFINITY
+#define KW_CFG_IRQ_AFFINITY 0
 #endif
 
 /* @kwopt KW_CFG_VECTOR_MODE enum KW_VECTOR_VTOR,KW_VECTOR_RELAY,KW_VECTOR_REMAP

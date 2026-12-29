@@ -734,6 +734,33 @@ class Boards(unittest.TestCase):
         f = emit(gen, 'no board file')['devicetree_facts.h']
         self.assertEqual(re.findall(r'#define (KW_DT_\w+) +(\S+)', f), [('KW_DT_NUM_IRQS', '0'), ('KW_DT_NUM_HW_IRQS', '0'), ('KW_DT_IRQ_DEV_LEVELS', '0')])
 
+    def test_packet_ipi_range(self):
+        """Dropping a destination or permitting an overlapping device would silently misroute an IPI."""
+        root = 'chosen { kw,irq-lines = <240>; };'
+        template = IPI.replace('kw,placeholder-ipi', 'kw,qemu-ipi')
+        lines = ' '.join(f'{i} 3' for i in range(224, 240))
+
+        def facts(specs, extra=''):
+            node = template % f'interrupts = <{specs}>;'
+            return generate((root, '', node + extra))[1]['devicetree_facts.h']
+
+        header = facts(lines)
+        self.assertRegex(header, r'KW_DT_IPI_IRQ +224\b')
+        self.assertRegex(header, r'KW_DT_IPI_IRQ_COUNT +16\b')
+        self.assertRegex(header, r'KW_DT_NUM_IRQS +2\b')  # Only the UART.
+        for bad in (lines.replace('239 3', ''), lines.replace('225 3', '223 3'), lines.replace('239 3', '239 2')):
+            with self.assertRaisesRegex(DtError, '224.*239'):
+                facts(bad)
+        with self.assertRaisesRegex(DtError, 'interrupt 239 is used by both'):
+            facts(lines, (I2C % '').replace('interrupts = <3 2>', 'interrupts = <239 2>'))
+        node = template % f'interrupts = <{lines}>;'
+        with self.assertRaisesRegex(DtError, '0x300'):
+            generate((root, '', node.replace('0x1000', '0x100')))
+        with self.assertRaisesRegex(DtError, 'ipi'):
+            generate((root, '', node.replace('ipi:', 'other:')))
+        alias = generate((root, '', 'alias: ' + node))[1]['devicetree_facts.h']
+        self.assertRegex(alias, r'KW_DT_IPI_IRQ +224\b')
+
     def test_facts_of_one_among_several(self):
         """What counts when there are two: enabled CPUs, the first register block, the first compatible that has a binding."""
         for text, count in (('', '2'), ('status = "disabled";', '1')):

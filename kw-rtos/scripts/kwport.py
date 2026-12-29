@@ -422,7 +422,7 @@ def rule_vector_entry(p):
     low, high = p.elf.load_range()
     lines = p.fact('KW_DT_NUM_IRQS')
     if p.fact('KW_CFG_NUM_CORES') > 1:
-        lines = max(lines, p.fact('KW_DT_IPI_IRQ', -1) + 1)
+        lines = max(lines, p.fact('KW_DT_IPI_IRQ', -1) + p.fact('KW_DT_IPI_IRQ_COUNT', 1))
     align = 4
     if p.facts.get('KW_CFG_VECTOR_MODE') == 'KW_VECTOR_VTOR':
         align = max(128, 1 << (4 * (16 + lines) - 1).bit_length())

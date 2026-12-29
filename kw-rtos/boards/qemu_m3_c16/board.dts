@@ -7,10 +7,22 @@
 	model = "kw virtual board with 16 Cortex-M3 cores (QEMU kw-emu-m3)";
 
 	chosen {
+		kw,irq-lines = <240>;
 		stdout-path = &emu_console;	/* the terminal in which QEMU was started / QEMU를 시작한 터미널 */
 	};
 };
 
 &emu_console {
 	status = "okay";
+};
+
+/* Each NVIC enables only the line matching its CPU. Reserve the whole range across the board.
+ * 각 NVIC는 자기 코어에 해당하는 라인만 켠다. 해당 구간 전체를 보드에서 예약한다. */
+&ipi {
+	compatible = "kw,qemu-ipi";
+	reg = <0x40001000 0x300>;
+	interrupts = <224 3>, <225 3>, <226 3>, <227 3>,
+		     <228 3>, <229 3>, <230 3>, <231 3>,
+		     <232 3>, <233 3>, <234 3>, <235 3>,
+		     <236 3>, <237 3>, <238 3>, <239 3>;
 };
