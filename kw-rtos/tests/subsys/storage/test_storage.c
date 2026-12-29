@@ -12,6 +12,7 @@
 #include "kw_sim_bus.h"
 #include "nor_chip_model.h"
 #include "spi_world.h"
+#include "../../../doc/examples/flash_read.c"
 
 const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
@@ -67,10 +68,48 @@ static uint32_t count_of(const uint8_t *p, uint32_t len, uint8_t v)
 
 static void test_not_ready(void)
 {
+    CHECK(read_fixed(buf) == KW_ENODEV);
     CHECK(kw_part_read(b, 0, buf, 1) == KW_ENODEV && kw_part_geometry(b, &g) == KW_ENODEV && kw_part_geometry(ram, &g) == KW_ENODEV);
     CHECK(kw_blockdev_from_partition(b, &pb, 0) == KW_ENODEV);
     CHECK(kw_storage_attach() == KW_ENODEV);
     CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_nor0) && kw_dev_is_ready(&kw_dev_nor1) && kw_dev_is_ready(&kw_dev_ramdisk0));
+}
+
+/* Use the published app unchanged. Make both the chip and the byte offset observable.
+ * 문서의 앱을 그대로 실행한다. 어느 칩의 어느 오프셋에서 읽었는지 값으로 확인한다. */
+static void test_read_example(void)
+{
+    uint8_t saved[16], *data = array0 + 0x1000u;
+    kw_flash_t flash = KW_HANDLE(NOR0);
+    uint32_t i, held = 0u;
+    uint32_t refs = kw_dev_nor0.state->refs, other = kw_dev_nor1.state->refs;
+
+    memcpy(saved, data, sizeof saved);
+    for (i = 0; i < sizeof saved; i++)
+        data[i] = (uint8_t)(0x40u + i);
+    memset(buf, 0xa5, 17u);
+    CHECK(read_named(NULL, buf) == KW_ENODEV && read_named("", buf) == KW_ENODEV);
+    CHECK(read_named("missing", buf) == KW_ENODEV && read_named("ram0", buf) == KW_ENODEV);
+    CHECK(read16((kw_flash_t){ KW_HANDLE(RAM0).slot }, buf) == KW_ENODEV);
+    CHECK(read16((kw_flash_t){ UINT8_MAX }, buf) == KW_ENODEV);
+    CHECK(read_only_nor0("nor1", buf) == KW_ENODEV && count_of(buf, 17u, 0xa5) == 17u);
+    CHECK(read_named("nor1", buf) == KW_OK && memcmp(buf, array1 + 0x1000u, 16u) == 0);
+    CHECK(read_fixed(buf) == KW_OK && memcmp(buf, data, 16u) == 0 && buf[16] == 0xa5u);
+    CHECK(read_named("nor0", NULL) == KW_EINVAL && kw_dev_nor0.state->refs == refs);
+    CHECK(kw_dev_nor1.state->refs == other);
+
+    /* Reach the limit through the API. A failed get must never put another caller's reference.
+     * API로 참조 수를 채운다. 획득에 실패한 호출이 다른 호출자의 참조를 반납하면 안 된다. */
+    while (held < UINT8_MAX && kw_dev_get(flash) == KW_OK)
+        held++;
+    memset(buf, 0xa5, 17u);
+    CHECK(refs + held == UINT8_MAX && read_only_nor0("nor0", buf) == KW_EBUSY);
+    CHECK(kw_dev_nor0.state->refs == UINT8_MAX && count_of(buf, 17u, 0xa5) == 17u);
+    for (; held != 0u; held--)
+        kw_dev_put(flash);
+    CHECK(read_only_nor0("nor0", buf) == KW_OK && memcmp(buf, data, 16u) == 0 && buf[16] == 0xa5u);
+    CHECK(kw_dev_nor0.state->refs == refs && kw_dev_nor1.state->refs == other);
+    memcpy(data, saved, sizeof saved);
 }
 
 /* No wrong-class or foreign object may reach a method, even through the raw ABI.
@@ -502,6 +541,7 @@ static void test_clean(void)
 
 KW_TESTS_BEGIN
     KW_TEST(test_not_ready)
+    KW_TEST(test_read_example)
     KW_TEST(test_device_types)
     KW_TEST(test_find)
     KW_TEST(test_attach)

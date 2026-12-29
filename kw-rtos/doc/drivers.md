@@ -55,6 +55,8 @@ struct kw_device  --api-->  struct kw_<class>_ops <driver>_api      클래스의
 
 핸들은 장치 목록에서의 순서를 1부터 세어 1바이트에 저장한다. `kw_flash_t[16]`은 16바이트다. 포인터 16개는 32비트 CPU에서 64바이트다. 개별 지역 변수의 스택 사용량은 정렬과 최적화에 따라 달라진다. 펌웨어를 바꾸면 순서도 바뀔 수 있으므로 핸들을 파일이나 플래시에 저장하지 않는다.
 
+예제의 `read16()`은 `kw_flash_unwrap()`으로 슬롯과 장치 종류를 먼저 확인한다. 참조를 얻고 반납할 때는 같은 포인터를 사용하며 `kw_flash_read()`에는 처음 받은 플래시 핸들을 전달한다.
+
 핸들을 여러 번 쓸 때는 이름 조회 결과를 보관하고 장치를 사용하는 동안만 참조를 유지한다. `kw_dev_get()`에 실패했다면 `kw_dev_put()`을 호출하지 않는다. `kw_shell_serial_io()`와 `kw_i2c_port_bind()`는 장치 종류가 맞지 않으면 설정을 바꾸기 전에 거부한다. `kw_sup_start(kw_watchdog_find(name), ms)`에서 잘못된 핸들은 `KW_EINVAL`이다. 워치독 없이 감시하려면 `kw_sup_start(NULL, ms)`로 명시한다.
 
 [호출 경로 측정표](generated/paths.md)에서 `kw_flash_read 16 B`의 고정 포인터와 `fixed`(고정 핸들), `pointer`(이미 찾은 포인터)와 `handle`(이미 찾은 핸들)을 각각 비교할 수 있다. 이름 조회와 참조 획득·반납은 읽기 시간에 포함되지 않는다.

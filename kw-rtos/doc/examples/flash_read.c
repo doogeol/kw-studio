@@ -2,15 +2,18 @@
  * ref_m3의 NOR 오프셋 단위는 바이트다. 결과를 받을 16바이트 버퍼를 준비한다. */
 #include <kw/typed.h>
 
-static int read16(kw_flash_t flash, uint8_t buf[16])
+static int read16(const kw_flash_t flash, uint8_t buf[16])
 {
-    if (flash.slot == 0u)
+    const struct kw_device *const dev = kw_flash_unwrap(flash);
+    int rc;
+
+    if (dev == NULL)
         return KW_ENODEV;
-    int rc = kw_dev_get(flash);
+    rc = kw_dev_get(dev);
     if (rc != KW_OK)
         return rc;
     rc = kw_flash_read(flash, 0x1000u, buf, 16u);
-    kw_dev_put(flash);
+    kw_dev_put(dev);
     return rc;
 }
 
