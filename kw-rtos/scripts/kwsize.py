@@ -9,6 +9,7 @@
   kwsize.py suggest SIZE.json...                    (budget lines: measured + 3 %, rounded up to 64)
   kwsize.py report  [--md] [--skip PREFIX]... [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py;
                     without the images and modules whose name begins with PREFIX, which a note counts)
+  kwsize.py headroom [--md] TABLE.md FILE.json...  (changes in bytes since TABLE.md and remaining load/RAM budgets)
   kwsize.py compare TABLE.md FILE.json...           (doc/SIZES.md against such files: status 1 if an image or module of a
                     board is only in one of them, or a size differs by more than 5 % and 64 bytes; a small difference is left
                     to the next target doc-sizes, and to another version of the compiler)
@@ -233,6 +234,14 @@ def judge(name, sizes, limits, errors, extra, output, names=()):
 
 
 def cmd_check(a):
+    previous = {}
+    if a.output and os.path.isfile(a.output):
+        try:
+            old = read_size(a.output)
+            if (old['board'], old.get('image')) == (a.board, a.image):
+                previous = old['sizes']
+        except (OSError, ElfError):
+            pass  # A missing or invalid last measurement cannot suppress a fresh build.
     remove_report(a.output)
     facts, elf = read_facts(a.facts), read_elf(a.elf)
     sizes, sections = dict.fromkeys(CATEGORIES + ('boot_share',), 0), {}
@@ -247,9 +256,16 @@ def cmd_check(a):
     limits = read_budgets(a.budgets, a.image)
     errors, room = region_errors(elf, facts)
     placeholder = bool(facts.get('KW_DT_PLACEHOLDER'))
+    budgets = []
+    for key in ('load', 'ram'):
+        if key in limits:
+            limit = limits[key][0]
+            change = f', delta {sizes[key] - previous[key]:+d} B' if key in previous else ''
+            budgets.append(f'{key} budget {limit}, {limit - sizes[key]} B left{change}')
     print(f'kwsize: {a.image} ({a.cpu}, {a.board}{", PLACEHOLDER hardware" if placeholder else ""}): ' +
           '  '.join(f'{k} {sizes[k]}' for k in CATEGORIES if sizes[k]) +
-          f'  | load {sizes["load"]} of {room["load"]}, ram {sizes["ram"]} of {room["ram"]}')
+          f'  | load {sizes["load"]} of {room["load"]}, ram {sizes["ram"]} of {room["ram"]}' +
+          ''.join(f'  | {b}' for b in budgets))
     extra = {'image': a.image, 'board': a.board, 'cpu': a.cpu, 'placeholder': placeholder, 'room': room,
              'load_range': [start, end],
              'sections': [{'name': s.name, 'category': category(s), 'vma': s.addr, 'lma': s.lma, 'size': s.size}
@@ -354,9 +370,9 @@ def size_rows(files):
     return rows, notes
 
 
-def cmd_compare(a):
+def baseline(path):
     documented, places = {}, None
-    for line in read_text(a.table).split('\n'):
+    for line in read_text(path).split('\n'):
         cells = [c.strip() for c in line.strip('|').split('|')]
         if cells[0] == 'board':
             keys = ('module', *MODULE_PARTS) if 'module' in cells else ('image', *CATEGORIES, 'load', 'ram')
@@ -365,7 +381,35 @@ def cmd_compare(a):
             try:
                 documented[cells[0].split()[0], cells[places[0][1]]] = {k: int(cells[i].split('/')[0]) for k, i in places[1:]}
             except (ValueError, IndexError):
-                raise ElfError(f'{a.table}: not a table of kwsize.py report --md: {line[:80]}') from None
+                raise ElfError(f'{path}: not a table of kwsize.py report --md: {line[:80]}') from None
+    return documented
+
+
+def cmd_headroom(a):
+    documented = baseline(a.table)
+    rows, notes = size_rows(a.files)
+    table = []
+    for r in rows:
+        if 'image' not in r:
+            continue
+        key = r['board'], r['image']
+        old = documented.get(key, {})
+        for row in sorted(r['limits'], key=lambda entry: entry['key']):
+            kind, limit = row['key'], row['limit']
+            if kind in ('load', 'ram'):
+                used = r['sizes'][kind]
+                change = f'{used - old[kind]:+d}' if kind in old else 'new'
+                table.append([*key, kind, str(used), change, str(limit), str(limit - used)])
+    if not table:
+        raise ElfError('no image load or RAM budgets to report')
+    print('\n'.join(text_of(a.md, ('board', 'image', 'budget', 'used B', 'delta B', 'limit B', 'left B'), sorted(table), 3)))
+    for note in notes:
+        print(note, file=sys.stderr)
+    return int(bool(notes) or any(int(r[-1]) < 0 for r in table))
+
+
+def cmd_compare(a):
+    documented = baseline(a.table)
     skipped = re.findall(r'(?m)^- \d+ images (\w+)[*] are not listed', read_text(a.table))
     rows, notes = size_rows(a.files)
     for note in notes:
@@ -605,6 +649,10 @@ def main():
     s.add_argument('--md', action='store_true')
     s.add_argument('--skip', metavar='PREFIX', action='append', default=[])
     s.add_argument('-o', dest='output')
+    s.add_argument('files', nargs='+')
+    s = sub.add_parser('headroom')
+    s.add_argument('--md', action='store_true')
+    s.add_argument('table')
     s.add_argument('files', nargs='+')
     s = sub.add_parser('compare')
     s.add_argument('table')

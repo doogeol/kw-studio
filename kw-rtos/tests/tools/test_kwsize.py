@@ -50,6 +50,19 @@ class Size(ToolTest):
             with self.subTest(hex(text)):
                 self.expect(self.check(image(text=text)), status, *(['not inside code RAM below the area of the loader'] if status else []))
 
+    def test_headroom_uses_board_limits_and_baseline(self):
+        self.expect(self.check(image()), 0, 'load budget 1000.*888 B left')
+        report = self.path('size.json')
+        table = self.path('old.md')
+        self.expect(self.run_tool('kwsize.py', 'report', '--md', '-o', table, report), 0)
+        with open(table) as f:
+            text = f.read()
+        self.write('old.md', text.replace('112 /', '92 /'))
+        self.expect(self.run_tool('kwsize.py', 'headroom', table, report), 0,
+                    r'b app load 112 \+20 1000 888 .*b app ram 1056 \+0 2000 944')
+        self.expect(self.check(image(), 'image:* load=112 ram=1056\n'), 0, r'load budget 112.*0 B left')
+        self.expect(self.check(image(), 'image:* load=111 ram=1056\n'), 1, r'1 bytes over')
+
     def test_budget_edges_and_no_stale_report(self):
         self.expect(self.check(image(), 'image:* load=112 ram=1056\n'), 0)
         self.expect(self.check(image(), 'image:* load=111\n'), 1, r'load is 112 bytes, budget 111 \(.*b.conf:1\): 1 bytes over')
