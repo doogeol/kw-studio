@@ -556,13 +556,14 @@ kw_trig_t *kw_trig_find(const char *name);
  * \~english @brief Start the next frame and run its ISR stage; returns when that has ended.
  *           This call is the deadline of the frame: what asks for the frame later is too late (KW_ELATE). To be called from one
  *           source only: a call before the ISR stage of the one before has ended starts no frame, it is reported as
- *           KW_TRIG_MISS_REFIRE. Interrupt, on core KW_CFG_IRQ_CORE; or a thread inside kw_irq_lock(), which runs the stage
- *           itself and must be bound to that core if the trigger has SOFT work. No lock may be held.
+ *           KW_TRIG_MISS_REFIRE. Call from the source interrupt on its assigned core or from a thread inside kw_irq_lock().
+ *           A trigger with SOFT work requires the interrupt or thread to run on KW_CFG_IRQ_CORE. An ISR-only trigger may
+ *           run on a different core selected by the board's IRQ affinity. No other lock may be held.
  * \~korean  @brief 다음 프레임을 시작해 ISR 단계를 실행하고 이 단계가 끝나면 반환한다.
  *           이 호출이 프레임 요청의 마감 시점이므로 뒤늦게 요청하면 KW_ELATE다. 발생원 하나에서만 호출해야 한다. 이전 ISR 단계가
- *           끝나기 전에 호출하면 프레임을 시작하지 않고 KW_TRIG_MISS_REFIRE로 보고한다. 코어 KW_CFG_IRQ_CORE의 인터럽트에서 또는
- *           kw_irq_lock()을 호출한 스레드에서 실행한다. 스레드는 단계를 직접 실행하며 트리거에 SOFT 작업이 있으면 해당 코어에
- *           고정돼 있어야 한다. 잠금을 잡고 있으면 안 된다.
+ *           끝나기 전에 호출하면 프레임을 시작하지 않고 KW_TRIG_MISS_REFIRE로 보고한다. 발생원 인터럽트에 배정된 코어에서
+ *           또는 kw_irq_lock()을 호출한 스레드에서 실행한다. SOFT 작업이 있으면 인터럽트나 스레드를 KW_CFG_IRQ_CORE에
+ *           고정한다. ISR만 쓰는 트리거는 보드가 IRQ를 배정한 다른 코어에서도 실행할 수 있다. 다른 잠금을 잡고 있으면 안 된다.
  */
 void kw_trig_fire(kw_trig_t *t);
 
