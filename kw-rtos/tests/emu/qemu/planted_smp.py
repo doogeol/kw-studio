@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Do the 16 cores of QEMU find what a lock between cores must not lack? Each row plants one defect in arch/common, links
-smp_stress_swlock again with it and runs that in mode=mt: it has to fail, by a wrong total, a fatal error or by standing still.
+smp_stress_swlock again and runs it in mode=mt. First run an unchanged control with the same owner monitor. Each mutant
+must report a collision in both its exit code and the matching per-CPU word. A time-out is not evidence of a collision.
 
   planted_smp.py BUILD-TREE COMPILER [deadline|atomic]
 
@@ -12,6 +13,7 @@ A run is not like another, so a defect may hide in one: a row gets up to ten run
 Exit status: 0 every defect was noticed, 1 one was not, 2 a row does not fit the source any more."""
 import os
 import shutil
+import struct
 import sys
 import tempfile
 
@@ -69,6 +71,66 @@ def check_icount(tree, compiler, qemu, row, options, label):
     return 0
 
 
+def lock_witness(image, why, ram):
+    """Return only a collision reported by the firmware and confirmed by the corresponding CPU's word."""
+    if why not in (0, 0xF061, 0xF062):
+        raise ValueError(why if isinstance(why, str) else f'unexpected exit code {why:#x}')
+    name = 'observed_owner'
+    at = image.elf.symbol(name)
+    cpus = image.options['NUM_CORES']
+    start = -1 if at is None else at - image.facts['KW_DT_DATA_RAM_BASE']
+    if start < 0 or image.elf.sizes.get(name) != 4 * cpus or len(ram) < start + 4 * cpus:
+        raise ValueError('missing per-CPU owner records')
+    words = struct.unpack_from(f'<{cpus}I', ram, start)
+    if why == 0 and not any(words):
+        return None
+    for cpu, word in enumerate(words):
+        phase, owner = divmod(word, 256)
+        if phase in (1, 2) and why == 0xF060 + phase and owner <= cpus and owner != cpu + 1 and (phase == 2 or owner):
+            state = f'CPU {owner - 1}' if owner else 'free'
+            step = 'entry' if phase == 1 else 'release'
+            return f'exit {why:#x}, CPU {cpu} at {step}, observed owner {state}'
+    raise ValueError(f'exit {why:#x} without a matching collision: {words}')
+
+
+def check_locks(tree, compiler, qemu):
+    # Use the same monitor and the same run limit for the control and the mutants.
+    # 같은 관찰 코드와 실행 한도로 정상 이미지와 결함 이미지를 비교한다.
+    marker = '#include "kw_guard.h"'
+    control = ('unchanged lock', IMAGE, LOCK, marker, marker, None)
+    wrapper = os.path.join(planted.ROOT, 'tests', 'target', 'qemu_smp', 'watch_swlock.c')
+    options = {'limit': '300'}
+    for row in (control, *DEFECTS):
+        with tempfile.TemporaryDirectory(prefix='kwplant-') as out:
+            elf = planted.plant(tree, compiler, row, False, out, wrapper=wrapper)
+            image = run_qemu_smp.Image(elf)
+            argv = run_qemu_smp.command(qemu, image, run_qemu_smp.make_stub(out), options, 0)
+            for turn in range(1, RUNS + 1):
+                with tempfile.TemporaryDirectory(dir=out) as place:
+                    why, text, ram = run_qemu_smp.machine_run(argv, place, image.facts['KW_DT_DATA_RAM_BASE'],
+                                                              image.facts['KW_DT_DATA_RAM_SIZE'], options)
+                try:
+                    report = lock_witness(image, why, ram)
+                except ValueError as error:
+                    print(f'{row[0]}: {error}', file=sys.stderr)
+                    return 1
+                if row is control:
+                    expect = {'expect': 'meet_mask:0xffff,spin_count:+,atomic_count:+,torn:0'}
+                    wrong, seen = run_qemu_smp.judge(image, expect, why, text, ram)
+                    print(f'{row[0]}: {seen}', flush=True)
+                    if wrong:
+                        print(*wrong, sep='\n', file=sys.stderr)
+                        return 1
+                    break
+                if report is not None:
+                    print(f'noticed {row[0]}: {report}, run {turn}', flush=True)
+                    break
+            else:
+                print(f'MISSED {row[0]} after {RUNS} runs', file=sys.stderr)
+                return 1
+    return 0
+
+
 def main(args):
     cases = {'deadline': deadline, 'atomic': atomic}
     if len(args) != 2 and not (len(args) == 3 and args[2] in cases):
@@ -79,25 +141,7 @@ def main(args):
     os.environ['KW_ARM_GCC'] = compiler
     if len(args) == 3:
         return cases[args[2]](tree, compiler, qemu)
-    missed, options = 0, {'limit': '20'}
-    for row in DEFECTS:
-        with tempfile.TemporaryDirectory(prefix='kwplant-') as out:
-            image = run_qemu_smp.Image(planted.plant(tree, compiler, row, False, out))
-            argv = run_qemu_smp.command(qemu, image, run_qemu_smp.make_stub(out), options, 0)
-            for turn in range(1, RUNS + 1):
-                with tempfile.TemporaryDirectory(dir=out) as place:
-                    why, text, ram = run_qemu_smp.machine_run(argv, place, image.facts['KW_DT_DATA_RAM_BASE'],
-                                                              image.facts['KW_DT_DATA_RAM_SIZE'], options)
-                if not isinstance(why, int) and not why.startswith('no end'):
-                    print(f'{row[0]}: {why}')                                   # QEMU itself: says nothing about the defect
-                    # QEMU 자체의 문제라 결함에 관해 알 수 없다.
-                    return 1
-                if why != 0:
-                    break
-        missed += why == 0
-        said = why if isinstance(why, str) else f'exit code {why:#x}'
-        print(f'{"MISSED " if why == 0 else "noticed"} {row[0]}: {said}, run {turn}', flush=True)
-    return 1 if missed else 0
+    return check_locks(tree, compiler, qemu)
 
 
 if __name__ == '__main__':

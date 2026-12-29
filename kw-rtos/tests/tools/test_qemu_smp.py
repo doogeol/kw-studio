@@ -11,6 +11,7 @@ from tooltest import ROOT, ToolTest
 sys.path.insert(0, os.path.join(ROOT, 'tests', 'emu', 'qemu'))
 import run_qemu_smp as runner  # noqa: E402
 import check_smp_vectors as vectors  # noqa: E402
+import planted_smp  # noqa: E402
 
 
 class SmpRunner(ToolTest):
@@ -95,6 +96,27 @@ class SmpRunner(ToolTest):
             vectors.check(self.image, bytes(64))
         del syms['kw_arm_ipi_isr'], syms['kw_arm_irq_entry']
         self.assertEqual(vectors.check(self.image, bytes(64)), ('single', 0))
+
+    def test_lock_witness(self):
+        # CPU 3 saw CPU 15 already inside the lock. Owner zero means the lock was free.
+        # 3번 코어가 진입할 때 소유자는 15번 코어였다. 소유자 값 0은 빈 잠금이다.
+        self.image.elf.sizes['observed_owner'] = 64
+        words = [0] * 16
+        words[3] = 0x110
+        ram = struct.pack('<16I', *words)
+        check = planted_smp.lock_witness
+        self.assertIn('CPU 3', check(self.image, 0xF061, ram))
+        words[3] = 0x200
+        self.assertIn('CPU 3', check(self.image, 0xF062, struct.pack('<16I', *words)))
+        self.assertIsNone(check(self.image, 0, bytes(64)))
+        for why, raw in [('no end within 20 s', ram), ('QEMU: error', ram), (0xF005, ram),
+                         (0xF061, b''), (0xF061, bytes(64)), (0xF062, ram), (0, ram)]:
+            with self.subTest(why=why, size=len(raw)), self.assertRaises(ValueError):
+                check(self.image, why, raw)
+        for why, bad in [(0xF061, 0x100), (0xF061, 0x104), (0xF061, 0x111), (0xF062, 0x204)]:
+            words[3] = bad
+            with self.subTest(code=bad), self.assertRaises(ValueError):
+                check(self.image, why, struct.pack('<16I', *words))
 
     def test_groups_and_budget(self):
         ram = struct.pack('<8I', 1, 8, 4, 5, 6, 7, 2, 3)

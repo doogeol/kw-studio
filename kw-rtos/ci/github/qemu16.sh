@@ -64,8 +64,8 @@ ctest --test-dir "$board" -L '^qemu$' --no-tests=error "${flags[@]}" 2>&1 | tee 
 # A removed test must not turn a regression into a green build.
 # 핵심 시험이 삭제된 경우에도 성공으로 표시하지 않는다.
 for name in deadline planted_deadline pressure_icount policy_icount urgent_icount urgent_mt urgent_stall urgent_noslice \
-            app_native_mt stress_native_mt planted_atomic vsync vsync_late vblank vblank_mt vblank_cpu vblank_stream \
-            vblank_recover vblank_recover_mt routes_icount irq_shell fan cost; do
+            app_native_mt stress_native_mt planted_atomic planted_no_lock planted vsync vsync_late vblank vblank_mt vblank_cpu vblank_stream \
+            vblank_recover vblank_recover_mt routes_icount irq_shell fan fan_mt cost; do
     grep -E "qemu[.]smp_$name +[.]+ +Passed" build/qemu16.log
 done
 grep -F '100% tests passed' build/qemu16.log

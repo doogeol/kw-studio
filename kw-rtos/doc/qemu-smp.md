@@ -192,8 +192,11 @@ python3 -B tests/emu/qemu/check_smp_vectors.py build/qemu_m3_c16/images
 | `smp_stress_*` | 위의 스트레스 이미지. `KW_ATOMIC_SWLOCK`, `SYNCLOCK`, `NATIVE`마다 `mt`와 `icount` |
 | `smp_app_*` | 커널 시험 `app.c`의 스레드, 코어 간 호출, 작업 큐, IRQ 48회, 폴트 복구를 확인한다. 시험용 외부 라인은 소프트웨어로 pending한다 |
 | `smp_planted_atomic` | 마지막 원자 증가를 한 번 생략한 빌드에서 8,192 대신 8,191과 오류 코드 `0xf005`를 검출한다 |
-| `smp_planted*` | 스핀락을 빼거나 소프트웨어 락의 배리어와 검사를 하나씩 지운 이미지. 실패해야 통과다 |
+| `smp_planted_no_lock` | 스핀락을 생략한 이미지가 카운터 오류를 보고하는지 확인한다 |
+| `smp_planted` | 정상 소프트웨어 잠금을 먼저 실행하고, 배리어·작은 번호 검사·큰 번호 대기 중 하나씩 생략한 세 가지 구현에서 실제 동시 진입을 확인한다 |
 | `smp_demo_*` | 예제가 콘솔에 샘플을 계속 출력한다 |
+
+`smp_planted`는 임시 빌드에만 [소유자 검사](../tests/target/qemu_smp/watch_swlock.c)를 넣는다. 진입할 때 이미 소유자가 있으면 `0xf061`, 잠금을 풀기 전에 소유자가 바뀌었으면 `0xf062`다. 종료 코드와 해당 CPU가 RAM에 남긴 단계·소유자 값이 모두 맞아야 결함을 검출한 것으로 센다. 시간 초과와 QEMU 실행 오류는 시험 실패다. 실제 펌웨어에는 이 검사에 드는 RAM과 명령이 추가되지 않는다.
 
 ## 무엇을 보여 주지 않나
 
