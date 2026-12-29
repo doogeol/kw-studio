@@ -54,6 +54,23 @@ def make_stub(folder):
     return out
 
 
+def check_wiring(image):
+    """Catch stale ELFs generated before kwdt checked the QEMU-specific compatibles."""
+    facts = image.facts
+    base = facts.get('KW_DT_IPI_REG_BASE', 0)
+    if base != 0x40001000:
+        raise ValueError(f'{image.name}: {MACHINE} IPI at 0x40001000, image uses {base:#010x}')
+    generated = os.path.join(os.path.dirname(image.load), 'gen', 'devicetree_generated.h')
+    if os.path.exists(generated):
+        with open(generated, encoding='utf-8') as f:
+            match = re.search(r'^#define KW_DT_EMU_CONSOLE_IRQ\s+(\d+)', f.read(), re.M)
+        if match:
+            line = int(match[1])
+            cpu = line % image.options['NUM_CORES'] if image.options.get('IRQ_AFFINITY') else image.options.get('IRQ_CORE', 0)
+            if line or cpu:
+                raise ValueError(f'{image.name}: {MACHINE} console IRQ 0 on CPU 0, image uses IRQ {line} on CPU {cpu}')
+
+
 def command(qemu, image, stub, options, shift):
     facts = image.facts
     machine = (f'{MACHINE},code-ram-size={facts["KW_DT_CODE_RAM_SIZE"]},data-ram-size={facts["KW_DT_DATA_RAM_SIZE"]},'
@@ -205,8 +222,13 @@ def main(args):
             options.get('mode', 'mt') not in ('mt', 'icount'):
         print(__doc__)
         return 2
-    qemu = find_qemu()
     image, bad = Image(args[0]), 0
+    try:
+        check_wiring(image)
+    except ValueError as error:
+        print(f'kwqemu: {error}', file=sys.stderr)
+        return 1
+    qemu = find_qemu(packet='KW_DT_IPI_IRQ_COUNT' in image.facts)
     with tempfile.TemporaryDirectory(prefix='kwqemu-') as folder:
         stub = make_stub(folder)
         if not options:

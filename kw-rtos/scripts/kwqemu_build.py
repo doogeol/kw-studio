@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare kw-emu-m3 for kw run and check-qemu. The first build fetches a pinned QEMU from Git.
 
-  kwqemu_build.py [--jobs N] [--dir DIR] [--tarball FILE]
+  kwqemu_build.py [--jobs N] [--dir DIR] [--tarball FILE] [--legacy | --frame-irq]
 
 The default tree is build/kwqemu. With --dir, also install under DIR/install for standalone use.
 --tarball accepts the original QEMU release archive for an offline source tree. See doc/qemu-smp.md.
@@ -12,6 +12,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -102,14 +103,45 @@ def customize(source):
                 raise ValueError(f'{dest}: unexpected link to {dest.resolve()}')
 
 
-def check_machine(executable):
+def check_machine(executable, *, packet=True, frame=False):
     machines = subprocess.check_output([executable, '-M', 'help'], text=True, timeout=60)
     if not re.search(rf'^{MACHINE}\s', machines, re.M):
         raise ValueError(f'{executable} does not support {MACHINE}')
+    props = subprocess.check_output([executable, '-M', f'{MACHINE},help'], text=True, timeout=60)
+    supported = set(re.findall(r'^\s*([\w-]+)=<bool>(?=\s|$)', props, re.M))
+    required = ['ipi-ack']
+    if packet or frame:
+        required.append('ipi-packet')
+    if frame:
+        required.append('frame-irq')
+    for name in required:
+        if name not in supported:
+            raise ValueError(f'{executable}: {MACHINE} lacks {name}. Unset KW_QEMU_SMP to build the in-tree machine')
     return str(executable)
 
 
-def build(top, jobs, archive=None, install=False):
+def configure(out, source, prefix):
+    """Keep the full configure output, including the failing mkvenv subprocess and its stderr."""
+    python = os.environ.get('PYTHON') or sys.executable
+    python = shutil.which(python) or python
+    log = out / 'kw-configure.log'
+    cmd = [source / 'configure', f'--prefix={prefix}', f'--python={python}', *OPTIONS]
+    with log.open('wb') as f:
+        result = subprocess.run(cmd, cwd=out, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
+    details = log.read_text(errors='replace')
+    print(details, file=sys.stderr, end='')
+    if result.returncode:
+        if 'venv creation' in details.lower() or 'ensurepip' in details.lower() or "No module named 'venv'" in details:
+            probe = shlex.join([python, '-B', str(source / 'python/scripts/mkvenv.py'), 'create'])
+            print(f'kwqemu: Python {python}. Test venv creation in a fresh directory with:\n'
+                  f'  {probe} "$(mktemp -d)/pyvenv"\n'
+                  'Check venv and ensurepip for this interpreter (python3-venv on Debian/Ubuntu). '
+                  'Set PYTHON to select another interpreter.', file=sys.stderr)
+            raise ValueError(f'mkvenv.py failed with {python}. See {log}')
+        raise ValueError(f'configure exited with {result.returncode}. See {log}')
+
+
+def build(top, jobs, archive=None, install=False, *, packet=True, frame=False):
     top.mkdir(parents=True, exist_ok=True)
     with (top / 'build.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -118,12 +150,12 @@ def build(top, jobs, archive=None, install=False):
         out, prefix = top / 'build', top / 'install'
         out.mkdir(exist_ok=True)
         if not (out / 'build.ninja').exists():
-            run(out, source / 'configure', f'--prefix={prefix}', *OPTIONS)
+            configure(out, source, prefix)
         run(out, 'ninja', '--quiet', f'-j{jobs}', 'install' if install else 'qemu-system-arm')
-        return check_machine((prefix / 'bin' if install else out) / 'qemu-system-arm')
+        return check_machine((prefix / 'bin' if install else out) / 'qemu-system-arm', packet=packet, frame=frame)
 
 
-def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True):
+def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True, packet=True, frame=False):
     try:
         if not smp and not (top / 'build' / 'qemu-system-arm').exists():
             system = shutil.which('qemu-system-arm')
@@ -131,8 +163,8 @@ def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True):
                 return system
         override = os.environ.get('KW_QEMU_SMP') if smp else None
         if override and not install and not archive:
-            return check_machine(override)
-        return build(top, jobs, archive, install)
+            return check_machine(override, packet=packet, frame=frame)
+        return build(top, jobs, archive, install, packet=packet, frame=frame)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'kwqemu: {error} (see doc/qemu-smp.md)', file=sys.stderr)
         sys.exit(1)
@@ -143,6 +175,9 @@ def main():
     parser.add_argument('--dir', type=Path)
     parser.add_argument('--tarball', type=Path)
     parser.add_argument('--jobs', type=int, default=JOBS)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--legacy', action='store_true', help='require only the original 32-line interrupt interface')
+    mode.add_argument('--frame-irq', action='store_true', help='also require the frame timers and VSYNC latch')
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error('--jobs must be positive')
@@ -151,7 +186,8 @@ def main():
     cached = top / (NAME + '.tar.xz')
     if args.dir and not archive and cached.exists():
         archive = cached
-    print(resolve(top, args.jobs, archive.resolve() if archive else None, bool(args.dir)))
+    print(resolve(top, args.jobs, archive.resolve() if archive else None, bool(args.dir),
+                  packet=not args.legacy, frame=args.frame_irq))
 
 
 if __name__ == '__main__':

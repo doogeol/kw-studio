@@ -71,13 +71,36 @@ class QemuBuild(ToolTest):
 
     def test_explicit_binary_must_have_the_machine(self):
         with mock.patch.dict(os.environ, KW_QEMU_SMP='custom'), mock.patch.object(qemu, 'build') as build, \
-                mock.patch.object(subprocess, 'check_output', return_value='kw-emu-m3 16 cores\n') as machines:
+                mock.patch.object(subprocess, 'check_output', return_value='kw-emu-m3 16 cores\n  ipi-ack=<bool>\n  ipi-packet=<bool>\n') as machines:
             self.assertEqual(qemu.resolve(self.top), 'custom')
             machines.return_value = 'kw-emu-m3-other\n'
             with self.assertRaises(SystemExit) as end:
                 qemu.resolve(self.top)
             self.assertEqual(end.exception.code, 1)
             build.assert_not_called()
+
+    def test_required_features_depend_on_image(self):
+        def check(props, **kw):
+            with mock.patch.object(subprocess, 'check_output', side_effect=['kw-emu-m3 16 cores\n', props]) as run:
+                self.assertEqual(qemu.check_machine('custom', **kw), 'custom')
+                run.assert_called_with(['custom', '-M', 'kw-emu-m3,help'], text=True, timeout=60)
+        legacy = '  ipi-ack=<bool>\n'
+        packet = legacy + '  ipi-packet=<bool> - mailbox\n'
+        check(legacy, packet=False)
+        with self.assertRaisesRegex(ValueError, 'ipi-packet'):
+            check(legacy + '  fake-ipi-packet=<bool>\n')
+        check(packet)
+        with self.assertRaisesRegex(ValueError, 'frame-irq'):
+            check(packet, frame=True)
+        check(packet + '  frame-irq=<bool>\n', frame=True)
+
+    def test_venv_failure_keeps_the_subprocess_detail(self):
+        source = self.top / 'source'
+        script = Path(self.write('source/configure', '#!/bin/sh\necho "ensurepip failed" >&2\necho "VENV creation subprocess failed." >&2\nexit 1\n'))
+        script.chmod(0o755)
+        with mock.patch.dict(os.environ, PYTHON='python3'), self.assertRaisesRegex(ValueError, 'mkvenv.py'):
+            qemu.configure(self.top, source, self.top / 'install')
+        self.assertIn('ensurepip failed', (self.top / 'kw-configure.log').read_text())
 
     def test_single_core_uses_local_build_or_system(self):
         with mock.patch.object(shutil, 'which', return_value='system') as which, \

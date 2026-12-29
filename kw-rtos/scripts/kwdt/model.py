@@ -907,7 +907,8 @@ class Generator:
                     raise DtError("kw,qemu-console needs at least 0x14 bytes at 0x40000000", d.node.loc)
                 irqs = [line for line, _ in d.irqs]
                 if irqs != [0]:
-                    raise DtError(f"kw,qemu-console is wired to IRQ 0, got {irqs}", d.node.loc)
+                    raise DtError(f"kw,qemu-console is wired to IRQ 0, got {irqs}",
+                                  d.node.props.get('interrupts', d.node).loc)
         for node, specs in [(d.node, d.irqs) for d in self.devices] + self.hw_irqs:
             for line, _ in specs:
                 if line in lines:
