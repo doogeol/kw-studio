@@ -87,6 +87,10 @@ static void account(struct kw_cpu *cpu, kw_thread_t *t)
 {
     uint32_t now = kw_arch_cycles_local();
     t->run_cycles += (uint32_t)(now - cpu->stamp);
+#if KW_LOCAL_RR
+    t->run_cycles += cpu->local_cycles;
+    cpu->local_cycles = 0;
+#endif
     cpu->stamp = now;
 }
 
@@ -186,26 +190,18 @@ void kw_slow_leave(kw_spinlock_t *l, uint32_t *nwait)
 
 /* ---- per-core run queues -----------------------------------------------
  * 코어별 실행 큐 */
-/* Every core has its own run queue. A ready thread sits in exactly one of
- * them (thread->rq). Two rules keep the global guarantee "no ready thread
- * waits while a core it may use runs something less urgent or idles":
- *   push: whenever a thread becomes ready, and whenever a core reschedules,
- *         waiting threads are moved to a core that can run them right now;
- *   pull: whenever a core picks what to run, it takes a more urgent thread
- *         from another core's queue if there is one.
- * A thread prefers the core it last ran on, so it normally stays put.
- * 모든 코어는 전용 실행 큐를 갖는다. 준비 상태인 스레드는 정확히 한 큐(thread->rq)에 들어 있다. 사용할 수 있는 코어가 더 낮은
- * 우선순위의 작업을 실행하거나 쉬는 동안 준비된 스레드가 기다리지 않도록 두 규칙을 지킨다. 밀어내기(push)는 스레드가
- * 준비되거나 코어가 다시 스케줄링할 때마다 대기 스레드를 즉시 실행 가능한 코어로 옮긴다. 가져오기(pull)는 코어가 다음 작업을
- * 고를 때 다른 코어의 큐에 우선순위가 더 높은 스레드가 있으면 가져온다. 스레드는 마지막으로 실행된 코어를 선호해 보통 그
- * 자리에 남는다. */
+/* A ready thread belongs to exactly one queue. By default rq also records its
+ * home while running or blocked. The optional migrating policy pushes and pulls
+ * ready threads between queues within their allowed mask.
+ * 준비된 스레드는 한 큐에만 속한다. 기본 정책에서는 실행 중이거나 대기 중일 때도 rq에
+ * 배정된 코어를 보관한다. 자동 이동을 켜면 허용한 코어 사이에서 준비 스레드를 옮긴다. */
 static void rq_add(uint32_t core, kw_thread_t *t, int at_head)
 {
     struct kw_cpu *cpu = kw_cpu_ptr(core);
     kw_list_t *q = &cpu->ready_q[t->prio];
 
     kw_list_insert_before(at_head ? q->next : q, &t->node);
-    cpu->ready_map |= 1u << t->prio;
+    kw_arch_store(&cpu->ready_map, cpu->ready_map | (1u << t->prio));
     cpu->nr_ready++;
     t->rq = (uint8_t)core;
 }
@@ -214,9 +210,11 @@ static void ready_remove(kw_thread_t *t)
 {
     struct kw_cpu *cpu = kw_cpu_ptr(t->rq);
 
+    if (cpu->urgent == t)
+        cpu->urgent = NULL;
     kw_list_remove(&t->node);
     if (kw_list_empty(&cpu->ready_q[t->prio]))
-        cpu->ready_map &= ~(1u << t->prio);
+        kw_arch_store(&cpu->ready_map, cpu->ready_map & ~(1u << t->prio));
     cpu->nr_ready--;
 }
 
@@ -255,6 +253,7 @@ static __attribute__((noinline)) void resched_core(uint32_t core)      /* many c
     kw_arch_pend_switch();
 }
 
+#if KW_CFG_SMP_AUTO_MIGRATE
 /* Would this core switch to a thread of priority `prio` right away? Cores
  * with a reschedule already pending are left alone: they are about to pick
  * for themselves.
@@ -262,8 +261,8 @@ static __attribute__((noinline)) void resched_core(uint32_t core)      /* many c
  * 건드리지 않는다. */
 static int core_can_take(const struct kw_cpu *cpu, uint32_t prio)
 {
-    return cpu->online && !cpu->resched && !kw_cpu_current(cpu)->sched_lock &&
-           kw_cpu_current(cpu)->prio > prio;
+    return cpu->online && !cpu->resched && !cpu->urgent_left &&
+           !kw_cpu_current(cpu)->sched_lock && kw_cpu_current(cpu)->prio > prio;
 }
 
 /* A core that can run `t` now: the one it last ran on if possible, else an
@@ -280,6 +279,8 @@ static int find_target(const kw_thread_t *t, uint32_t exclude)
     uint32_t best_prio = t->prio, c;
     int best = -1;
 
+    if (exclude != KW_CPU_NONE && kw_cpus[exclude].urgent == t)
+        return -1;
     c = t->last_cpu;
     if (c != KW_CPU_NONE && c != exclude && (t->affinity & (1u << c)) &&
         core_can_take(kw_cpu_ptr(c), t->prio))
@@ -393,7 +394,7 @@ static kw_thread_t *steal(uint32_t core, uint32_t limit, int equal_ok)
                 break;
             for (n = cpu->ready_q[p].next; n != &cpu->ready_q[p]; n = n->next) {
                 kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, node);
-                if (!(t->affinity & (1u << core)))
+                if (cpu->urgent == t || !(t->affinity & (1u << core)))
                     continue;
                 /* Its own core was already told to run it: leave it.
                  * 소속 코어에 이미 실행 요청을 보냈으므로 그대로 둔다. */
@@ -466,6 +467,92 @@ static int equal_waiter_elsewhere(uint32_t core, uint32_t prio)
     }
     return 0;
 #endif
+}
+#endif
+
+#else
+#define steal(core, limit, equal_ok) ((kw_thread_t *)NULL)
+#define push_waiting(core)           ((void)0)
+#define equal_waiter_elsewhere(c, p) 0
+
+/* Rotate ties so short-lived runnable sets (e.g. workers that immediately
+ * wait for a notification) do not all land on the first idle CPU.
+ * 생성 직후 대기하는 스레드도 첫 유휴 코어에 몰리지 않도록 동률이면 순서대로 배치한다. */
+#if KW_CFG_NUM_CORES > 1
+static uint32_t place_next, place_boot;
+
+static uint8_t place(uint32_t allowed)
+{
+    uint32_t i, c = place_next, best = 0, min = UINT32_MAX;
+
+    /* Firmware may create threads after discovering which CPUs started.
+     * 응답한 코어를 확인한 뒤에도 스케줄러 시작 전까지 새 스레드를 만들 수 있다. */
+    if (!kw_cpus[0].online && (allowed & place_boot))
+        allowed &= place_boot;
+    if (!(allowed & (allowed - 1u)))
+        return (uint8_t)__builtin_ctz(allowed);
+    for (i = 0; i < KW_CFG_NUM_CORES; ++i) {
+        const struct kw_cpu *cpu = &kw_cpus[c];
+        if (allowed & KW_CORE(c)) {
+            uint32_t load = cpu->nr_ready + (kw_cpu_current(cpu) != &cpu->idle);
+            if (!cpu->online && kw_cpus[0].online)
+                load |= 0x80000000u;
+            if (load < min) {
+                min = load;
+                best = c;
+                if (!load)
+                    break;
+            }
+        }
+        if (++c == KW_CFG_NUM_CORES)
+            c = 0;
+    }
+    return (uint8_t)best;
+}
+
+/* Commit a successful choice only. A failed self-move leaves the cursor alone.
+ * 배정이 성공한 뒤에만 다음 배정 순서를 바꾼다. */
+static void pin(kw_thread_t *t, uint8_t home)
+{
+    t->rq = home;
+    if (t->affinity & (t->affinity - 1u))
+        place_next = home + 1u == KW_CFG_NUM_CORES ? 0 : home + 1u;
+}
+
+void kw_sched_boot_mask(uint32_t started)
+{
+    kw_node_t *n;
+
+    place_boot = started;
+    /* Before CPU 0 goes online the other cores are waiting at the boot gate.
+     * 코어 0이 가동되기 전으로, 다른 코어는 아직 부팅 게이트에서 기다린다. */
+    for (n = kw_all_threads.next; n != &kw_all_threads; n = n->next) {
+        kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, all_node);
+        uint32_t allowed = t->affinity & started;
+        if (!allowed || (started & KW_CORE(t->rq)))
+            continue;
+        if (t->state == KW_ST_READY)
+            ready_remove(t);
+        pin(t, place(allowed));
+        if (t->state == KW_ST_READY)
+            rq_add(t->rq, t, 0);
+    }
+}
+#else
+#define place(allowed) 0u
+#define pin(t, home) ((t)->rq = (home))
+#endif
+
+static void enqueue_ready(kw_thread_t *t, int at_head)
+{
+    struct kw_cpu *cpu = kw_cpu_ptr(t->rq);
+    rq_add(t->rq, t, at_head);
+    /* Requeuing the displaced thread must not immediately pend a second
+     * switch before its urgent replacement executes.
+     * 선점된 스레드를 다시 넣을 때 긴급 실행 직전 전환을 또 요청하지 않는다. */
+    if (cpu->online && !cpu->resched && !cpu->urgent_left &&
+        !kw_cpu_current(cpu)->sched_lock && t->prio < kw_cpu_current(cpu)->prio)
+        resched_core(t->rq);
 }
 #endif
 
@@ -591,6 +678,9 @@ void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
                                          * IPI 도착 여부와 관계없이 잠금을 풀 때 코어를 떠난다 */
         return;
     }
+    /* A wake may win the race with the switch. End the grant here either way.
+     * 문맥을 바꾸기 전에 다시 깨어나더라도 대기 시점에 긴급 실행을 끝낸다. */
+    kw_cpu_ptr(cur->cpu)->urgent_left = 0;
     cur->state = KW_ST_BLOCKED;
     cur->waitq = q;
     if (q) {
@@ -772,10 +862,27 @@ KW_USED void *kw_sched_swap(void *sp)
     /* May the current thread keep this core? Not if it stopped running or
      * was migrated away from this core.
      * 현재 스레드가 이 코어를 계속 쓸 수 있는지 확인한다. 실행을 멈췄거나 다른 코어로 이동했으면 불가능하다. */
-    cur_ok = cur->state == KW_ST_RUNNING &&
-             (cur == idle || (cur->affinity & (1u << core)));
-    if (cur_ok && cur != idle && cur->sched_lock) {
+    cur_ok = cur->state == KW_ST_RUNNING;
+#if KW_CFG_NUM_CORES > 1
+#if KW_CFG_SMP_AUTO_MIGRATE
+    cur_ok = cur_ok && (cur->affinity & KW_CORE(core));
+#else
+    cur_ok = cur_ok && cur->rq == core;
+#endif
+#endif
+    if (!cur_ok || cur->yield_req)
+        cpu->urgent_left = 0;
+#ifdef kw_board_time_us32
+    if (cpu->urgent_left && kw_board_time_us32() - cpu->urgent_start >= 2000u) {
+        cpu->urgent_left = 0;
+        cur->yield_req = 1;
+    }
+#endif
+    if ((cur_ok && cur != idle && cur->sched_lock) || cpu->urgent_left) {
         next = cur;                     /* preemption is locked out / 선점이 금지된 상태다 */
+    } else if (cpu->urgent) {
+        next = cpu->urgent;             /* ready_remove consumes it / ready_remove에서 예약을 소비한다 */
+        cpu->urgent_left = KW_CFG_TICK_HZ / 500u;
     } else {
         kw_thread_t *own = rq_best(cpu), *pulled;
 
@@ -816,11 +923,11 @@ KW_USED void *kw_sched_swap(void *sp)
         next->state = KW_ST_RUNNING;
         next->cpu = (uint8_t)core;
         next->switches++;
-        if (next->last_cpu != core) {
-            if (next->last_cpu != KW_CPU_NONE)
-                next->migrations++;
-            next->last_cpu = (uint8_t)core;
-        }
+#if KW_CFG_NUM_CORES > 1
+        if (next->last_cpu != core && next->last_cpu != KW_CPU_NONE)
+            next->migrations++;
+#endif
+        next->last_cpu = (uint8_t)core;
         kw_cpu_current(cpu) = next;
         cpu->switches++;
 #ifdef KW_ARCH_SWITCH_HOOK
@@ -839,6 +946,17 @@ KW_USED void *kw_sched_swap(void *sp)
     cur->yield_req = 0;
     push_waiting(core);
     ret = next->sp;
+#ifdef kw_board_time_us32
+    /* Start once, after the queue work. A later PendSV that keeps the same
+     * thread may check the deadline but cannot reset it.
+     * 큐 정리를 마치고 한 번만 시작한다. 같은 스레드를 유지할 때 연장하지 않는다. */
+    if (next != cur && cpu->urgent_left)
+        cpu->urgent_start = kw_board_time_us32();
+#endif
+#ifdef KW_ARCH_TICK_PENDING
+    if (next != cur)
+        cpu->tick_before_dispatch = KW_ARCH_TICK_PENDING();
+#endif
     kw_unlock(key);
     return ret;
 }
@@ -1039,13 +1157,31 @@ static void count_tick(kw_tick_t *n)
     }
 }
 
+/* Charge only ticks since dispatch. Even a stale interrupt must check the
+ * deadline if a stalled CPU can read an independent clock.
+ * 전환 뒤의 틱만 차감한다. 별도 시계가 있으면 밀린 틱에서도 만료를 확인한다. */
+static void urgent_tick(struct kw_cpu *cpu, uint32_t core, int charge)
+{
+    kw_key_t key = kw_lock();
+    if ((charge && !--cpu->urgent_left)
+#ifdef kw_board_time_us32
+        || kw_board_time_us32() - cpu->urgent_start >= 2000u
+#endif
+    ) {
+        cpu->urgent_left = 0;
+        kw_cpu_current(cpu)->yield_req = 1;
+        resched_core(core);
+    }
+    kw_unlock(key);
+}
+
 /* Periodic tick, on every core that is running a thread. Written to stay
  * off the kernel lock: per-core counters are touched only by this core
  * (the scheduler cannot run on it while this handler does), and the lock is
  * taken only when a timeout is due or a time slice has ended.
  * 스레드를 실행하는 모든 코어의 주기적 tick이다. 커널 잠금을 되도록 피한다. 코어별 카운터는 이 코어만 접근하며 핸들러가
  * 실행되는 동안 이 코어에서는 스케줄러가 동작할 수 없다. 타임아웃 기한이 되거나 시간 할당량이 끝날 때만 잠금을 잡는다. */
-void kw_tick_isr(void)
+static inline void tick_periods(uint32_t elapsed)
 {
     uint32_t core = kw_arch_core_id();
     struct kw_cpu *cpu = kw_cpu_ptr(core);
@@ -1053,6 +1189,7 @@ void kw_tick_isr(void)
     kw_key_t key;
 
 #if KW_CFG_TICKLESS
+    (void)elapsed;
     if ((int32_t)((uint32_t)kw_arch_clock_ticks() -
                   kw_atomic_get_relaxed(&expire_hint)) >= 0) {
         key = kw_lock();
@@ -1060,9 +1197,9 @@ void kw_tick_isr(void)
         kw_unlock(key);
     }
 #else
-    if (core == KW_CFG_TICK_CORE) {
+    if (core == KW_CFG_TICK_CORE && elapsed) {
         key = kw_lock();
-        key = advance_locked(key, 1);
+        key = advance_locked(key, elapsed);
         kw_unlock(key);
     }
 #endif
@@ -1075,15 +1212,55 @@ void kw_tick_isr(void)
     if (cpu->ipi_throttled && !--cpu->ipi_throttled)
         kw_ipi_hw_mask(0);
 #endif
+#ifdef KW_ARCH_TICK_PENDING
+    /* A tick that predates dispatch cannot consume the new thread's slice.
+     * Timeouts and IPI throttling above still advance, even under overload.
+     * 전환 전에 발생한 틱은 새 스레드의 몫에서 빼지 않는다. 타임아웃과 IPI 제한은 처리한다. */
+    if (cpu->tick_before_dispatch) {
+        cpu->tick_before_dispatch = 0;
+#ifdef kw_board_time_us32
+        if (cpu->urgent_left)
+            urgent_tick(cpu, core, 0);
+#endif
+        return;
+    }
+#endif
     cur = kw_cpu_current(cpu);
     count_tick(&cur->run_ticks);
     if (cur == &cpu->idle)
         return;
     count_tick(&cpu->busy_ticks);
+    if (cpu->urgent_left) {
+        urgent_tick(cpu, core, 1);
+        return;
+    }
 #if KW_CFG_TIME_SLICE_TICKS > 0
     if (cur->slice_left)
         cur->slice_left--;
     if (cur->slice_left == 0) {
+#if KW_LOCAL_RR
+        /* With fixed placement only this queue can supply a peer. A later
+         * enqueue takes its normal preemption path. Only the owner writes
+         * stamp or local_cycles. Fold them into the 64-bit total under the
+         * lock on a switch, a busy queue, or before the local sum wraps.
+         * 고정 배치에서는 로컬 준비 큐가 비면 교대할 상대가 없다. 실행 시간은
+         * 해당 코어만 집계하고 전환, 대기자 발생, 누적값 넘침 전에 합산한다. */
+        if (!kw_atomic_get_relaxed(&cpu->ready_map)) {
+            uint32_t now, cycles;
+
+            key = kw_arch_irq_save();
+            now = kw_arch_cycles_local();
+            cycles = now - cpu->stamp;
+            if (cycles <= UINT32_MAX - cpu->local_cycles) {
+                cpu->stamp = now;
+                kw_arch_store(&cpu->local_cycles, cpu->local_cycles + cycles);
+                cur->slice_left = KW_CFG_TIME_SLICE_TICKS;
+                kw_arch_irq_restore(key);
+                return;
+            }
+            kw_arch_irq_restore(key);
+        }
+#endif
         key = kw_lock();
         if (kw_cpu_current(cpu) == cur && cur->state == KW_ST_RUNNING) {
             account(cpu, cur);
@@ -1098,6 +1275,21 @@ void kw_tick_isr(void)
     }
 #endif
 }
+
+void kw_tick_isr(void)
+{
+    tick_periods(1);
+}
+
+#ifdef KW_ARCH_TICK_STAMP
+/* One local interrupt, possibly several periods of global time. Acquire the
+ * timekeeper's lock once, and never charge the missed periods to one thread.
+ * 로컬 인터럽트 한 번에 밀린 전역 틱을 한 번의 잠금으로 처리한다. */
+void kw_tick_catch_up(uint32_t elapsed)
+{
+    tick_periods(elapsed);
+}
+#endif
 
 /* Lock-free: safe from any context, on any core.
  * 잠금이 없어 모든 코어의 모든 환경에서 안전하다. */
@@ -1138,6 +1330,10 @@ void kw_kernel_init(void)
     now_seq = 0;
     kw_list_init(&timeouts);
     kw_list_init(&kw_all_threads);
+#if KW_CFG_NUM_CORES > 1 && !KW_CFG_SMP_AUTO_MIGRATE
+    place_next = 0;
+    place_boot = KW_CORE_MASK_ALL;
+#endif
     kw_smp_init();
     for (i = 0; i < KW_CFG_NUM_CORES; i++) {
         struct kw_cpu *cpu = kw_cpu_ptr(i);
@@ -1149,9 +1345,17 @@ void kw_kernel_init(void)
         cpu->nr_ready = 0;
         cpu->busy_ticks = 0;
         cpu->stamp = 0;
+#if KW_LOCAL_RR
+        cpu->local_cycles = 0;
+#endif
         idle->run_cycles = 0;
         idle->wait_counter = NULL;
         idle->notify_wait = 0;
+        cpu->urgent = NULL;
+        cpu->urgent_left = 0;
+#ifdef KW_ARCH_TICK_PENDING
+        cpu->tick_before_dispatch = 0;
+#endif
         cpu->online = 0;
         cpu->resched = 0;
         cpu->switches = 0;
@@ -1163,7 +1367,7 @@ void kw_kernel_init(void)
         idle->user_data = NULL;
         idle->poll_ev = NULL;
         idle->poll_n = 0;
-        idle->last_cpu = (uint8_t)i;
+        idle->rq = idle->last_cpu = (uint8_t)i;
         idle->switches = 0;
         idle->migrations = 0;
         idle->run_ticks = 0;
@@ -1298,6 +1502,9 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     t->sp = kw_arch_stack_init(t, t->stack_base + words);
 
     key = kw_lock();
+#if !KW_CFG_SMP_AUTO_MIGRATE
+    pin(t, place(affinity));
+#endif
     kw_list_insert_before(&kw_all_threads, &t->all_node);
     make_ready(t);
     kw_unlock(key);
@@ -1323,6 +1530,35 @@ uint32_t kw_core_id(void)
     uint32_t core = kw_arch_core_id();
     kw_arch_irq_restore(key);
     return core;
+#endif
+}
+
+int kw_thread_preempt_once(kw_thread_t *t)
+{
+#if KW_CFG_TICK_HZ < 500
+    (void)t;
+    return KW_ENOTSUP;
+#else
+    kw_key_t key = kw_lock();
+    int rc;
+    if (!t || t->state == KW_THREAD_INACTIVE || t->state == KW_ST_DEAD || t->prio == KW_PRIO_IDLE) {
+        rc = KW_EINVAL;
+    } else if (t->state != KW_ST_READY) {
+        rc = t->state == KW_ST_RUNNING && kw_cpu_ptr(t->cpu)->urgent_left ? KW_EBUSY : KW_EAGAIN;
+    } else {
+        struct kw_cpu *cpu = kw_cpu_ptr(t->rq);
+        if (!cpu->online)
+            rc = KW_ENODEV;
+        else if (cpu->urgent || cpu->urgent_left)
+            rc = KW_EBUSY;
+        else {
+            cpu->urgent = t;
+            resched_core(t->rq);
+            rc = KW_OK;
+        }
+    }
+    kw_unlock(key);
+    return rc;
 #endif
 }
 
@@ -1417,6 +1653,8 @@ int kw_thread_suspend(kw_thread_t *t)
         ready_remove(t);
         t->state = KW_ST_SUSPENDED;
     } else if (t->state == KW_ST_RUNNING) {
+        if (kw_cpu_ptr(t->cpu)->urgent_left)
+            t->yield_req = 1;   /* even if resumed before the switch / 전환 전에 재개해도 해제한다 */
         t->state = KW_ST_SUSPENDED;
         resched_core(t->cpu);   /* its core switches it out (IPI if remote)
                                  * 소속 코어에서 다른 스레드로 전환한다. 원격 코어면 IPI를 보낸다. */
@@ -1643,17 +1881,26 @@ int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity)
         kw_unlock(key);
         return KW_EINVAL;
     }
-    if (self && !(affinity & (1u << kw_arch_core_id())) && kw_noblock(key)) {
+#if KW_CFG_SMP_AUTO_MIGRATE
+    uint32_t effective = affinity;
+#else
+    uint8_t home = place(affinity);
+    uint32_t effective = KW_CORE(home);
+#endif
+    if (self && !(effective & KW_CORE(kw_arch_core_id())) && kw_noblock(key)) {
         kw_unlock(key);         /* it would have to leave this core before the call returns
                                  * 호출이 반환하기 전에 이 코어를 떠나야 한다 */
         return KW_EISR;
     }
+    if (t->state == KW_ST_READY)
+        ready_remove(t);
     t->affinity = affinity;
-    if (t->state == KW_ST_READY) {
-        ready_remove(t);        /* choose its run queue again / 실행 큐를 다시 고른다 */
+#if !KW_CFG_SMP_AUTO_MIGRATE
+    pin(t, home);
+#endif
+    if (t->state == KW_ST_READY)
         enqueue_ready(t, 0);
-    }
-    else if (t->cpu != KW_CPU_NONE && !(affinity & (1u << t->cpu)))
+    else if (t->cpu != KW_CPU_NONE && !(effective & KW_CORE(t->cpu)))
         resched_core(t->cpu);   /* evict it from the core it is on / 현재 코어에서 내보낸다 */
     kw_unlock(key);             /* a self-migration switches cores here / 스스로 이동할 때 여기서 코어가 바뀐다 */
     return KW_OK;
@@ -1661,7 +1908,11 @@ int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity)
 
 uint32_t kw_thread_get_affinity(const kw_thread_t *t)
 {
+#if KW_CFG_SMP_AUTO_MIGRATE
     return t ? t->affinity : 0;
+#else
+    return t && t->affinity ? KW_CORE(t->rq) : 0;
+#endif
 }
 
 int kw_thread_migrate(kw_thread_t *t, uint32_t core)
@@ -1691,6 +1942,8 @@ static uint8_t state_of(const kw_thread_t *t)
 
 static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
 {
+    uint64_t cycles = t->run_cycles;
+
     info->thread = t;
     kw_copy_name(info->name, t->name);
     info->state = state_of(t);
@@ -1698,13 +1951,17 @@ static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
     info->base_prio = t->base_prio;
     info->cpu = t->cpu != KW_CPU_NONE ? t->cpu : t->last_cpu;
     info->suspend_pending = t->suspend_req && t->state != KW_ST_SUSPENDED;
-    info->affinity = t->affinity;
+    info->affinity = kw_thread_get_affinity(t);
     info->stack_size = t->stack_size;
     info->stack_unused = 0;
     info->switches = t->switches;
     info->migrations = t->migrations;
     info->run_ticks = t->run_ticks;
-    info->run_us = kw_arch_cycles_to_us(t->run_cycles);
+#if KW_LOCAL_RR
+    if (t->cpu != KW_CPU_NONE && kw_cpu_current(kw_cpu_ptr(t->cpu)) == t)
+        cycles += kw_atomic_get_relaxed(&kw_cpu_ptr(t->cpu)->local_cycles);
+#endif
+    info->run_us = kw_arch_cycles_to_us(cycles);
 }
 
 int kw_thread_state(const kw_thread_t *t)

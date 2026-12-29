@@ -3,6 +3,11 @@
 kw_add_host_test(kernel SOURCES test_kernel.c ${KW_TEST_POOL})
 kw_add_host_test(ipc SOURCES test_ipc.c ${KW_TEST_POOL})
 kw_add_host_test(sched SOURCES test_sched.c)
+kw_add_host_test(placement SOURCES test_placement.c COMPONENTS kernel work arch arch_kernel arch_common soc
+  WITHOUT KW_CFG_SMP_AUTO_MIGRATE KW_CFG_TIME_SLICE_TICKS)
+kw_add_host_test(placement_slow SOURCES test_placement.c VARIANTS c01 c04
+  COMPONENTS kernel work arch arch_kernel arch_common soc
+  WITHOUT KW_CFG_SMP_AUTO_MIGRATE KW_CFG_TIME_SLICE_TICKS KW_CFG_TICK_HZ CONFIG KW_CFG_TICK_HZ=250)
 # The defects of the wait and wake paths, the start order: one test each.
 # 대기와 깨우기 경로의 결함, 시작 순서를 각각 별도로 시험한다.
 kw_add_host_test(regress SOURCES test_regress.c)

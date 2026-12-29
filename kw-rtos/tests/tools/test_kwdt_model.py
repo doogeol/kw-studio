@@ -737,12 +737,19 @@ class Boards(unittest.TestCase):
     def test_packet_ipi_range(self):
         """Dropping a destination or permitting an overlapping device would silently misroute an IPI."""
         root = 'chosen { kw,irq-lines = <240>; };'
-        template = IPI.replace('kw,placeholder-ipi', 'kw,qemu-ipi')
+        template = IPI.replace('kw,placeholder-ipi', 'kw,qemu-ipi').replace('4000b000', '40001000')
+
+        def packet(node):
+            # Move the generic fixture UART out of the mailbox range.
+            # 공통 시험 UART를 메일박스 주소 밖으로 옮긴다.
+            text = BOARD.replace('40001000', '40002000') % (root, '', node)
+            return Generator(parse_text(HEAD + text, 'packet.dts'), BINDINGS, CLASSES).run()
+
         lines = ' '.join(f'{i} 3' for i in range(224, 240))
 
         def facts(specs, extra=''):
             node = template % f'interrupts = <{specs}>;'
-            return generate((root, '', node + extra))[1]['devicetree_facts.h']
+            return emit(packet(node + extra), 'packet.dts')['devicetree_facts.h']
 
         header = facts(lines)
         self.assertRegex(header, r'KW_DT_IPI_IRQ +224\b')
@@ -755,11 +762,49 @@ class Boards(unittest.TestCase):
             facts(lines, (I2C % '').replace('interrupts = <3 2>', 'interrupts = <239 2>'))
         node = template % f'interrupts = <{lines}>;'
         with self.assertRaisesRegex(DtError, '0x300'):
-            generate((root, '', node.replace('0x1000', '0x100')))
+            packet(node.replace('0x1000', '0x100'))
         with self.assertRaisesRegex(DtError, 'ipi'):
-            generate((root, '', node.replace('ipi:', 'other:')))
-        alias = generate((root, '', 'alias: ' + node))[1]['devicetree_facts.h']
+            packet(node.replace('ipi:', 'other:'))
+        with self.assertRaisesRegex(DtError, '0x40001000.*0x4000a000'):
+            packet(node.replace('40001000', '4000a000'))
+
+        alias = emit(packet('alias: ' + node), 'packet.dts')['devicetree_facts.h']
         self.assertRegex(alias, r'KW_DT_IPI_IRQ +224\b')
+
+    def test_frame_wiring(self):
+        display = ('vsync: display@40010000 { compatible = "kw,qemu-frame"; '
+                   'reg = <0x40010000 0x40>; interrupts = <3 1>; };')
+        capture = ('capture: capture@40010040 { compatible = "kw,qemu-frame"; '
+                   'reg = <0x40010040 0x40>; interrupts = <11 2>; };')
+        blank = ('vblank: config@40010080 { compatible = "kw,qemu-vblank"; '
+                 'reg = <0x40010080 0x80>; };')
+
+        def run(node):
+            return generate(('', '', node))
+
+        run(display + capture)
+        run(display + capture + blank)
+        for bad in (display, capture, blank, display.replace('<3 1>', '<6 1>') + capture,
+                    display + capture.replace('40010040', '40010140'),
+                    display + capture + blank.replace('0x80>', '0x40>')):
+            with self.subTest(node=bad), self.assertRaisesRegex(DtError, 'kw,qemu-(frame|vblank)'):
+                run(bad)
+
+    def test_qemu_console_wiring(self):
+        console = ('emu_console: serial@40000000 { compatible = "kw,qemu-console"; '
+                   'reg = <0x40000000 0x14>; interrupts = <0 3>; };')
+
+        def run(node):
+            text = BOARD.replace('40000000', '4000b000').replace('<1 2>', '<5 2>') % ('', '', node)
+            return Generator(parse_text(HEAD + text, 'console.dts'), BINDINGS, CLASSES).run()
+
+        run(console)
+        with self.assertRaisesRegex(DtError, 'kw,qemu-console.*IRQ 0'):
+            run(console.replace('<0 3>', '<1 3>'))
+        with self.assertRaisesRegex(DtError, 'kw,qemu-console.*0x40000000'):
+            run(console.replace('40000000', '4000a000'))
+        with self.assertRaisesRegex(DtError, '0x14'):
+            run(console.replace('0x14', '0x10'))
 
     def test_facts_of_one_among_several(self):
         """What counts when there are two: enabled CPUs, the first register block, the first compatible that has a binding."""

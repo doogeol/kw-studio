@@ -3,7 +3,7 @@
  * \~english @brief kw-rtos: accessors for the RISC-V control and status registers (extension Zicsr, RV32).
  *           For architecture, SoC and board code; drivers must not include this file.
  *
- *           UNVERIFIED: checked by a compiler front end only; no code made from it has been assembled or run yet.
+ *           The reference images build with RV32IMC GCC. Hardware validation is still required.
  *
  *           The number of a CSR is part of the instruction, so these are macros that take the NAME of the register as the
  *           assembler knows it: mstatus, mie, mtvec, mepc, mcause, mtval, mip, mscratch, mhartid, pmpcfg0, pmpaddr0 ... Each is
@@ -12,8 +12,8 @@
  *
  *           Source: The RISC-V Instruction Set Manual, volume I, chapter "Zicsr" (csrrw, csrrs, csrrc); volume II for the bits.
  * \~korean  @brief kw-rtos의 RISC-V 제어 및 상태 레지스터 접근 매크로다(Zicsr 확장, RV32).
- *           아키텍처, SoC, 보드 코드에서 쓰며 드라이버는 이 파일을 포함하면 안 된다. 컴파일러 프런트엔드만 통과했고 생성 코드를
- *           어셈블하거나 실행해 검증하지 않았다. CSR 번호가 명령의 일부이므로 어셈블러가 아는 레지스터 이름을 매크로 인자로
+ *           아키텍처, SoC, 보드 코드에서 쓰며 드라이버는 이 파일을 포함하면 안 된다. 실제 칩에서 검증해야 한다.
+ *           CSR 번호가 명령의 일부이므로 어셈블러가 아는 레지스터 이름을 매크로 인자로
  *           받는다(mstatus, mie, mtvec, mepc, mcause, mtval, mip, mscratch, mhartid, pmpcfg0, pmpaddr0 등). 각각 명령 하나로
  *           CSR을 원자적으로 읽고 수정하고 쓴다. 값의 형식은 uint32_t다. kw_riscv_csr_read()를 제외하면 모두 컴파일러 배리어다.
  *           머신 모드의 모든 문맥에서 쓸 수 있다. 빌드 시 -march에 _zicsr를 넣는다. 출처는 The RISC-V Instruction Set Manual 1권

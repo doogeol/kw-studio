@@ -1,0 +1,17 @@
+/* Device lines 3 and 11 are wired directly to their respective NVICs.
+ * 장치 라인 3과 11이 각각의 NVIC로 직접 연결된다. */
+/ {
+	soc {
+		vsync: display@40010000 {
+			compatible = "kw,qemu-frame";
+			reg = <0x40010000 0x40>;
+			interrupts = <3 1>;
+		};
+
+		capture: capture@40010040 {
+			compatible = "kw,qemu-frame";
+			reg = <0x40010040 0x40>;
+			interrupts = <11 2>;
+		};
+	};
+};

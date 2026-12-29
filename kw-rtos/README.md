@@ -2,8 +2,8 @@
 
 멀티코어 Cortex-M(M0, M0+, M3, M4, M7)용 SMP 선점형 RTOS 커널과 이벤트 기반 프레임워크.
 
-- **SMP**: 코어마다 준비 큐를 두고, 밀어내기(push)와 끌어오기(pull)로 균형을 맞춘다. 코어가 N개면 항상 우선순위가 가장 높은 N개 스레드가 실행된다. 코어 수는 1~32 (기본 16).
-- **선점형 + 라운드로빈**: 우선순위 32단계(0이 최고). 같은 우선순위끼리는 타임 슬라이스로 돌아가며 실행한다.
+- **SMP**는 1~32개 코어를 지원한다. 기본값은 16개다. 스레드를 만들 때 부하를 분산하고 고른 코어에 고정한다. 자동 이동은 `KW_CFG_SMP_AUTO_MIGRATE=1`로 켠다.
+- **선점형 라운드로빈**은 32단계 우선순위(0이 최고)를 쓴다. 기본 할당 시간은 1ms다. [한 번만 먼저 실행하기와 VSYNC 설정](doc/scheduling-vsync.md)도 지원한다.
 - **이벤트 방식**: 액터(스레드 + 이벤트 큐 + 상태 기계), 발행/구독, 시간 이벤트, 풀 기반 이벤트 할당.
 - **동적 할당 없음**: 모든 객체와 스택은 사용자가 정적으로 준다.
 
@@ -24,7 +24,7 @@
 | Cortex-M3, M4F, M7F를 QEMU에서 | 한 코어로 QEMU(`mps2-an385`, `an386`, `an500`)에서 돌려 통과 (`check-qemu` 타깃): 호스트의 커널 스위트와 커널 전체, 폴트 기록, `BASEPRI`, FPU 문맥, MPU 스택 가드, `LDREX`/`STREX`, 드라이버 코어. 결함을 심어 시험이 찾아내는지도 본다. **QEMU로 알 수 없는 것**: 캐시, 장벽, 사이클 수, 여러 코어 ([doc/qemu.md](doc/qemu.md)) |
 | STM32F205 (보드 `netduino2`) | 실제 칩으로 옮긴 예. QEMU(`netduino2`)에서 예제와 커널 시험을 돌려 통과 (`check-qemu` 타깃): 스레드와 인터럽트, MPU 스택 가드, 콘솔의 송수신. **실제 보드에서는 돌려 보지 않았다.** 클록, 핀, 보드레이트는 QEMU로 알 수 없다 ([doc/qemu.md](doc/qemu.md#실제-칩의-보드-stm32f205)) |
 | 링커 스크립트와 시작 코드 | 시뮬레이터에서 통과 (`check-emu` 타깃). 시작 코드는 모든 Cortex-M이 같은 소스를 쓴다. 벡터 표는 이미지마다 빌드할 때 검사한다 |
-| RISC-V 포트 (`arch/riscv/`, `soc/kwref_rv32/`, `boards/ref_rv32/`) | **코드만 있다. 한 번도 어셈블하지 못했고 CPU에서 돌려 보지도 못했다.** RISC-V 컴파일러가 없어서 C 파일은 clang으로 문법과 타입만 검사하고, 시작 코드와 트랩 코드는 해석기로 돌려 본다 (`tests/emu/test_riscv.py`). 타이머, 인터럽트 컨트롤러, 폴트 처리의 C 코드는 실행해 본 적이 없다. 이 보드는 `boards` 타깃과 `kwbuild.py --boards all`에 들어가지 않는다 |
+| RISC-V 포트 (`arch/riscv/`, `soc/kwref_rv32/`, `boards/ref_rv32/`) | xPack GCC 15.2로 실험용 이미지 5개를 빌드했다. 시작 코드와 트랩은 해석기로 시험한다 (`tests/emu/test_riscv.py`). 실제 칩에서 검증하지 않아 `boards` 타깃과 `kwbuild.py --boards all`에서 제외한다. |
 | 실제 하드웨어 동작 | **미검증.** 보드가 없어 실기에서 돌려 보지 못했다 |
 | 보드 연결부 (`soc/kwref_arm/`, `boards/ref_m3/`) | **틀(template).** 레지스터 주소는 임시 값이다 |
 
@@ -43,7 +43,7 @@
    | `KW_ATOMIC_UP` | 인터럽트 막기 | 한 코어 전용 |
 
    소프트웨어 락은 자기 깃발을 올리고, 다른 코어의 깃발이 있는지 보고, 혼자일 때만 들어간다. 동시에 잡았으면 스스로 내리고 다시 시도한다. 모두가 똑같이 물러나면 영원히 반복할 수 있어서, 번호가 낮은 코어는 깃발을 내리지 않는다. 차례를 적은 단어가 하나 더 있어 어느 코어도 굶지 않는다 (`arch/common/kw_swlock.c`).
-3. 코어마다 자기 NVIC와 SysTick이 있다. 모든 코어가 SysTick을 켠다. 시간 진행과 타이머는 `KW_CFG_TICK_CORE`(기본 0번)만 처리하고, 나머지 코어의 틱은 라운드로빈 계산에만 쓴다.
+3. 코어마다 자기 NVIC와 SysTick이 있다. 모든 코어가 SysTick을 켠다. 시간 진행과 타이머는 `KW_CFG_TICK_CORE`(기본 0번)만 처리하고, 나머지 코어도 라운드로빈, 긴급 실행 예산과 로컬 IPI 처리량을 관리한다.
 4. 코어 간 인터럽트(IPI): 다른 코어에 인터럽트를 거는 수단이 있어야 한다. 코어당 인터럽트 선 하나면 충분하다 (부탁할 일은 커널이 메모리로 전달).
 5. 자기 코어 번호를 알 수 있어야 한다. 시작할 때는 레지스터 하나를 읽는다. 그다음에는 같은 레지스터를 읽거나, 그것이 느리거나 불확실하면 지금 쓰는 핸들러 스택의 주소로 안다 (`KW_SOC_CORE_ID_FROM_MSP`).
 6. 0번이 아닌 코어는 리셋 뒤에 ROM이나 이 이미지의 시작 코드에서 기다린다. 펌웨어는 데이터 RAM의 맨 앞에 있는 공유 블록(`kw/boot_share.h`)의 문으로 하나씩 풀어 준다. 이전 부팅이 RAM에 남긴 값으로는 풀리지 않는다. 기다리는 코어가 몇인지는 ROM이 같은 블록에 적어 둔 정보로 안다 (`kw/boot.h`). 그 정보가 없으면(디버거로 올렸을 때) 0번 코어만 돈다. 그런 ROM이 없는 칩의 펌웨어는 `KW_CFG_BOOT=0`으로 빌드한다.
@@ -83,7 +83,7 @@ third_party/tlsf/       TLSF 힙 엔진, mattconte/tlsf v3.2 (외부 코드, BSD
 third_party/qemu-kw-emu-m3/  QEMU용 16코어 머신 소스와 패치 (GPL-2.0-or-later, 펌웨어에 들어가지 않음)
 arch/common/            링커 스크립트 틀(image.ld.in), 원자 연산과 코어 간 락 (kw_atomic_emul.c, kw_swlock.c, kw_synclock.c),
                         다른 코어 시작(kw_smp_start.c)
-arch/riscv/             RISC-V(RV32, 머신 모드) 포트. 어셈블도 실행도 해 보지 못했다
+arch/riscv/             RISC-V(RV32, 머신 모드) 포트. 실물 검증 전
 soc/<칩>/               칩: soc.cmake, 하드웨어 기술(soc.dtsi), 레지스터와 훅(kw_soc.h, kw_soc_asm.inc, soc_*.c)
 boards/<보드>/          보드: board.cmake, 하드웨어 기술(board.dts), 크기 한도(budgets.conf)
 lib/libc/               이미지에 들어가는 문자열 함수와 숫자 변환(strtol), C 표준 헤더(include/)
@@ -203,6 +203,7 @@ int main(void) {
 | 분류 | 함수 | ISR에서 호출 |
 |------|------|--------------|
 | 스레드 | `kw_thread_create` `yield` `sleep` `sleep_until` `exit` `set_priority` `stack_unused` | 불가 (`create`, `set_priority` 제외) |
+| 일회성 긴급 선점 | `kw_thread_preempt_once(t)`로 준비된 스레드를 우선순위와 관계없이 최대 2ms 먼저 실행한다. 양보하면 즉시 해제한다. | 가능 |
 | 스레드 제어 | `kw_thread_suspend` `resume` `join` | `suspend`(다른 스레드), `resume` 가능 |
 | 코어 이동 | `kw_thread_set_affinity` `get_affinity` `migrate` | 가능 (다른 스레드 대상) |
 | 상태 조회 | `kw_thread_state` `get_info` `list`, `kw_cores_online` `kw_core_get_info` | 가능 |
@@ -227,7 +228,7 @@ int main(void) {
 | 트리거 ([doc/trigger.md](doc/trigger.md), `KW_CFG_TRIG`) | `kw_trig_init` `fire` `set_swap` `post` `post_in` `attach` `cancel` `frame` `done` `wait` `job_wait`, `kw_trig_txn_*` (`kw/kw_trig.h`): vsync 같은 신호의 프레임 번호에 맞춰 함수, 깨우기, 워크를 실행 | `init` `destroy` `find` `wait` `job_wait` 제외 가능 |
 | 모듈 로더용 정리 | `kw_timer_purge_range` `kw_work_purge_range` `kw_thread_scan_range` (주소 범위 안의 타이머, 작업, 스레드를 없애고 남은 것을 센다. `KW_CFG_MODULES`) | 불가 |
 
-스레드 생성 시 `affinity`로 실행 가능한 코어를 비트마스크로 지정한다 (`KW_AFFINITY_ANY`, `KW_CORE(n)`).
+스레드 생성 시 `affinity`는 후보 코어를 지정한다. `KW_AFFINITY_ANY`이면 전체 코어에서 선택한다. 아래 예제는 2번과 3번 중 한 코어에 고정된다. 선택한 코어는 `kw_thread_get_affinity(&t)`로 확인한다.
 
 ```c
 static kw_thread_t t;
@@ -284,7 +285,7 @@ static int my_uart_isr(const struct kw_device *dev)
 
 - 같은 코어: PendSV를 걸어 커널 호출 직후(ISR이면 ISR 종료 후) 전환한다.
 - 다른 코어: IPI를 보내 그 코어가 전환한다.
-- 우선순위가 **같으면** 선점하지 않고 타임 슬라이스 차례를 기다린다.
+- 같은 우선순위는 기본 1ms씩 번갈아 실행한다. 준비 스레드 하나에 `kw_thread_preempt_once()`를 요청하면 우선순위에 관계없이 한 번 먼저 실행한다. 최대 2ms이며 양보하거나 대기하면 끝난다.
 - 액터 하나는 이벤트를 끝까지 처리한다. 같은 액터에 온 이벤트는 현재 처리를 끊지 않고 큐에 쌓인다. 더 급한 **다른** 액터는 선점한다.
 - `KW_CFG_KERNEL_IRQ_PRIO`보다 급한 인터럽트에서는 kw API를 부를 수 없으므로 이벤트도 보낼 수 없다.
 
@@ -311,9 +312,9 @@ kw_thread_set_affinity(&t, KW_CORE(2) | KW_CORE(3));
 kw_thread_migrate(NULL, 5);                     /* 자기 자신: 반환 시 이미 5번 코어 */
 ```
 
-- 대상이 허용되지 않게 된 코어에서 실행 중이면 그 코어에 IPI를 보내 즉시 내려놓게 하고, 허용된 코어가 이어받는다.
-- 준비 상태면 새로 허용된 코어 중 유휴이거나 덜 급한 일을 하는 코어가 바로 가져간다.
-- 지정하지 않아도 스케줄러는 부하에 따라 스레드를 코어 사이로 옮긴다 (`migrations`로 횟수 확인).
+- 기본 정책은 생성할 때 허용한 코어 가운데 부하가 가장 낮은 코어 한 개를 선택한다. 대기, 깨우기, 양보 후에도 그 코어에서 실행한다.
+- 위의 두 번째 호출은 코어 2와 3 중 하나를 다시 선택하고 고정한다. 실행 중이던 다른 코어에서 내려와야 하면 IPI를 보낸다. `kw_thread_get_affinity()`로 배정된 비트를, 스레드 정보의 `migrations`로 실제 이동 횟수를 확인한다.
+- `KW_CFG_SMP_AUTO_MIGRATE=1`을 설정하면 허용 범위 안에서 실행 중에도 부하를 나눈다. [동작과 예제](doc/scheduling-vsync.md)에 두 정책을 정리했다.
 
 ## IPI
 
@@ -622,7 +623,7 @@ ok
 
 **SysTick이 없는 CPU** (Cortex-M0, M0+에서는 선택 사항이다): `kw_soc.h`에 `KW_SOC_HAS_SYSTICK 0`을 적고, 같은 방법으로 시스템 타이머를 잇고, 옵션 `KW_CFG_TICK_FROM_SYSTIMER=1`을 켠다. 그 장치가 틱을 만든다. 코어 하나이고 틱리스가 아닐 때만 된다.
 
-**시간**: `kw_time_us()`는 부팅 후 마이크로초를 돌려준다. 해상도는 틱 단위(기본 1ms)다.
+`kw_time_us()`는 부팅 후 마이크로초를 돌려준다. 기본 해상도는 틱 단위(1ms)다. 패킷 모드의 16코어 QEMU는 공용 가상 시계를 1µs 단위로 읽는다.
 
 **CPU 사용 시간**: 문맥 전환 때마다 코어의 사이클 카운터(Cortex-M3의 DWT)로 스레드별 실행 시간을 잰다. `kw_thread_get_info`의 `run_us`와 쉘 `ps`의 CPU-MS 열에 나온다. 실행 중인 스레드는 마지막 전환이나 슬라이스 종료 시점까지만 반영된다. SoC에 DWT가 없거나 Cortex-M0, M0+이면 0으로 나온다.
 

@@ -1,0 +1,8 @@
+/ {
+	soc {
+		vblank: config@40010080 {
+			compatible = "kw,qemu-vblank";
+			reg = <0x40010080 0x80>;
+		};
+	};
+};

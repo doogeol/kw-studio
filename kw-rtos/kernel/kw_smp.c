@@ -156,16 +156,16 @@ void kw_ipi_drain(uint32_t core)
      * worth of work, leave some thread time. Neither fast work nor CALL is masked.
      * 큐가 계속 차면 IPI와 PendSV가 끝없이 이어진다. 큐 한 개 분량을 처리한 뒤 스레드에 시간을 준다.
      * 빠른 요청과 CALL은 계속 처리한다. */
-    if (i < WAKE_BATCH) {
+    /* Four packets can also be an isolated burst. Only count batches with a backlog.
+     * 정확히 네 건으로 끝난 묶음도 있다. 다음 요청이 이미 있는 경우에만 연속 횟수를 올린다. */
+    if (i < WAKE_BATCH || !(kw_ipi_hw_status() & KW_IPI_HAS_WAKE)) {
         kw_cpus[core].ipi_batches = 0;
     } else if (++kw_cpus[core].ipi_batches == 4u) {
+        /* The first tick may already be pending at exception return.
+         * 예외에서 복귀하기 전에 첫 틱이 이미 대기 중일 수 있다. */
         kw_cpus[core].ipi_batches = 0;
-        if (kw_ipi_hw_status() & KW_IPI_HAS_WAKE) {
-            /* The first tick may already be pending at exception return.
-             * 예외에서 복귀하기 전에 첫 틱이 이미 대기 중일 수 있다. */
-            kw_cpus[core].ipi_throttled = 2;
-            return;
-        }
+        kw_cpus[core].ipi_throttled = 2;
+        return;
     }
 #endif
     kw_ipi_hw_mask(0);

@@ -86,7 +86,7 @@ def words(path):
         return f.read().split('\n')[:-1]
 
 
-def plant(tree, compiler, row, fpu, out):
+def plant(tree, compiler, row, fpu, out, *, wrapper=None):
     """Links the image of a row with its defect; returns the new ELF file."""
     _, image, file, old, new, _ = row
     if file == 'V7M-INTEGER':                   # the two forms of the switch have one line each for these registers
@@ -104,7 +104,10 @@ def plant(tree, compiler, row, fpu, out):
         f.write(text.replace(old, new))
     flags = [w for w in words(os.path.join(folder, 'cflags.txt'))]
     beside = ['-I' + os.path.join(ROOT, os.path.dirname(file))]
-    must([compiler, *flags, *beside, '-Wno-unused', '-Wno-type-limits', '-c', source, '-o', source + '.o'])
+    # Resolve the wrapper's quoted include in this directory, beside the patched source.
+    # 관찰 코드가 임시 폴더의 수정된 소스를 포함하도록 같은 폴더에 둔다.
+    unit = shutil.copyfile(wrapper, os.path.join(out, 'watch.c')) if wrapper else source
+    must([compiler, *flags, *beside, '-Wno-unused', '-Wno-type-limits', '-c', unit, '-o', source + '.o'])
     objects = words(os.path.join(folder, 'objects.txt'))
     changed = [source + '.o' if o.endswith(f'/{file}.obj') else o if os.path.isabs(o) else os.path.join(tree, o) for o in objects]
     if changed.count(source + '.o') != 1:

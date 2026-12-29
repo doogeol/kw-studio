@@ -109,7 +109,7 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `ref_m3_q` | `kwref_arm_m3` | `cortex-m3` | 2 | 파생 예: SPI 컨트롤러 두 종류에 플래시가 하나씩 |
 | `ref_m4f` | `kwref_arm` | `cortex-m4f` (또는 `cortex-m4`) | 2 | 예제 |
 | `ref_m7f` | `kwref_arm` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 2 | 예제 |
-| `ref_rv32` | `kwref_rv32` | `rv32imc` | 2 | 예제의 문법 검사만. 포트를 어셈블하거나 실행해 본 적이 없다. 이름을 적을 때만 빌드한다 |
+| `ref_rv32` | `kwref_rv32` | `rv32imc` | 2 | 실험용 보드로 실제 칩 검증 전이다. 이름을 적을 때만 빌드한다 |
 
 `ref_*` 보드의 주소, 메모리 크기, 인터럽트 번호는 모두 **임시 값**이다. 그 이미지는 어떤 칩에서도 돌지 않는다. 그래서 구성할 때 경고가 나온다. 실제 제품을 빌드할 때는 `-DKW_ALLOW_PLACEHOLDER=OFF`를 주어 임시 보드를 거부하게 한다.
 
@@ -401,7 +401,14 @@ python3 scripts/kw release emu_m0 --image smp_demo --image-version 1 --allow-pla
 - 서명은 하지 않는다. `--sign-cmd '프로그램 {signed} {sig}' --sig-size N`을 주면 이미지마다 그 프로그램을 부른다. `{signed}`는 서명할 바이트(헤더의
   앞 124바이트와 페이로드)가 든 파일이고, 프로그램은 서명 블록 N바이트를 `{sig}`에 쓴다. 블록은 방식 번호(2바이트, 0이 아님), 데이터 길이(2바이트), 데이터 순서다.
 
-`ci/github/kw-rtos.yml`은 GitHub에서 같은 명령을 돌리는 파일이고, 아직 켜지 않았다. 켜기 전에 채울 값은 `python3 tests/tools/test_ci_file.py`가 알려 준다.
+저장소 루트의 `.github/workflows/kw-rtos.yml`은 RTOS 관련 PR과 `main` 변경에 대해 Ubuntu에서 16코어 펌웨어와 전용 QEMU를 빌드한다. 보드 설정, 패킷 깨우기, 스케줄링, 셸, VSYNC와 크기 한도를 검사한다. QEMU 시험에는 의도적으로 예전 결함을 다시 넣어 검출 여부를 확인하는 대조군도 포함된다.
+
+`kw-rtos`에서 같은 검사를 실행하려면 다음 두 명령을 쓴다. 크기 비교표와 시험 기록은 각각 `build/headroom.md`와 `build/qemu16.log`에 남는다.
+
+```sh
+python3 scripts/kw build qemu_m3_c16
+./ci/github/qemu16.sh verify
+```
 
 ## 이미지가 무엇인지 알아내기
 
@@ -761,7 +768,14 @@ cmake --build build/myboard --target smp_demo
 
 ## 확인한 환경
 
-macOS, CMake 3.30, Unix Makefiles와 Ninja 1.13, Apple clang, Python 3.12에서 돌려 보았다. Linux, RISC-V GCC에서는 아직 돌려 보지 않았다.
+macOS, CMake 3.30, Unix Makefiles와 Ninja 1.13, Apple clang, Python 3.12에서 돌려 보았다. `ref_rv32`는 xPack RISC-V GCC 15.2로 `native`, `port_conf`, `port_drv`, `smp_demo`, `smp_demo_lto`를 링크했다. 이 보드의 메모리 배치와 주변 장치는 예시이며 실물에서는 확인하지 않았다.
+
+RISC-V GCC와 Python용 Unicorn 2.1.4가 있으면 다음 명령으로 실제로 생성한 바이너리를 확인할 수 있다. 첫 하트의 진입점, 초기 데이터 복사, BSS와 공유 영역 초기화, 핸들러 스택, 트랩 벡터를 검사하고 `main()` 진입에서 멈춘다. 보조 하트와 주변 장치는 이 시험 범위에 포함되지 않는다.
+
+```sh
+python3 -B scripts/kw build ref_rv32
+python3 -B tests/emu/emu_rv_reset.py build/ref_rv32/images/*/*.elf
+```
 
 `arm-none-eabi-gcc`는 다음 여섯 버전이다 (2026-12-26). 10.3.1과 11.3.1은 xPack, 나머지는 Arm의 배포판이다.
 

@@ -399,6 +399,13 @@ void     kw_soc_vector_remap(const void *table);
  *           `sp`는 실행 중인 스레드의 저장된 문맥이다. 불러올 문맥을 반환한다. 전환 핸들러에서만 호출한다.
  */
 void *kw_sched_swap(void *sp);
+#if KW_CFG_NUM_CORES > 1 && !KW_CFG_SMP_AUTO_MIGRATE
+/**
+ * \~english @brief Reassign boot threads whose chosen core did not start. Boot core only, before scheduling.
+ * \~korean  @brief 선택한 코어가 시작하지 못한 스레드를 다시 배치한다. 스케줄링 전 부트 코어에서만 호출한다.
+ */
+void kw_sched_boot_mask(uint32_t started);
+#endif
 /**
  * \~english @brief First function of every thread: runs its entry and ends the thread when that returns.
  * \~korean  @brief 모든 스레드의 첫 함수다.

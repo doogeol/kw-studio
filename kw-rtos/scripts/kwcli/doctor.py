@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 
 import kwbuild
 
@@ -70,6 +71,15 @@ def examine(ctx):
                 state = 'FRONT END ONLY'
             need.append('RISC-V GCC')
         states[board.name] = ('NOT BUILT' if need and state == 'OK' else state, 'no ' + ', '.join(need) if need else '')
+    # A supplied emulator bypasses the on-demand build. Probe it without fetching any sources.
+    # 지정한 실행 파일을 사용하면 자동 빌드를 건너뛴다. 소스 다운로드 없이 기능을 확인한다.
+    override = os.environ.get('KW_QEMU_SMP')
+    if override and states.get('qemu_m3_c16', (None,))[0] == 'OK':
+        import kwqemu_build
+        try:
+            kwqemu_build.check_machine(override)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            states['qemu_m3_c16'] = ('RUNNER ERROR', f'KW_QEMU_SMP: {error}')
     host = missing + ([] if tools['cc']['ok'] else ['cc'])
     return {'tools': tools, 'host': 'no ' + ', '.join(host) if host else '', 'boards': states}
 

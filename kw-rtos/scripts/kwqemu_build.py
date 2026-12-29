@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare kw-emu-m3 for kw run and check-qemu. The first build fetches a pinned QEMU from Git.
 
-  kwqemu_build.py [--jobs N] [--dir DIR] [--tarball FILE]
+  kwqemu_build.py [--jobs N] [--dir DIR] [--tarball FILE] [--legacy | --frame-irq | --vblank]
 
 The default tree is build/kwqemu. With --dir, also install under DIR/install for standalone use.
 --tarball accepts the original QEMU release archive for an offline source tree. See doc/qemu-smp.md.
@@ -12,6 +12,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -102,14 +103,54 @@ def customize(source):
                 raise ValueError(f'{dest}: unexpected link to {dest.resolve()}')
 
 
-def check_machine(executable):
+def check_machine(executable, *, packet=True, frame=False, vblank=False):
     machines = subprocess.check_output([executable, '-M', 'help'], text=True, timeout=60)
     if not re.search(rf'^{MACHINE}\s', machines, re.M):
         raise ValueError(f'{executable} does not support {MACHINE}')
+    props = subprocess.check_output([executable, '-M', f'{MACHINE},help'], text=True, timeout=60)
+    supported = set(re.findall(r'^\s*([\w-]+)=<bool>(?=\s|$)', props, re.M))
+    required = ['ipi-ack']
+    if packet or frame or vblank:
+        required.append('ipi-packet')
+    if frame or vblank:
+        required.append('frame-irq')
+    if vblank:
+        required.append('vblank')
+    for name in required:
+        if name not in supported:
+            raise ValueError(f'{executable}: {MACHINE} lacks {name}. Unset KW_QEMU_SMP to build the in-tree machine')
     return str(executable)
 
 
-def build(top, jobs, archive=None, install=False):
+def configure(out, source, prefix):
+    """Keep the full configure output, including the failing mkvenv subprocess and its stderr."""
+    # kw itself runs on 3.11. QEMU 11.2 needs >= 3.12 and searches versioned
+    # interpreters too. Never force a 3.11 kw launcher on its configure script.
+    # kw는 3.11에서도 동작한다. QEMU는 3.12 이상이 필요하므로 이때는 자체 검색을 허용한다.
+    python = os.environ.get('PYTHON') or (sys.executable if sys.version_info >= (3, 12) else None)
+    log = out / 'kw-configure.log'
+    cmd = [source / 'configure', f'--prefix={prefix}', *OPTIONS]
+    if python:
+        python = shutil.which(python) or python
+        cmd.append(f'--python={python}')
+    with log.open('wb') as f:
+        result = subprocess.run(cmd, cwd=out, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
+    details = log.read_text(errors='replace')
+    print(details, file=sys.stderr, end='')
+    if result.returncode:
+        if 'venv creation' in details.lower() or 'ensurepip' in details.lower() or "No module named 'venv'" in details:
+            selected = re.search(r"^python determined to be '(.+)'$", details, re.M)
+            python = selected[1] if selected else python or 'python3.12'
+            probe = shlex.join([python, '-B', str(source / 'python/scripts/mkvenv.py'), 'create'])
+            print(f'kwqemu: Python {python}. Test venv creation in a fresh directory with:\n'
+                  f'  {probe} "$(mktemp -d)/pyvenv"\n'
+                  'Check venv and ensurepip for this interpreter (python3-venv on Debian/Ubuntu). '
+                  'Set PYTHON to select another interpreter.', file=sys.stderr)
+            raise ValueError(f'mkvenv.py failed with {python}. See {log}')
+        raise ValueError(f'configure exited with {result.returncode}. See {log}')
+
+
+def build(top, jobs, archive=None, install=False, *, packet=True, frame=False, vblank=False):
     top.mkdir(parents=True, exist_ok=True)
     with (top / 'build.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -118,12 +159,12 @@ def build(top, jobs, archive=None, install=False):
         out, prefix = top / 'build', top / 'install'
         out.mkdir(exist_ok=True)
         if not (out / 'build.ninja').exists():
-            run(out, source / 'configure', f'--prefix={prefix}', *OPTIONS)
+            configure(out, source, prefix)
         run(out, 'ninja', '--quiet', f'-j{jobs}', 'install' if install else 'qemu-system-arm')
-        return check_machine((prefix / 'bin' if install else out) / 'qemu-system-arm')
+        return check_machine((prefix / 'bin' if install else out) / 'qemu-system-arm', packet=packet, frame=frame, vblank=vblank)
 
 
-def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True):
+def resolve(top=DEFAULT, jobs=None, archive=None, install=False, *, smp=True, packet=True, frame=False, vblank=False):
     try:
         if not smp and not (top / 'build' / 'qemu-system-arm').exists():
             system = shutil.which('qemu-system-arm')
@@ -131,8 +172,15 @@ def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True):
                 return system
         override = os.environ.get('KW_QEMU_SMP') if smp else None
         if override and not install and not archive:
-            return check_machine(override)
-        return build(top, jobs, archive, install)
+            return check_machine(override, packet=packet, frame=frame, vblank=vblank)
+        # A first run can build QEMU as well. Keep the configured job limit for this nested build.
+        # 첫 실행 시 QEMU도 빌드할 수 있으므로, 이때도 사용자가 지정한 병렬 작업 수를 넘지 않는다.
+        if jobs is None:
+            limit = os.environ.get('CMAKE_BUILD_PARALLEL_LEVEL')
+            jobs = min(JOBS, int(limit)) if limit else JOBS
+        if jobs < 1:
+            raise ValueError('QEMU build jobs must be positive (check CMAKE_BUILD_PARALLEL_LEVEL or --jobs)')
+        return build(top, jobs, archive, install, packet=packet, frame=frame, vblank=vblank)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'kwqemu: {error} (see doc/qemu-smp.md)', file=sys.stderr)
         sys.exit(1)
@@ -142,16 +190,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--dir', type=Path)
     parser.add_argument('--tarball', type=Path)
-    parser.add_argument('--jobs', type=int, default=JOBS)
+    parser.add_argument('--jobs', type=int, help='override the default of half the CPUs capped by CMAKE_BUILD_PARALLEL_LEVEL')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--legacy', action='store_true', help='require only the original 32-line interrupt interface')
+    mode.add_argument('--frame-irq', action='store_true', help='also require the frame timers and VSYNC latch')
+    mode.add_argument('--vblank', action='store_true', help='also require the timed display register bank')
     args = parser.parse_args()
-    if args.jobs < 1:
+    if args.jobs is not None and args.jobs < 1:
         parser.error('--jobs must be positive')
     top = args.dir.resolve() if args.dir else DEFAULT
     archive = args.tarball
     cached = top / (NAME + '.tar.xz')
     if args.dir and not archive and cached.exists():
         archive = cached
-    print(resolve(top, args.jobs, archive.resolve() if archive else None, bool(args.dir)))
+    print(resolve(top, args.jobs, archive.resolve() if archive else None, bool(args.dir),
+                  packet=not args.legacy, frame=args.frame_irq, vblank=args.vblank))
 
 
 if __name__ == '__main__':

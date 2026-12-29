@@ -62,8 +62,7 @@ function(kw_doc_snippet name)
     set(pin PIN ${KW_PINS_ONE_CORE})
   endif()
   if("emu_m0" IN_LIST KW_SOC_CHAIN)
-    set(emu KW_CFG_CPU_HZ=6000000)                   # a tick every 6000 cycles: the simulator is slower than a chip
-                                                     # 시뮬레이터가 칩보다 느려 6000사이클마다 틱을 발생시킨다.
+    set(emu KW_CFG_CPU_HZ=150000000)                 # 150000 cycles per tick / 1틱당 150000사이클
   elseif(KW_RUNNER_RUN MATCHES "-M (mps2-[a-z0-9]+)")
     set(machine ${CMAKE_MATCH_1})
   else()

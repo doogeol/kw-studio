@@ -3,6 +3,8 @@
 # 트리거(kw/kw_trig.h)를 단일 코어에서 기계어로 실행하고 멀티코어 보드에서는 코어 두 개로도 실행한다. 이미지 앞의 스텁과 실행기는
 # ../kernel의 것을 쓴다.
 get_property(stub GLOBAL PROPERTY KW_EMU_STUB)
+set(trig_hz 150000000)
+set(trig_cpu KW_CFG_CPU_HZ=${trig_hz})
 
 # trig_image(<name> <source> <number of cores> [<option>=<value>...])
 # trig_image(<이름> <소스> <코어 수> [<옵션>=<값>...])
@@ -14,7 +16,7 @@ function(trig_image name source cores)
     set(more PIN KW_CFG_NUM_CORES=${cores})
   endif()
   kw_add_image(${name} COMPONENTS kernel work trig arch arch_kernel arch_common soc boot libc crc SOURCES ${source}
-    CONFIG KW_CFG_TRIG=1 KW_CFG_DRIVER_MODEL=0 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=512 ${ARGN} ${more})
+    CONFIG KW_CFG_TRIG=1 KW_CFG_DRIVER_MODEL=0 KW_CFG_PRIO_LEVELS=16 ${trig_cpu} KW_CFG_HANDLER_STACK_SIZE=512 ${ARGN} ${more})
 endfunction()
 
 set(cores 1)
@@ -50,7 +52,7 @@ function(soft_image name source cores)
     set(pin KW_CFG_NUM_CORES=${cores})
   endif()
   kw_add_image(${name} COMPONENTS kernel work trig arch arch_kernel arch_common soc boot libc crc SOURCES ${source}
-    CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024 ${A_CONFIG}
+    CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 ${trig_cpu} KW_CFG_HANDLER_STACK_SIZE=1024 ${A_CONFIG}
     PIN ${pin} DT_OVERLAYS ${A_UNPARSED_ARGUMENTS})
 endfunction()
 
@@ -59,9 +61,13 @@ if(KW_BOARD STREQUAL "emu_m3_s")            # three bits of priority, and nobody
                                             # 우선순위는 3비트이고 프로세서 간 인터럽트는 쓰지 않는다
   set(least least.overlay.dts)
 endif()
+set(soft_steps 60000000)
 set(expect failed_at:0,order_frames:100,sem_runs:100,nested:90,drops:90,lates:30,sets:60,overruns:90,wait_runs:100)
 if(KW_BOARD MATCHES "^emu_m3")              # with a cycle counter
                                             # 사이클 카운터 포함
+  # Three ticks per frame plus setup. In lockstep every core advances together.
+  # 프레임당 최대 세 틱과 초기화 시간을 합산한다. 동기 실행에서 모든 코어가 함께 전진한다.
+  math(EXPR soft_steps "(200 * 3 + 32) * (${trig_hz} / 1000)")
   string(APPEND expect ,tick_frames:200,ticks_held:+)
 endif()
 set(gaps 3000 4000 7000)                    # steps of all cores of the chip; below, two slow cores rarely start one entry of a frame in time
@@ -79,7 +85,8 @@ endif()
 foreach(n ${cores})
   soft_image(trig_soft_${n} soft.c ${n} trig.overlay.dts ${least})
   add_test(NAME emu.trig_soft_${n}
-    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kernel/run_checks.py ${stub} $<TARGET_FILE:trig_soft_${n}.elf> expect=${expect})
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kernel/run_checks.py ${stub} $<TARGET_FILE:trig_soft_${n}.elf>
+            steps=${soft_steps} expect=${expect})
   soft_image(trig_soft_any_${n} soft_any.c ${n} trig.overlay.dts ${least})
   foreach(gap ${gaps})
     add_test(NAME emu.trig_soft_any_${n}_${gap}
@@ -124,7 +131,7 @@ foreach(n ${cores})
     set(pin KW_CFG_NUM_CORES=${n})
   endif()
   kw_add_image(trigmod_${n} COMPONENTS kernel work trig arch arch_kernel arch_common soc boot libc libgcc crc module trigmod_app
-    CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_MODULES=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
+    CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_MODULES=1 KW_CFG_PRIO_LEVELS=16 ${trig_cpu} KW_CFG_HANDLER_STACK_SIZE=1024
     PIN ${pin} DT_OVERLAYS trig.overlay.dts ${least} EXPORTS ALL)
 endforeach()
 # The module files are built once, for the firmware with one core, and loaded by both.

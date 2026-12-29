@@ -1,6 +1,6 @@
-/* kw-rtos, RV32: entry of the image, trap table, parking of the other cores. NEVER ASSEMBLED, NEVER RUN on a CPU:
+/* kw-rtos, RV32: entry of the image, trap table, parking of the other cores.
  * tests/emu/test_riscv.py interprets the text.
- * kw-rtos RV32 이미지 진입, 트랩 테이블, 다른 코어 대기를 처리한다. 어셈블한 적도 CPU에서 실행한 적도 없다.
+ * kw-rtos RV32 이미지 진입, 트랩 테이블, 다른 코어 대기를 처리한다.
  * tests/emu/test_riscv.py가 텍스트를 해석한다. */
 #include <kw/kw_arch.h>
 #include <kw/boot_share.h>
@@ -26,6 +26,7 @@ kw_rv_trap_table:                       # 32 jumps of 4 bytes: serves cores that
  * 앞 단계를 실행한 코어 0이 인터럽트를 마스킹한 머신 모드로 진입한다. 이미지 자체에서 시작하는 칩은 모든 코어가 진입한다. 아직
  * 스택은 없고 레지스터의 기존 값은 쓰지 않는다. */
     .section .text.kw_reset, "ax", @progbits
+    .balign 4                          # boot contract, even with compressed instructions / 압축 명령 사용 시에도 진입 주소는 4바이트 정렬
     .global kw_reset
     .type kw_reset, @function
 kw_reset:

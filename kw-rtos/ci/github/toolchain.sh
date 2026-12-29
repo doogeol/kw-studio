@@ -1,17 +1,17 @@
 #!/bin/sh
 # Fetches the Arm GNU toolchain for the job of kw-rtos.yml, compares its SHA-256 and adds it to the PATH of the next steps.
-# To enable: put the SHA-256 that Arm publishes beside the archive in the place of PIN-ME. Until then nothing is fetched.
-# kw-rtos.yml 작업용 Arm GNU 툴체인을 받아 SHA-256을 비교하고 이후 단계의 PATH에 넣는다. 사용하려면 Arm이 압축 파일과 함께 공개한
-# SHA-256을 PIN-ME 자리에 넣는다. 그 전에는 아무것도 받지 않는다.
+# Arm publishes the checksum at the URL of the archive followed by .sha256asc.
+# Arm이 배포하는 압축 파일의 .sha256asc와 대조한 뒤에만 압축을 푼다.
 #
 #   toolchain.sh [DIRECTORY]      where the toolchain goes; default: $RUNNER_TEMP/toolchain
 # toolchain.sh [DIRECTORY]에서 DIRECTORY는 툴체인을 둘 곳이다. 기본값은 $RUNNER_TEMP/toolchain이다.
 set -eu
 version=13.3.rel1
-sha256=PIN-ME-64-hex-digits
+sha256=95c011cee430e64dd6087c75c800f04b9c49832cc1000127a92a97f9c8d83af4
 name=arm-gnu-toolchain-$version-x86_64-arm-none-eabi
 url=https://developer.arm.com/-/media/Files/downloads/gnu/$version/binrel/$name.tar.xz
 
+[ "${#sha256}" -eq 64 ] || { echo "toolchain.sh: error: SHA-256 is not filled in" >&2; exit 2; }
 case $sha256 in
 *[!0-9a-f]*)
     echo "toolchain.sh: error: the SHA-256 of $name.tar.xz is not filled in" >&2

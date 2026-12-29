@@ -43,6 +43,19 @@ class Doctor(SmallTree):
         self.assertFalse(found['tools']['ninja']['ok'])                 # no loss: make is there
             # make가 있으므로 빠지는 기능이 없다.
 
+    def test_override_needs_packet_mailboxes(self):
+        self.board('qemu_m3_c16', 'set(KW_BOARD_BASE base)\n')
+        env = environment(PATH=self.path('bin'), KW_QEMU_SMP=self.path('bin/custom'))
+        for ok in (False, True):
+            props = 'ipi-ack=<bool>\n' + ('ipi-packet=<bool>\n' if ok else '')
+            self.program('custom', f'import sys\nprint("kw-emu-m3 machine" if sys.argv[-1] == "help" else {props!r})')
+            r = kw('-C', self.tree, 'doctor', '--json', '--require', 'qemu_m3_c16', cwd=self.tree, env=env)
+            self.expect(r, 0 if ok else 1)
+            board = json.loads(r.stdout)['boards']['qemu_m3_c16']
+            self.assertEqual(board['state'], 'OK' if ok else 'RUNNER ERROR')
+            if not ok:
+                self.assertIn('ipi-packet', board['reason'])
+
     def test_no_arm_compiler(self):
         os.unlink(self.path('bin/arm-none-eabi-gcc'))
         self.assertEqual(self.states(self.doctor())['child'], 'NOT BUILT')

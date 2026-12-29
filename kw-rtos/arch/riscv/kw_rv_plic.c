@@ -1,10 +1,9 @@
 /* kw-rtos, RV32: device interrupt lines through a PLIC (RISC-V PLIC specification 1.0.0), all taken by core
  * KW_CFG_IRQ_CORE. Line n is source n. The levels of the devicetree, 0 = most urgent, become the priorities
- * KW_DT_IRQ_PRIO_LEVELS .. 1: priority 0 means "never" to a PLIC. Never compiled for the target: a compiler front end has
- * checked it.
+ * KW_DT_IRQ_PRIO_LEVELS .. 1: priority 0 means "never" to a PLIC.
  * kw-rtos RV32에서 PLIC(RISC-V PLIC 규격 1.0.0)를 통해 장치 인터럽트 라인을 처리하며 KW_CFG_IRQ_CORE 코어가 전부 받는다. 라인
  * n은 소스 n이다. 0이 가장 긴급한 devicetree 레벨을 KW_DT_IRQ_PRIO_LEVELS부터 1까지의 우선순위로 바꾼다. PLIC에서 우선순위 0은
- * 절대 받지 않는다는 뜻이다. 타깃용으로 컴파일한 적은 없으며 컴파일러 프런트엔드로 검사했다. */
+ * 절대 받지 않는다는 뜻이다. */
 #include "kw_internal.h"
 
 #define RV_REG(addr) (*(volatile uint32_t *)(uintptr_t)(addr))

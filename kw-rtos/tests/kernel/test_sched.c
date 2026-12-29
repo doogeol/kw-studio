@@ -4,6 +4,10 @@
  * kernel, so it includes the internal header.
  * kw-rtos 코어별 실행 큐의 스케줄러 테스트다. 전체 우선순위 보장, 쉬던 스레드의 코어 유지(지역성), 서로 다른 코어에서 같은
  * 우선순위인 스레드 간 공정한 시간 배분을 확인한다. 커널 내부를 살펴보므로 내부 헤더를 포함한다. */
+#include <kw/cpu_kind.h>
+#if KW_CPU_KIND == KW_CPU_KIND_HOST
+#include <unistd.h>
+#endif
 #include "kw_test.h"
 #include "kw_internal.h"
 #include <kw/kw_fault.h>
@@ -939,9 +943,16 @@ static void hold_core(void *arg)
 {
     (void)arg;
     TO(held, 1);
-    while (!stop)
-        (void)kw_tick_get();                /* on the host a thread can be preempted only in a call
-                                             * 호스트에서는 호출 안에서만 스레드를 선점할 수 있다 */
+    /* Keep the RTOS core occupied. Only the host pthread pauses between preemption points, so a busy
+     * poller on every core cannot crowd the simulated tick source out of the host CPU.
+     * RTOS 코어는 계속 점유한다. 호스트 스레드만 선점 지점 사이에 잠깐 쉬어, 각 코어의 폴링이
+     * 모의 틱 발생 스레드의 실행까지 막지 않게 한다. */
+    while (!stop) {
+        (void)kw_tick_get();
+#if KW_CPU_KIND == KW_CPU_KIND_HOST
+        usleep(20);
+#endif
+    }
 }
 
 static void mark(void *arg) { TO(*(uint32_t *)arg, 1); }
@@ -1055,21 +1066,26 @@ static void test_tick_counters(void)
     (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
 }
 
-/* kw_thread_state() reads the state and nothing else: here the stack that it must not search is not there.
- * kw_thread_state()는 상태만 읽는다. 검색하면 안 되는 스택을 여기서는 아예 두지 않는다. */
 static void test_state_only(void)
 {
+    /* A waiter can report BLOCKED before its old core checks the stack on switch-out.
+     * Only a private thread object may have an unreadable stack in this test.
+     * 대기 스레드가 BLOCKED로 보인 뒤에도 원래 코어에서 전환 중 스택을 검사할 수 있다.
+     * 읽을 수 없는 스택은 스케줄러에 등록하지 않은 시험 객체에만 지정한다. */
+    kw_thread_t probe = {
+        .state = KW_ST_BLOCKED, .cpu = KW_CPU_NONE, .waitq = &churn_sem.waitq,
+        .stack_base = (uint32_t *)(uintptr_t)16, .stack_size = sizeof(stk[0])
+    };
     kw_thread_t *t;
-    uint32_t *base;
 
     kw_sem_init(&churn_sem, 0, 0);
     t = start(take_once, NULL, 9, KW_AFFINITY_ANY);
     while (kw_thread_state(t) != KW_THREAD_BLOCKED)
         kw_thread_sleep(1);
-    base = t->stack_base;
-    t->stack_base = (uint32_t *)(uintptr_t)16;
+    CHECK(kw_thread_state(&probe) == KW_THREAD_BLOCKED);
+    probe.waitq = NULL;
+    CHECK(kw_thread_state(&probe) == KW_THREAD_SLEEPING);
     CHECK(kw_thread_state(t) == KW_THREAD_BLOCKED);
-    t->stack_base = base;
     kw_sem_give(&churn_sem);
     join_all();
     CHECK(kw_thread_state(t) == KW_ST_DEAD && kw_thread_state(NULL) == KW_THREAD_INACTIVE);

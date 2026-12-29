@@ -17,6 +17,8 @@
                     every element that the array has; + means "not 0", <n and >n a comparison
     text=<text>[|<text>...]  what the console must show, in this order
     command=<line>  send one shell command after the first prompt
+    abba=<array>:<A>:<B>[:<limit>]  summarize four blocks of latency samples in A-B-B-A order (us).
+                    Fail if either p99 is greater than the optional limit.
     limit=<s>       seconds that a run may take, default 120
     ack=yes         the SMP block keeps a request until its core takes it back (KW_SOC_EMU_IPI_ACK)
 
@@ -31,6 +33,8 @@ import os
 import re
 import signal
 import socket
+import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -44,7 +48,7 @@ from run_qemu import Image, compare                                             
 from kwqemu_build import MACHINE, resolve as find_qemu                           # noqa: E402
 
 STUB = os.path.join(ROOT, 'tests', 'target', 'kernel', 'stub.S')
-NAMES = ('mode', 'shift', 'repeat', 'seconds', 'exit', 'expect', 'text', 'limit', 'ack', 'command')
+NAMES = ('mode', 'shift', 'repeat', 'seconds', 'exit', 'expect', 'text', 'limit', 'ack', 'command', 'abba')
 
 
 def make_stub(folder):
@@ -54,12 +58,43 @@ def make_stub(folder):
     return out
 
 
+def check_wiring(image):
+    """Catch stale ELFs generated before kwdt checked the QEMU-specific compatibles."""
+    facts = image.facts
+    base = facts.get('KW_DT_IPI_REG_BASE', 0)
+    if base != 0x40001000:
+        raise ValueError(f'{image.name}: {MACHINE} IPI at 0x40001000, image uses {base:#010x}')
+    if any(name in facts for name in ('KW_DT_VSYNC_IRQ', 'KW_DT_CAPTURE_IRQ', 'KW_DT_VBLANK_REG_BASE')):
+        if 'KW_DT_IPI_IRQ_COUNT' not in facts or image.options['NUM_CORES'] != 16 or not image.options.get('IRQ_AFFINITY'):
+            raise ValueError(f'{image.name}: frame-irq needs 16 cores, packet IPI and IRQ affinity')
+        for label, addr, line in (('VSYNC', 0x40010000, 3), ('CAPTURE', 0x40010040, 11)):
+            prefix = f'KW_DT_{label}_'
+            if (facts.get(prefix + 'REG_BASE'), facts.get(prefix + 'REG_SIZE'), facts.get(prefix + 'IRQ')) != (addr, 64, line):
+                raise ValueError(f'{image.name}: {label} needs 64 bytes at {addr:#010x} and IRQ {line}')
+        if 'KW_DT_VBLANK_REG_BASE' in facts and (
+                facts['KW_DT_VBLANK_REG_BASE'], facts.get('KW_DT_VBLANK_REG_SIZE')) != (0x40010080, 128):
+            raise ValueError(f'{image.name}: VBLANK needs 128 bytes at 0x40010080')
+    generated = os.path.join(os.path.dirname(image.load), 'gen', 'devicetree_generated.h')
+    if os.path.exists(generated):
+        with open(generated, encoding='utf-8') as f:
+            match = re.search(r'^#define KW_DT_EMU_CONSOLE_IRQ\s+(\d+)', f.read(), re.M)
+        if match:
+            line = int(match[1])
+            cpu = line % image.options['NUM_CORES'] if image.options.get('IRQ_AFFINITY') else image.options.get('IRQ_CORE', 0)
+            if line or cpu:
+                raise ValueError(f'{image.name}: {MACHINE} console IRQ 0 on CPU 0, image uses IRQ {line} on CPU {cpu}')
+
+
 def command(qemu, image, stub, options, shift):
     facts = image.facts
     machine = (f'{MACHINE},code-ram-size={facts["KW_DT_CODE_RAM_SIZE"]},data-ram-size={facts["KW_DT_DATA_RAM_SIZE"]},'
                f'cpu-hz={image.options["CPU_HZ"]},ipi-irq={facts["KW_DT_IPI_IRQ"]},ipi-ack={"on" if options.get("ack") == "yes" else "off"}')
     if 'KW_DT_IPI_IRQ_COUNT' in facts:
         machine += ',ipi-packet=on'
+    if 'KW_DT_VSYNC_IRQ' in facts:
+        machine += ',frame-irq=on'
+    if 'KW_DT_VBLANK_REG_BASE' in facts:
+        machine += ',vblank=on'
     mode = ['-icount', f'shift={shift},sleep=off', '-accel', 'tcg'] if options.get('mode') == 'icount' else \
         ['-accel', 'tcg,thread=multi']
     # A core that the image does not know would wait in the stub for ever and keep a processor of this computer busy.
@@ -170,6 +205,30 @@ def find_all(text, parts):
     return None
 
 
+def latency(image, spec, ram, wrong, seen):
+    """Merge the outer and inner blocks separately. Percentiles use nearest rank."""
+    match = re.fullmatch(r'(\w+):(\w+):(\w+)(?::(\d+))?', spec)
+    if not match:
+        wrong.append(f'invalid abba={spec}')
+        return
+    name, a, b, limit = match.groups()
+    at, size = image.elf.symbol(name), image.elf.sizes.get(name, 0)
+    base = image.facts['KW_DT_DATA_RAM_BASE']
+    if at is None or not size or size % 16 or not ram or at < base or at + size > base + len(ram):
+        wrong.append(f'{name}: need four complete blocks of 32-bit samples')
+        return
+    values = struct.unpack_from(f'<{size // 4}I', ram, at - base)
+    block = size // 16
+    for label, samples in ((a, values[:block] + values[-block:]), (b, values[block:-block])):
+        data = sorted(samples)
+        n = len(data)
+        p95, p99 = (data[(p * n + 99) // 100 - 1] for p in (95, 99))
+        seen.append(f'{label} n={n} median={statistics.median(data):g} p95={p95} p99={p99} '
+                    f'max={data[-1]} us over_1ms={sum(x > 1000 for x in data)}')
+        if limit and p99 > int(limit):
+            wrong.append(f'{label} p99 {p99} us exceeds {limit} us')
+
+
 def judge(image, options, why, text, ram):
     """(what is wrong, what was seen)"""
     base, wrong, seen = image.facts['KW_DT_DATA_RAM_BASE'], [], []
@@ -185,6 +244,8 @@ def judge(image, options, why, text, ram):
     missing = find_all(text, [p for p in options.get('text', '').replace('\\n', '\n').split('|') if p])
     if missing is not None:
         wrong.append(f'{missing!r} is not in the output')
+    if 'abba' in options:
+        latency(image, options['abba'], ram, wrong, seen)
     for item in filter(None, options.get('expect', '').split(',')):
         name, index, value = re.fullmatch(r'(\w+)(?:\[(\d+|\*)\])?:(\+|[<>]?-?\w+)', item).groups()
         at = image.elf.symbol(name)
@@ -205,8 +266,14 @@ def main(args):
             options.get('mode', 'mt') not in ('mt', 'icount'):
         print(__doc__)
         return 2
-    qemu = find_qemu()
     image, bad = Image(args[0]), 0
+    try:
+        check_wiring(image)
+    except ValueError as error:
+        print(f'kwqemu: {error}', file=sys.stderr)
+        return 1
+    qemu = find_qemu(packet='KW_DT_IPI_IRQ_COUNT' in image.facts, frame='KW_DT_VSYNC_IRQ' in image.facts,
+                     vblank='KW_DT_VBLANK_REG_BASE' in image.facts)
     with tempfile.TemporaryDirectory(prefix='kwqemu-') as folder:
         stub = make_stub(folder)
         if not options:

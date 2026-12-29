@@ -878,6 +878,28 @@ class Generator:
 
     # -- checks of the whole board -------------------------------------------
     # 보드 전체 검사
+    def check_frame_devices(self):
+        """These are direct connections on kw-emu-m3. No guest code can reroute them."""
+        frames = {'vsync': (0x40010000, 3), 'capture': (0x40010040, 11)}
+        seen = set()
+        for node, specs in self.hw_irqs:
+            compat = node.props['compatible'].strings()
+            if 'kw,qemu-frame' in compat:
+                labels = set(node.labels) & frames.keys()
+                if len(labels) != 1:
+                    raise DtError("kw,qemu-frame needs one of the labels 'vsync' and 'capture'", node.loc)
+                label = labels.pop()
+                addr, irq = frames[label]
+                if self.registers(node) != [(addr, 0x40)] or [line for line, _ in specs] != [irq]:
+                    raise DtError(f"kw,qemu-frame {label} needs 64 bytes at {addr:#010x} and IRQ {irq}", node.loc)
+                seen.add(label)
+            if 'kw,qemu-vblank' in compat:
+                if 'vblank' not in node.labels or self.registers(node) != [(0x40010080, 0x80)] or specs:
+                    raise DtError("kw,qemu-vblank needs label 'vblank', 128 bytes at 0x40010080 and no IRQ", node.loc)
+                seen.add('vblank')
+        if seen and not frames.keys() <= seen:
+            raise DtError("kw,qemu-frame requires both vsync and capture", self.root.loc)
+
     def check_board(self):
         groups, lines = {}, {}
         for d in self.devices:
@@ -887,6 +909,7 @@ class Generator:
                 raise DtError("board enables both '%s' and '%s' (exclusive group '%s'): enable only one"
                               % (other.node.path(), d.node.path(), g), d.node.loc)
         self.hw_irqs = [(n, self.irq_specs(n)) for n in self.hardware]
+        self.check_frame_devices()
         for node, specs in self.hw_irqs:
             if 'kw,qemu-ipi' not in node.props['compatible'].strings():
                 continue
@@ -898,7 +921,17 @@ class Generator:
             regs = self.registers(node)
             if len(regs) != 1 or regs[0][1] < 0x300:
                 raise DtError("kw,qemu-ipi needs a register block of at least 0x300 bytes", node.loc)
+            if regs[0][0] != 0x40001000:
+                raise DtError("kw,qemu-ipi is wired at 0x40001000, got 0x%08x" % regs[0][0], node.props['reg'].loc)
             self.packet_ipi = node
+        for d in self.devices:
+            if 'kw,qemu-console' in d.binding['compatible']:
+                if len(d.regs) != 1 or d.regs[0][0] != 0x40000000 or d.regs[0][1] < 0x14:
+                    raise DtError("kw,qemu-console needs at least 0x14 bytes at 0x40000000", d.node.loc)
+                irqs = [line for line, _ in d.irqs]
+                if irqs != [0]:
+                    raise DtError(f"kw,qemu-console is wired to IRQ 0, got {irqs}",
+                                  d.node.props.get('interrupts', d.node).loc)
         for node, specs in [(d.node, d.irqs) for d in self.devices] + self.hw_irqs:
             for line, _ in specs:
                 if line in lines:

@@ -37,6 +37,13 @@
 #define KW_IPI_PACKETS 0
 #endif
 
+/* @kwopt KW_CFG_SMP_AUTO_MIGRATE bool
+ * Let idle or less busy cores pull runnable threads within their affinity mask. By default,
+ * choose a least-loaded allowed core at creation or explicit reassignment and stay on it. */
+#ifndef KW_CFG_SMP_AUTO_MIGRATE
+#define KW_CFG_SMP_AUTO_MIGRATE 0
+#endif
+
 /* @kwopt KW_CFG_PRIO_LEVELS int 4..32
  * Thread priority levels, 0 = most urgent. 8 bytes of RAM per level and core. */
 #ifndef KW_CFG_PRIO_LEVELS
@@ -60,7 +67,7 @@
  * Round-robin time slice, in ticks, of threads of equal priority. 0: no time slicing, and no code
  * for it. */
 #ifndef KW_CFG_TIME_SLICE_TICKS
-#define KW_CFG_TIME_SLICE_TICKS 10
+#define KW_CFG_TIME_SLICE_TICKS 1
 #endif
 
 /* @kwopt KW_CFG_TICKLESS bool

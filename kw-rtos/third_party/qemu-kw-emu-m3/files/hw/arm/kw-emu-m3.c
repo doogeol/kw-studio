@@ -31,6 +31,9 @@
  *                  +0x6c/+0x70 microseconds since reset (low/high),
  *                  +0x100 + (32 * destination) counters.
  *   0x40002000  lock cell   R: 1 and the cell is taken, or 0; W: frees it
+ *   0x40010000  frame-irq=on: two independent 0x40-byte frame timers
+ *               VSYNC to CPU 3 / IRQ 3, capture to CPU 11 / IRQ 11
+ *   0x40010080  vblank=on: 0x80-byte timed display register bank
  *
  * All cores leave reset together and start through the vector table at 0:
  * the program there tells them apart. Each has its own NVIC, SysTick, MPU.
@@ -61,7 +64,7 @@
 #include "system/reset.h"
 #include "system/runstate.h"
 #include "system/system.h"
-#include "target/arm/cpu-qom.h"
+#include "target/arm/cpu.h"
 
 #define KW_MAX_CORES 16
 #define KW_NUM_IRQ   32
@@ -76,6 +79,11 @@
 #define KW_CONSOLE_BASE  0x40000000
 #define KW_SMP_BASE      0x40001000
 #define KW_LOCK_BASE     0x40002000
+#define KW_FRAME_BASE    0x40010000
+#define KW_FRAME_SIZE    0x40
+#define KW_BLANK_BASE    0x40010080
+#define KW_BLANK_WORDS   8
+#define KW_BLANK_DEPTH   32
 
 #define TYPE_KW_EMU_M3_MACHINE MACHINE_TYPE_NAME("kw-emu-m3")
 OBJECT_DECLARE_SIMPLE_TYPE(KwEmuM3State, KW_EMU_M3_MACHINE)
@@ -98,6 +106,35 @@ typedef struct KwMailbox {
     unsigned head, used;
     uint32_t accepted, merged, high_water, full, wakes, calls, assertions;
 } KwMailbox;
+
+typedef struct KwBlankCommand {
+    uint32_t seq, word_ns, reg[KW_BLANK_WORDS];
+} KwBlankCommand;
+
+typedef struct KwBlankRegs {
+    KwBlankCommand queue[KW_BLANK_DEPTH];
+    uint32_t head, used, word_ns, tail_seq;
+    uint32_t hz, permille, window_ns, request, mask;
+    uint32_t shadow[KW_BLANK_WORDS], active[KW_BLANK_WORDS];
+    uint32_t committed, applied, late, invalid;
+    uint32_t start_ns, last_ns, worst_ns, worst_start_ns;
+    int64_t epoch_ns, edge_ns;
+} KwBlankRegs;
+
+typedef struct KwFrameRegs {
+    uint32_t period, remaining, pending, oldest;
+    uint32_t generated, merged, next, front, repeats;
+    uint32_t sample_time, sample_seq, sample_front, sample_repeats;
+    int64_t deadline;
+    KwBlankRegs blank;
+} KwFrameRegs;
+
+typedef struct KwFrame {
+    QEMUTimer timer;
+    qemu_irq irq;
+    KwEmuM3State *board;
+    KwFrameRegs r;
+} KwFrame;
 
 struct KwEmuM3State {
     MachineState parent_obj;
@@ -124,7 +161,11 @@ struct KwEmuM3State {
     bool taken;
 
     uint32_t cpu_hz, code_ram_size, data_ram_size, ipi_irq;
-    bool ipi_ack, ipi_packet;
+    bool ipi_ack, ipi_packet, frame_irq, vblank;
+    bool mt_yield;
+    MemoryRegion blank_mmio;
+    MemoryRegion frame_mmio[2];
+    KwFrame frame[2];
     uint32_t ready;
     int64_t reset_us;
     KwMailbox box[KW_MAX_CORES];
@@ -502,6 +543,354 @@ static const MemoryRegionOps kw_lock_ops = {
     .valid.max_access_size = 4,
 };
 
+/*
+ * Advance on the original time grid, even when an IRQ or a host vCPU is
+ * late. Also update before a guest access, so a late NEXT write cannot
+ * change a frame whose boundary passed before QEMU ran the callback.
+ * IRQ 처리나 가상 코어가 늦어져도 원래 경계를 유지한다. MMIO 접근 전에도
+ * 갱신해 늦게 제출한 버퍼가 이미 지난 경계에서 표시되지 않게 한다.
+ */
+static int64_t kw_blank_edge(const KwBlankRegs *b, uint32_t seq)
+{
+    /* Use the same origin for every edge, including non-integral periods. */
+    return b->epoch_ns + DIV_ROUND_UP((int64_t)seq * NANOSECONDS_PER_SECOND,
+                                      b->hz);
+}
+
+static void kw_blank_apply(KwFrameRegs *r, uint32_t seq, const uint32_t *reg,
+                           uint32_t start, uint32_t end)
+{
+    KwBlankRegs *b = &r->blank;
+
+    memcpy(b->active, reg, sizeof(b->active));
+    b->committed = seq;
+    b->applied++;
+    b->last_ns = end;
+    b->worst_ns = MAX(b->worst_ns, end);
+    b->worst_start_ns = MAX(b->worst_start_ns, start);
+    r->front = b->active[0];
+    r->repeats--;
+}
+
+/*
+ * A command armed before an edge runs independently of the vCPU. Its eight
+ * transfers take word_ns each. Keep the old active bank until the final
+ * transfer and reject the entire command if that would be outside blanking.
+ * Scheduled times, including completion, are on the virtual clock grid.
+ * 미리 등록한 명령은 블랭킹이 시작되면 코어와 독립적으로 동작한다. 마지막
+ * 설정 쓰기 전까지 기존 화면을 유지하고 마감에 늦으면 전부 폐기한다.
+ */
+static void kw_frame_schedule(KwFrame *f, int64_t now)
+{
+    KwFrameRegs *r = &f->r;
+    KwBlankRegs *b = &r->blank;
+
+    while (b->used) {
+        const KwBlankCommand *cmd = &b->queue[b->head];
+        uint64_t cost = (uint64_t)KW_BLANK_WORDS * cmd->word_ns;
+
+        if (cmd->seq > r->generated) {
+            break;
+        }
+        if (cost < b->window_ns) {
+            int64_t complete = kw_blank_edge(b, cmd->seq) + cost;
+
+            if (now < complete) {
+                timer_mod(&f->timer, complete);
+                return;
+            }
+            kw_blank_apply(r, cmd->seq, cmd->reg, 0, cost);
+        } else {
+            b->late++;
+        }
+        b->used--;
+        b->head = (b->head + 1) % KW_BLANK_DEPTH;
+    }
+    if (r->remaining) {
+        timer_mod(&f->timer, r->deadline);
+    } else {
+        timer_del(&f->timer);
+    }
+}
+
+static void kw_frame_advance(KwFrame *f, int64_t now)
+{
+    KwFrameRegs *r = &f->r;
+    KwBlankRegs *b = &r->blank;
+    uint32_t n;
+
+    if (!r->remaining || now < r->deadline) {
+        if (b->used && b->queue[b->head].seq <= r->generated) {
+            kw_frame_schedule(f, now);
+        }
+        return;
+    }
+    if (b->hz) {
+        uint64_t dt = now - b->epoch_ns;
+        uint64_t due = dt / NANOSECONDS_PER_SECOND * b->hz +
+            dt % NANOSECONDS_PER_SECOND * b->hz / NANOSECONDS_PER_SECOND;
+
+        n = MIN(due - r->generated, r->remaining);
+        b->edge_ns = kw_blank_edge(b, r->generated + n);
+    } else {
+        n = MIN((now - r->deadline) / (r->period * 1000LL) + 1,
+                r->remaining);
+    }
+    r->generated += n;
+    r->remaining -= n;
+    r->repeats += n;
+    if (r->next) {
+        r->front = r->next;
+        r->next = 0;
+        r->repeats--;
+    }
+    if (!r->pending) {
+        r->oldest = r->deadline / 1000 - f->board->reset_us;
+    }
+    r->merged += n - !r->pending;
+    r->pending += n;
+    qemu_set_irq(f->irq, 1);
+    if (r->remaining) {
+        if (b->hz) {
+            r->deadline = kw_blank_edge(b, r->generated + 1);
+        } else {
+            r->deadline += (int64_t)n * r->period * 1000;
+        }
+    }
+    kw_frame_schedule(f, now);
+}
+
+static void kw_frame_update(void *opaque)
+{
+    kw_frame_advance(opaque, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+}
+
+static uint64_t kw_frame_read(void *opaque, hwaddr addr, unsigned size)
+{
+    KwFrame *f = opaque;
+    KwFrameRegs *r = &f->r;
+    uint32_t pending;
+
+    kw_frame_update(f);
+    switch (addr) {
+    case 0x00:
+        return r->period;
+    case 0x04:
+        return r->remaining;
+    case 0x08:
+        /* Acknowledge and snapshot the entire group in a single access. */
+        pending = r->pending;
+        if (pending) {
+            r->sample_time = r->oldest;
+            r->sample_seq = r->generated;
+            r->sample_front = r->front;
+            r->sample_repeats = r->repeats;
+            r->pending = 0;
+            qemu_set_irq(f->irq, 0);
+        }
+        return pending;
+    case 0x0c:
+        return r->sample_time;
+    case 0x10:
+        return r->sample_seq;
+    case 0x14:
+        return r->sample_front;
+    case 0x18:
+        return r->sample_repeats;
+    case 0x1c:
+        return r->next;
+    case 0x20:
+        return r->generated;
+    case 0x24:
+        return r->merged;
+    case 0x28:
+        return r->front;
+    case 0x2c:
+        return r->repeats;
+    default:
+        return 0;
+    }
+}
+
+static void kw_frame_reset(KwFrame *f)
+{
+    timer_del(&f->timer);
+    qemu_set_irq(f->irq, 0);
+    memset(&f->r, 0, sizeof(f->r));
+}
+
+static void kw_frame_write(void *opaque, hwaddr addr, uint64_t value,
+                           unsigned size)
+{
+    KwFrame *f = opaque;
+    KwFrameRegs *r = &f->r;
+
+    kw_frame_update(f);
+    switch (addr) {
+    case 0x00:
+        if (!r->remaining && !r->pending) {
+            r->period = value;
+        }
+        break;
+    case 0x04:
+        if (!value) {
+            kw_frame_reset(f);
+        } else if (!r->remaining && !r->pending &&
+                   (r->blank.hz ? r->blank.window_ns && !r->generated
+                                : r->period != 0)) {
+            int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+
+            r->remaining = value;
+            r->blank.epoch_ns = now;
+            r->deadline = r->blank.hz ? kw_blank_edge(&r->blank, 1)
+                                      : now + r->period * 1000LL;
+            timer_mod(&f->timer, r->deadline);
+        }
+        break;
+    case 0x1c:
+        if (!r->blank.hz && !r->next && value != r->front) {
+            r->next = value;
+        }
+        break;
+    }
+}
+
+/*
+ * A single BEGIN + all eight writes + COMMIT, tagged with the VSYNC
+ * sequence, changes the active bank atomically. Measure at the actual MMIO
+ * access, never relative to IRQ entry. Late writes cannot cross an edge.
+ * VSYNC 번호로 묶은 한 세트만 한꺼번에 반영한다. IRQ 진입 시각이 아니라
+ * 실제 MMIO 처리 시각으로 검사해 늦은 설정이 다음 프레임으로 넘어가지 않는다.
+ */
+static uint64_t kw_blank_read(void *opaque, hwaddr addr, unsigned size)
+{
+    KwFrame *f = opaque;
+    KwBlankRegs *b = &f->r.blank;
+
+    kw_frame_update(f);
+    if (addr >= 0x34 && addr < 0x54) {
+        return b->active[(addr - 0x34) / 4];
+    }
+    switch (addr) {
+    case 0x00:
+        return b->hz;
+    case 0x04:
+        return b->permille;
+    case 0x08:
+        return b->window_ns;
+    case 0x30:
+        return b->committed;
+    case 0x54:
+        return b->applied;
+    case 0x58:
+        return b->late;
+    case 0x5c:
+        return b->invalid;
+    case 0x60:
+        return b->last_ns;
+    case 0x64:
+        return b->worst_ns;
+    case 0x68:
+        return b->worst_start_ns;
+    case 0x6c:
+        return b->word_ns;
+    case 0x70:
+        return b->used;
+    default:
+        return 0;
+    }
+}
+
+static void kw_blank_write(void *opaque, hwaddr addr, uint64_t value,
+                           unsigned size)
+{
+    KwFrame *f = opaque;
+    KwFrameRegs *r = &f->r;
+    KwBlankRegs *b = &r->blank;
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    int64_t elapsed;
+
+    kw_frame_advance(f, now);
+    if (addr == 0 || addr == 4) {
+        if (r->generated || r->pending || r->remaining || r->next || b->used) {
+            return;
+        }
+        if (addr == 0) {
+            b->hz = value >= 1 && value <= 1000 ? value : 0;
+        } else {
+            b->permille = value < 1000 ? value : 0;
+        }
+        b->window_ns = b->hz ? 1000000ULL * b->permille / b->hz : 0;
+        return;
+    }
+    if (!b->window_ns) {
+        return;
+    }
+    if (addr == 0x6c) {
+        b->word_ns = value;
+        return;
+    }
+    elapsed = now - b->edge_ns;
+    if (addr == 0x0c) {
+        b->request = value;
+        b->mask = 0;
+        b->start_ns = elapsed < b->window_ns && value == r->generated
+                      ? elapsed : UINT32_MAX;
+    } else if (addr >= 0x10 && addr < 0x30) {
+        unsigned index = (addr - 0x10) / 4;
+
+        b->shadow[index] = value;
+        b->mask |= 1u << index;
+    } else if (addr == 0x30 || addr == 0x70) {
+        bool queue = addr == 0x70;
+
+        if (queue ? value <= r->generated
+                  : (!r->generated || elapsed >= b->window_ns ||
+                     value != r->generated || b->start_ns == UINT32_MAX)) {
+            b->late++;
+        } else if (value != b->request || value == b->committed ||
+                   b->mask != (1u << KW_BLANK_WORDS) - 1 || !b->shadow[0]) {
+            b->invalid++;
+        } else if (queue) {
+            if (b->used == KW_BLANK_DEPTH || value <= b->tail_seq ||
+                !b->word_ns || (r->generated && !r->remaining)) {
+                b->invalid++;
+            } else {
+                unsigned tail = (b->head + b->used) % KW_BLANK_DEPTH;
+                KwBlankCommand *cmd = &b->queue[tail];
+
+                cmd->seq = value;
+                cmd->word_ns = b->word_ns;
+                memcpy(cmd->reg, b->shadow, sizeof(cmd->reg));
+                b->tail_seq = value;
+                b->used++;
+            }
+        } else if (b->tail_seq) {
+            b->invalid++; /* No direct commit in a sequenced run. */
+        } else {
+            kw_blank_apply(r, value, b->shadow, b->start_ns, elapsed);
+        }
+        b->request = 0;
+        b->mask = 0;
+    }
+}
+
+static const MemoryRegionOps kw_blank_ops = {
+    .read = kw_blank_read,
+    .write = kw_blank_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 4,
+    .valid.max_access_size = 4,
+};
+
+static const MemoryRegionOps kw_frame_ops = {
+    .read = kw_frame_read,
+    .write = kw_frame_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 4,
+    .valid.max_access_size = 4,
+};
+
 static void kw_emu_m3_reset(void *opaque)
 {
     KwEmuM3State *s = opaque;
@@ -516,6 +905,11 @@ static void kw_emu_m3_reset(void *opaque)
         s->ready = 0;
         s->reset_us = qemu_clock_get_us(QEMU_CLOCK_VIRTUAL);
         memset(s->box, 0, sizeof(s->box));
+    }
+    if (s->frame_irq) {
+        for (int i = 0; i < ARRAY_SIZE(s->frame); i++) {
+            kw_frame_reset(&s->frame[i]);
+        }
     }
     s->requests = 0;
     s->taken = false;
@@ -540,6 +934,14 @@ static void kw_emu_m3_init(MachineState *machine)
         }
     } else if (s->ipi_irq >= KW_NUM_IRQ) {
         error_report("ipi-irq must be below %d", KW_NUM_IRQ);
+        exit(1);
+    }
+    if (s->frame_irq && (!s->ipi_packet || machine->smp.cpus != KW_MAX_CORES)) {
+        error_report("frame-irq=on requires ipi-packet=on and 16 CPUs");
+        exit(1);
+    }
+    if (s->vblank && !s->frame_irq) {
+        error_report("vblank=on requires frame-irq=on");
         exit(1);
     }
     if (!s->cpu_hz) {
@@ -603,8 +1005,31 @@ static void kw_emu_m3_init(MachineState *machine)
         object_property_set_link(OBJECT(dev), "memory", OBJECT(view),
                                  &error_abort);
         sysbus_realize(SYS_BUS_DEVICE(dev), &error_fatal);
+        s->armv7m[i].cpu->mt_yield = s->mt_yield;
     }
 
+    if (s->frame_irq) {
+        static const unsigned line[] = { 3, 11 };
+        for (int i = 0; i < ARRAY_SIZE(line); i++) {
+            KwFrame *f = &s->frame[i];
+            DeviceState *cpu = DEVICE(&s->armv7m[line[i]]);
+
+            f->board = s;
+            f->irq = qdev_get_gpio_in(cpu, line[i]);
+            timer_init_ns(&f->timer, QEMU_CLOCK_VIRTUAL, kw_frame_update, f);
+            memory_region_init_io(&s->frame_mmio[i], OBJECT(s), &kw_frame_ops,
+                                  f, i ? "kw.capture" : "kw.vsync",
+                                  KW_FRAME_SIZE);
+            memory_region_add_subregion(sysmem, KW_FRAME_BASE + i * KW_FRAME_SIZE,
+                                        &s->frame_mmio[i]);
+        }
+    }
+
+    if (s->vblank) {
+        memory_region_init_io(&s->blank_mmio, OBJECT(s), &kw_blank_ops,
+                              &s->frame[0], "kw.vblank", 0x80);
+        memory_region_add_subregion(sysmem, KW_BLANK_BASE, &s->blank_mmio);
+    }
     qemu_register_reset(kw_emu_m3_reset, s);
     for (int i = 0; i < machine->smp.cpus; i++) {
         /* without a file name this only registers the reset of the core */
@@ -613,6 +1038,16 @@ static void kw_emu_m3_init(MachineState *machine)
                            i ? NULL : machine->kernel_filename,
                            KW_ROM_BASE, KW_ROM_SIZE);
     }
+}
+
+static bool kw_get_mt_yield(Object *obj, Error **errp)
+{
+    return KW_EMU_M3_MACHINE(obj)->mt_yield;
+}
+
+static void kw_set_mt_yield(Object *obj, bool value, Error **errp)
+{
+    KW_EMU_M3_MACHINE(obj)->mt_yield = value;
 }
 
 static bool kw_get_ipi_ack(Object *obj, Error **errp)
@@ -635,11 +1070,32 @@ static void kw_set_ipi_packet(Object *obj, bool value, Error **errp)
     KW_EMU_M3_MACHINE(obj)->ipi_packet = value;
 }
 
+static bool kw_get_frame_irq(Object *obj, Error **errp)
+{
+    return KW_EMU_M3_MACHINE(obj)->frame_irq;
+}
+
+static void kw_set_frame_irq(Object *obj, bool value, Error **errp)
+{
+    KW_EMU_M3_MACHINE(obj)->frame_irq = value;
+}
+
+static bool kw_get_vblank(Object *obj, Error **errp)
+{
+    return KW_EMU_M3_MACHINE(obj)->vblank;
+}
+
+static void kw_set_vblank(Object *obj, bool value, Error **errp)
+{
+    KW_EMU_M3_MACHINE(obj)->vblank = value;
+}
+
 static void kw_emu_m3_instance_init(Object *obj)
 {
     KwEmuM3State *s = KW_EMU_M3_MACHINE(obj);
 
-    s->cpu_hz = 100000000;
+    s->cpu_hz = 150000000;
+    s->mt_yield = true;
     s->code_ram_size = 128 * KiB;
     s->data_ram_size = 64 * KiB;
     s->ipi_irq = 31;
@@ -671,6 +1127,17 @@ static void kw_emu_m3_class_init(ObjectClass *oc, const void *data)
     mc->no_floppy = 1;
     mc->no_cdrom = 1;
     mc->no_parallel = 1;
+    object_class_property_add_bool(oc, "mt-yield", kw_get_mt_yield,
+                                   kw_set_mt_yield);
+    object_class_property_set_description(oc, "mt-yield",
+        "Honor guest YIELD hints by yielding the host thread in MTTCG");
+    object_class_property_add_bool(oc, "vblank", kw_get_vblank, kw_set_vblank);
+    object_class_property_set_description(oc, "vblank",
+        "Timed display shadow registers at 0x40010080");
+    object_class_property_add_bool(oc, "frame-irq", kw_get_frame_irq,
+                                   kw_set_frame_irq);
+    object_class_property_set_description(oc, "frame-irq",
+        "Separate VSYNC and capture clocks on IRQ 3 and IRQ 11");
     object_class_property_add_bool(oc, "ipi-packet", kw_get_ipi_packet,
                                    kw_set_ipi_packet);
     object_class_property_set_description(oc, "ipi-packet",

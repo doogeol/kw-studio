@@ -69,9 +69,11 @@ typedef uint64_t kw_tick_t;
 #define KW_PRIO_LOWEST  (KW_CFG_PRIO_LEVELS - 1)
 /**
  * \~english @brief Affinity: one bit per core a thread may run on.
- *           All cores; core n alone.
+ *           All cores or core n alone. By default, creation and explicit reassignment
+ *           choose one allowed core by load. KW_CFG_SMP_AUTO_MIGRATE keeps the whole mask.
  * \~korean  @brief 스레드를 실행할 수 있는 코어마다 한 비트를 할당한다.
- *           각각 모든 코어와 코어 n만을 뜻한다.
+ *           각각 모든 코어와 코어 n만을 뜻한다. 기본적으로 생성 또는 재배치 시 부하가
+ *           적은 코어 하나를 선택한다. KW_CFG_SMP_AUTO_MIGRATE를 켜면 마스크 전체를 유지한다.
  */
 #define KW_AFFINITY_ANY 0xFFFFFFFFu
 #define KW_CORE(n)      (1u << (n))
@@ -586,6 +588,24 @@ KW_THIN_UP kw_thread_t *kw_thread_self(void) { return kw_cur_up; }      /* one a
  */
 void kw_thread_yield(void);
 /**
+ * \~english @brief Run a ready thread ahead of all priorities once on its assigned CPU.
+ *           Valid from threads and kernel-aware ISRs. One request per CPU, no extension.
+ *           The budget starts at dispatch, ends on yield, blocking, suspension or exit, and
+ *           lasts at most floor(2 ms / tick) local ticks. IRQ masking and scheduler locks
+ *           can delay the switch. The thread's priority and inherited priority are unchanged.
+ *           KW_OK on acceptance, KW_EBUSY for an occupied slot, KW_EAGAIN if not ready,
+ *           KW_ENODEV for an offline CPU, KW_EINVAL for NULL, inactive, dead or idle threads,
+ *           KW_ENOTSUP below 500 Hz. Removing a queued thread cancels a pending request.
+ * \~korean  @brief 준비된 스레드를 배정된 코어에서 모든 우선순위에 앞서 한 번 실행한다.
+ *           스레드나 커널 API 사용이 가능한 ISR에서 요청한다. 코어당 한 건이며 연장하지 않는다.
+ *           실행 시작부터 2ms 이내의 정수 틱 동안 적용하며 양보, 대기, 정지, 종료 시 해제한다.
+ *           인터럽트 차단과 스케줄러 잠금은 전환을 늦출 수 있다. 기본 우선순위와 상속값은 유지한다.
+ *           수락하면 KW_OK, 중복은 KW_EBUSY, 준비 전이면 KW_EAGAIN, 오프라인이면 KW_ENODEV,
+ *           NULL, 미생성, 종료, 유휴 스레드는 KW_EINVAL, 500Hz 미만은 KW_ENOTSUP이다.
+ *           실행 전 준비 큐에서 제거되면 예약은 취소된다.
+ */
+int kw_thread_preempt_once(kw_thread_t *t);
+/**
  * \~english @brief Block the caller for `ticks` ticks (0: only yield; KW_FOREVER, the largest number: until kw_thread_wakeup()),
  *           or until the tick `deadline` (in the past: return at once).
  *           KW_OK, also when kw_thread_wakeup() ended it early, or KW_EISR. Thread context.
@@ -700,8 +720,8 @@ int kw_thread_join(kw_thread_t *t, uint32_t timeout);
 int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity);
 /**
  * \~english @brief The cores a thread may run on; 0 for NULL.
- *           Any context.
- * \~korean  @brief 스레드가 실행될 수 있는 코어를 반환한다.
+ *           The selected bit under the default policy, the allowed mask under automatic migration. Any context.
+ * \~korean  @brief 기본 정책에서는 선택된 코어 한 비트를, 자동 이동 시에는 허용한 코어 마스크를 반환한다.
  *           NULL이면 0이다. 모든 환경에서 호출할 수 있다.
  */
 uint32_t kw_thread_get_affinity(const kw_thread_t *t);
