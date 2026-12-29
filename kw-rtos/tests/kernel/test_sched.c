@@ -1066,21 +1066,26 @@ static void test_tick_counters(void)
     (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
 }
 
-/* kw_thread_state() reads the state and nothing else: here the stack that it must not search is not there.
- * kw_thread_state()는 상태만 읽는다. 검색하면 안 되는 스택을 여기서는 아예 두지 않는다. */
 static void test_state_only(void)
 {
+    /* A waiter can report BLOCKED before its old core checks the stack on switch-out.
+     * Only a private thread object may have an unreadable stack in this test.
+     * 대기 스레드가 BLOCKED로 보인 뒤에도 원래 코어에서 전환 중 스택을 검사할 수 있다.
+     * 읽을 수 없는 스택은 스케줄러에 등록하지 않은 시험 객체에만 지정한다. */
+    kw_thread_t probe = {
+        .state = KW_ST_BLOCKED, .cpu = KW_CPU_NONE, .waitq = &churn_sem.waitq,
+        .stack_base = (uint32_t *)(uintptr_t)16, .stack_size = sizeof(stk[0])
+    };
     kw_thread_t *t;
-    uint32_t *base;
 
     kw_sem_init(&churn_sem, 0, 0);
     t = start(take_once, NULL, 9, KW_AFFINITY_ANY);
     while (kw_thread_state(t) != KW_THREAD_BLOCKED)
         kw_thread_sleep(1);
-    base = t->stack_base;
-    t->stack_base = (uint32_t *)(uintptr_t)16;
+    CHECK(kw_thread_state(&probe) == KW_THREAD_BLOCKED);
+    probe.waitq = NULL;
+    CHECK(kw_thread_state(&probe) == KW_THREAD_SLEEPING);
     CHECK(kw_thread_state(t) == KW_THREAD_BLOCKED);
-    t->stack_base = base;
     kw_sem_give(&churn_sem);
     join_all();
     CHECK(kw_thread_state(t) == KW_ST_DEAD && kw_thread_state(NULL) == KW_THREAD_INACTIVE);
