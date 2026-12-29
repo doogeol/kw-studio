@@ -1082,7 +1082,7 @@ static void kw_emu_m3_instance_init(Object *obj)
 {
     KwEmuM3State *s = KW_EMU_M3_MACHINE(obj);
 
-    s->cpu_hz = 100000000;
+    s->cpu_hz = 150000000;
     s->code_ram_size = 128 * KiB;
     s->data_ram_size = 64 * KiB;
     s->ipi_irq = 31;

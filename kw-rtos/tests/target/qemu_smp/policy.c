@@ -10,7 +10,7 @@
 static kw_thread_t workers[N], judge;
 static uint32_t stacks[N][160], judge_stack[192];
 static uint32_t home[N], first[N], partner[N], started[N];
-KW_USED uint32_t load[KW_CFG_NUM_CORES], stable, moved, slice_us;
+KW_USED uint32_t load[KW_CFG_NUM_CORES], stable, moved, slice_us, tick_cycles;
 FATAL_ENDS_THE_RUN
 
 static void worker(void *arg)
@@ -19,6 +19,10 @@ static void worker(void *arg)
     uint32_t i, c = kw_arch_core_id();
 
     MUST(c == home[id]);
+    uint32_t cycles = *(volatile uint32_t *)0xE000E014u + 1u;   /* SysTick reload / 시스틱 리로드 */
+    MUST(KW_CFG_CPU_HZ == 150000000u && cycles == 150000u);
+    if (!id)
+        tick_cycles = cycles;
     kw_arch_store(&started[id], 1);
     while (!kw_arch_load(&started[partner[id]]))
         kw_arch_cpu_relax();

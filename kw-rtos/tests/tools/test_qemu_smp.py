@@ -40,9 +40,10 @@ class SmpRunner(ToolTest):
                            KW_DT_VSYNC_REG_BASE=0x40010000, KW_DT_VSYNC_REG_SIZE=64,
                            KW_DT_CAPTURE_REG_BASE=0x40010040, KW_DT_CAPTURE_REG_SIZE=64, KW_DT_CAPTURE_IRQ=11,
                            KW_DT_DATA_RAM_SIZE=65536, KW_DT_CODE_RAM_SIZE=131072)
-        image.options['CPU_HZ'] = 100000000
+        image.options['CPU_HZ'] = 150000000
         runner.check_wiring(image)
         self.assertNotIn('vblank=', runner.command('qemu', image, 'stub', {}, 0)[2])
+        self.assertIn('cpu-hz=150000000,', runner.command('qemu', image, 'stub', {}, 0)[2])
         image.facts.update(KW_DT_VBLANK_REG_BASE=0x40010080, KW_DT_VBLANK_REG_SIZE=128)
         runner.check_wiring(image)
         self.assertIn('frame-irq=on,vblank=on', runner.command('qemu', image, 'stub', {}, 0)[2])

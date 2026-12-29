@@ -8,7 +8,11 @@ static uint32_t stacks[3][192] __attribute__((aligned(8)));
 /* doc:begin order */
 static void say(void *name)
 {
+    /* Both peers are on core 0. Keep the test console line intact across a tick.
+     * 두 스레드는 모두 코어 0에 있다. 중간에 틱이 와도 한 줄을 끝까지 쓴다. */
+    kw_sched_lock();
     doc_print("%s runs\n", (const char *)name);
+    kw_sched_unlock();
 }
 
 static void order(void)
@@ -37,8 +41,8 @@ static void move(void)
                                                              * 스케줄링하는 코어 중 번호가 가장 큰 코어 */
     (void)kw_thread_migrate(NULL, last);                    /* returns on that core / 그 코어에서 반환한다. */
     doc_print("on the last core: %s\n", kw_core_id() == last ? "yes" : "no");
-    (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);    /* from now on any core again
-                                                             * 이제 다시 어느 코어에서든 실행할 수 있다. */
+    (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);    /* choose a new home from all cores
+                                                             * 전체 코어 중 하나를 다시 배정한다. */
 }
 /* doc:end move */
 

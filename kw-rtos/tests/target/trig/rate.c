@@ -2,12 +2,11 @@
  * thread that is more urgent than all others; 10 attached jobs; and a thread in the background that posts and takes back single
  * jobs up to ten seconds ahead. tests/emu/run_trig.py rate raises the line of the source and measures. Everything has to
  * happen in every one of 1000 frames, in its frame, and nothing may be reported as missed.
- * The CPU has 6 MHz here, so a frame has 25000 cycles: a chip with 100 MHz has 416666.
+ * At 150 MHz and 240 Hz a frame lasts 625000 cycles.
  * 240 Hz 디스플레이 예제다. 상시 목록에는 ISR 단계 함수 3개, 소프트 단계 함수 5개, 작업 항목 하나와 우선순위가 가장 높은
  * 스레드가 있다. 작업 10개를 연결하고 백그라운드 스레드가 최대 10초 뒤의 일회성 작업을 등록하고 회수한다.
  * tests/emu/run_trig.py rate가 발생원 라인에 인터럽트를 발생시키고 측정한다. 1000개 프레임 모두에서 각 작업이 제 프레임에
- * 실행돼야 하며 누락으로 보고되는 것이 없어야 한다. 여기서는 CPU가 6 MHz라 프레임당 25000사이클이고 100 MHz 칩에서는
- * 416666사이클이다. */
+ * 실행돼야 하며 누락으로 보고되는 것이 없어야 한다. 150 MHz에서 240 Hz 한 프레임은 625000사이클이다. */
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 #include <kw/kw_trig.h>
