@@ -10,6 +10,7 @@ from tooltest import ROOT, ToolTest
 
 sys.path.insert(0, os.path.join(ROOT, 'tests', 'emu', 'qemu'))
 import run_qemu_smp as runner  # noqa: E402
+import check_smp_vectors as vectors  # noqa: E402
 
 
 class SmpRunner(ToolTest):
@@ -56,6 +57,44 @@ class SmpRunner(ToolTest):
         del image.facts['KW_DT_VSYNC_IRQ'], image.facts['KW_DT_CAPTURE_IRQ']
         with self.assertRaisesRegex(ValueError, 'VSYNC'):
             runner.check_wiring(image)
+
+    def test_packet_vectors(self):
+        self.image.facts.update(KW_DT_IRQ_LINES=240, KW_DT_IPI_IRQ=224, KW_DT_IPI_IRQ_COUNT=16)
+        for cpu in range(1, 16):
+            self.image.facts[f'KW_DT_IPI_IRQ_{cpu}'] = 224 + cpu
+        syms = {'kw_vectors': 0x400, 'kw_arm_irq_entry': 0x1800, 'kw_arm_ipi_isr': 0x1A01}
+        self.image.elf = SimpleNamespace(symbol=syms.get, sizes={'kw_vectors': 1024})
+        data = bytes(64) + struct.pack('<240I', *([0x1801] * 224 + [0x1A01] * 16))
+        self.assertEqual(vectors.check(self.image, data), ('packet', 240))
+        for line in (0, 223, 224, 239):
+            broken = bytearray(data)
+            broken[64 + line * 4] ^= 1
+            with self.assertRaisesRegex(ValueError, f'IRQ {line} '):
+                vectors.check(self.image, broken)
+        with self.assertRaisesRegex(ValueError, 'short'):
+            vectors.check(self.image, data[:-1])
+        syms['kw_vectors'] += 256
+        with self.assertRaisesRegex(ValueError, 'alignment'):
+            vectors.check(self.image, data)
+        syms['kw_vectors'] = 0x400
+        self.image.facts['KW_DT_IPI_IRQ_15'] = 238
+        with self.assertRaisesRegex(ValueError, 'CPU 15'):
+            vectors.check(self.image, data)
+
+    def test_legacy_and_single_vectors(self):
+        self.image.facts.update(KW_DT_IRQ_LINES=32, KW_DT_IPI_IRQ=31, KW_DT_NUM_IRQS=0)
+        syms = {'kw_vectors': 0x100, 'kw_arm_irq_entry': 0x1800, 'kw_arm_ipi_isr': 0x1A00}
+        self.image.elf = SimpleNamespace(symbol=syms.get, sizes={'kw_vectors': 192})
+        raw = bytes(64) + struct.pack('<32I', *([0x1801] * 31 + [0x1A01]))
+        self.assertEqual(vectors.check(self.image, raw), ('legacy', 32))
+        with self.assertRaisesRegex(ValueError, 'IRQ 31 '):
+            vectors.check(self.image, raw[:-4] + raw[-8:-4])
+        self.image.options['NUM_CORES'] = 1
+        self.image.elf.sizes['kw_vectors'] = 64
+        with self.assertRaisesRegex(ValueError, 'single'):
+            vectors.check(self.image, bytes(64))
+        del syms['kw_arm_ipi_isr'], syms['kw_arm_irq_entry']
+        self.assertEqual(vectors.check(self.image, bytes(64)), ('single', 0))
 
     def test_groups_and_budget(self):
         ram = struct.pack('<8I', 1, 8, 4, 5, 6, 7, 2, 3)

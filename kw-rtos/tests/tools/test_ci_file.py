@@ -184,6 +184,9 @@ class Verification(unittest.TestCase):
         script = read('qemu16.sh')
         build = script.index('cmake --build "$board"')
         self.assertLess(build, script.index('scripts/kwsize.py headroom'))
+        vectors = script.index('check_smp_vectors.py')
+        self.assertLess(build, vectors)
+        self.assertLess(vectors, script.index('ctest --test-dir'))
         self.assertLess(build, script.index('ctest --test-dir'))
 
 

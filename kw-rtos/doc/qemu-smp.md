@@ -162,6 +162,14 @@ python3 scripts/kw build qemu_m3_c16 -t check-qemu
 ctest --test-dir build/qemu_m3_c16 -R 'smp_(routes|mailbox|irq|wake|slots|pressure|bench|deadline|policy|urgent|vsync|vblank|cost|fan|port_conf)' -V
 ```
 
+보드 전체를 빌드하면 다음 명령으로 실행 파일의 벡터를 따로 검증할 수 있다. CI도 같은 검사를 실행한다.
+
+```sh
+python3 -B tests/emu/qemu/check_smp_vectors.py build/qemu_m3_c16/images
+```
+
+검사기는 각 `.bin`의 외부 인터럽트 벡터를 같은 이름의 ELF 핸들러 주소와 비교한다. 패킷 이미지에서는 IRQ 0~223이 일반 진입점이고 224~239가 코어별 IPI다. 기존 방식은 마지막 31번만 IPI다. 단일 코어 이미지에서는 IPI 핸들러가 없어야 한다. 벡터 테이블 크기, 정렬과 Thumb 주소의 최하위 비트도 확인한다.
+
 전체 시험 시간은 호스트의 부하에 따라 달라진다. QEMU를 준비할 수 없으면 테스트 시작 전에 오류를 알린다.
 
 | 테스트 | 보는 것 |
@@ -183,6 +191,7 @@ ctest --test-dir build/qemu_m3_c16 -R 'smp_(routes|mailbox|irq|wake|slots|pressu
 | `smp_boot_*` | 코어 16개가 응답하고, 정보 블록이 맞고, 스케줄러 시작 전에는 아무도 온라인이 아니다 |
 | `smp_stress_*` | 위의 스트레스 이미지. `KW_ATOMIC_SWLOCK`, `SYNCLOCK`, `NATIVE`마다 `mt`와 `icount` |
 | `smp_app_*` | 커널 시험 `app.c`의 스레드, 코어 간 호출, 작업 큐, IRQ 48회, 폴트 복구를 확인한다. 시험용 외부 라인은 소프트웨어로 pending한다 |
+| `smp_planted_atomic` | 마지막 원자 증가를 한 번 생략한 빌드에서 8,192 대신 8,191과 오류 코드 `0xf005`를 검출한다 |
 | `smp_planted*` | 스핀락을 빼거나 소프트웨어 락의 배리어와 검사를 하나씩 지운 이미지. 실패해야 통과다 |
 | `smp_demo_*` | 예제가 콘솔에 샘플을 계속 출력한다 |
 

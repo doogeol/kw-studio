@@ -28,6 +28,7 @@ board=build/qemu_m3_c16
 # CTest alone would reuse the previous ELF after a source edit.
 # CTest가 수정 전 이미지를 실행하지 않도록 먼저 증분 빌드한다.
 cmake --build "$board" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+python3 -B tests/emu/qemu/check_smp_vectors.py "$board/images"
 baseline=doc/SIZES.md
 if [ -n "${BASE_COMMIT:-}" ] && git show "$BASE_COMMIT:kw-rtos/doc/SIZES.md" >build/base-sizes.md; then
     baseline=build/base-sizes.md
