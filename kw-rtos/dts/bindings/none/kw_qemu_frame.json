@@ -1,0 +1,5 @@
+{
+  "doc": "kw-emu-m3 autonomous frame timer, level IRQ with coalescing and a one-entry display latch",
+  "compatible": "kw,qemu-frame",
+  "driver": null
+}

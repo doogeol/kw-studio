@@ -35,7 +35,9 @@ static int cmd_irqs(kw_shell_t *sh, int argc, char **argv)
 #if KW_IPI_PACKETS
     kw_shell_printf(sh, "Global tick CPU %u, console IRQ %u, IPI %u-%u\n",
                     KW_CFG_TICK_CORE, KW_DT_EMU_CONSOLE_IRQ, KW_DT_IPI_IRQ, KW_DT_IPI_IRQ + KW_CFG_NUM_CORES - 1u);
-    kw_shell_puts(sh, "CPU  IPI  DEVICE IRQs\n");
+    kw_shell_printf(sh, "Connected console IRQ %u on CPU %u\n",
+                    KW_DT_EMU_CONSOLE_IRQ, kw_board_irq_core(KW_DT_EMU_CONSOLE_IRQ));
+    kw_shell_puts(sh, "CPU  IPI  ASSIGNED DEVICE IRQs (including unused lines)\n");
     for (cpu = 0; cpu < KW_CFG_NUM_CORES; cpu++) {
         kw_shell_printf(sh, "%3u  %3u ", cpu, KW_DT_IPI_IRQ + cpu);
         for (line = 0; line < KW_DT_IPI_IRQ; line++)
@@ -43,7 +45,7 @@ static int cmd_irqs(kw_shell_t *sh, int argc, char **argv)
                 kw_shell_printf(sh, " %u", line);
         kw_shell_puts(sh, "\n");
     }
-    kw_shell_puts(sh, "CPU   REQ MERGED PEAK FULL STALE QUEUED WOKEN CALLS IRQs\n");
+    kw_shell_puts(sh, "CPU   REQ MERGED PEAK FULL STALE QUEUED WOKEN CALLS IPI_ASSERT\n");
     for (cpu = 0; cpu < KW_CFG_NUM_CORES; cpu++) {
         kw_ipi_stats_t s;
         if (kw_ipi_get_stats(cpu, &s) != KW_OK)

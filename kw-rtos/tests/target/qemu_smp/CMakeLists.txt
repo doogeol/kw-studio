@@ -47,6 +47,25 @@ smp_test(bench smp_bench mode=icount shift=3 limit=30
 smp_test(bench_legacy smp_bench_legacy mode=icount shift=3 limit=30
          expect=call_ipis:256,call_swaps:>0,work_ipis:256,work_swaps:>0,wake_ipis:256,wake_cycles:>0,total_cycles:>0)
 
+if(TARGET vsync)
+  set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES vsync)
+  smp_test(vsync vsync mode=icount shift=3,4 limit=30
+           "expect=edges[0]:12,edges[1]:50,handled[0]:12,handled[1]:50,merged[*]:0,repeated:0,swaps:12,grants:11,max_us[*]:<500")
+  smp_test(vsync_mt vsync mode=mt repeat=3 limit=30 "expect=edges[0]:12,edges[1]:50,swaps:>0")
+  set(vsync_dir ${KW_ROOT}/samples/vsync)
+  kw_add_image(smp_vsync_late COMPONENTS ${components} fmt SOURCES ${vsync_dir}/main.c
+    CONFIG KW_CFG_DRIVER_MODEL=0 DT_OVERLAYS ${vsync_dir}/frames.overlay.dts)
+  get_property(vsync_targets GLOBAL PROPERTY KW_SET_smp_vsync_late_TARGETS)
+  foreach(t ${vsync_targets})
+    target_compile_definitions(${t} PRIVATE FRAME_STALL=1)
+  endforeach()
+  set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES smp_vsync_late)
+  smp_test(vsync_late smp_vsync_late mode=icount shift=3,4 limit=30
+           "expect=edges[0]:12,edges[1]:50,handled[0]:12,merged[0]:0,merged[1]:>1,repeated:1,swaps:11,grants:10,latched:1,max_us[1]:>8000")
+  smp_test(vsync_late_mt smp_vsync_late mode=mt repeat=3 limit=30
+           "expect=edges[0]:12,edges[1]:50,merged[1]:>1,latched:1,swaps:>0")
+endif()
+
 smp_image(smp_urgent urgent.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(urgent_icount smp_urgent mode=icount shift=0,3,4 repeat=3 limit=20
          expect=phase:5,irq:1,remote:1,ticks:2,elapsed_us:<2001)
@@ -90,7 +109,7 @@ smp_test(irq_mt smp_irq mode=mt repeat=5 expect=served:0xffff)
 if(TARGET native_mod)
   set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES native_mod)
   smp_test(irq_shell native_mod mode=mt seconds=10 command=irqs
-           "text=kw> irqs|Global tick CPU 1, console IRQ 0, IPI 224-239|CPU  IPI  DEVICE IRQs|0  224  0 16|15  239  15 31|207 223|REQ MERGED PEAK FULL STALE|kw> " expect=kw_irq_spurious:0)
+           "text=kw> irqs|Global tick CPU 1, console IRQ 0, IPI 224-239|Connected console IRQ 0 on CPU 0|CPU  IPI  ASSIGNED DEVICE IRQs (including unused lines)|0  224  0 16|15  239  15 31|207 223|REQ MERGED PEAK FULL STALE QUEUED WOKEN CALLS IPI_ASSERT|kw> " expect=kw_irq_spurious:0)
 endif()
 
 # What a firmware finds at its start.

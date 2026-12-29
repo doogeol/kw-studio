@@ -31,6 +31,8 @@
  *                  +0x6c/+0x70 microseconds since reset (low/high),
  *                  +0x100 + (32 * destination) counters.
  *   0x40002000  lock cell   R: 1 and the cell is taken, or 0; W: frees it
+ *   0x40010000  frame-irq=on: two independent 0x40-byte frame timers
+ *               VSYNC to CPU 3 / IRQ 3, capture to CPU 11 / IRQ 11
  *
  * All cores leave reset together and start through the vector table at 0:
  * the program there tells them apart. Each has its own NVIC, SysTick, MPU.
@@ -76,6 +78,8 @@
 #define KW_CONSOLE_BASE  0x40000000
 #define KW_SMP_BASE      0x40001000
 #define KW_LOCK_BASE     0x40002000
+#define KW_FRAME_BASE    0x40010000
+#define KW_FRAME_SIZE    0x40
 
 #define TYPE_KW_EMU_M3_MACHINE MACHINE_TYPE_NAME("kw-emu-m3")
 OBJECT_DECLARE_SIMPLE_TYPE(KwEmuM3State, KW_EMU_M3_MACHINE)
@@ -98,6 +102,20 @@ typedef struct KwMailbox {
     unsigned head, used;
     uint32_t accepted, merged, high_water, full, wakes, calls, assertions;
 } KwMailbox;
+
+typedef struct KwFrameRegs {
+    uint32_t period, remaining, pending, oldest;
+    uint32_t generated, merged, next, front, repeats;
+    uint32_t sample_time, sample_seq, sample_front, sample_repeats;
+    int64_t deadline;
+} KwFrameRegs;
+
+typedef struct KwFrame {
+    QEMUTimer timer;
+    qemu_irq irq;
+    KwEmuM3State *board;
+    KwFrameRegs r;
+} KwFrame;
 
 struct KwEmuM3State {
     MachineState parent_obj;
@@ -124,7 +142,9 @@ struct KwEmuM3State {
     bool taken;
 
     uint32_t cpu_hz, code_ram_size, data_ram_size, ipi_irq;
-    bool ipi_ack, ipi_packet;
+    bool ipi_ack, ipi_packet, frame_irq;
+    MemoryRegion frame_mmio[2];
+    KwFrame frame[2];
     uint32_t ready;
     int64_t reset_us;
     KwMailbox box[KW_MAX_CORES];
@@ -502,6 +522,138 @@ static const MemoryRegionOps kw_lock_ops = {
     .valid.max_access_size = 4,
 };
 
+/*
+ * Advance on the original time grid, even when an IRQ or a host vCPU is
+ * late. Also update before a guest access, so a late NEXT write cannot
+ * change a frame whose boundary passed before QEMU ran the callback.
+ * IRQ 처리나 가상 코어가 늦어져도 원래 경계를 유지한다. MMIO 접근 전에도
+ * 갱신해 늦게 제출한 버퍼가 이미 지난 경계에서 표시되지 않게 한다.
+ */
+static void kw_frame_update(void *opaque)
+{
+    KwFrame *f = opaque;
+    KwFrameRegs *r = &f->r;
+    int64_t now = qemu_clock_get_us(QEMU_CLOCK_VIRTUAL);
+    uint32_t n;
+
+    if (!r->remaining || now < r->deadline) {
+        return;
+    }
+    n = MIN((now - r->deadline) / r->period + 1, r->remaining);
+    r->generated += n;
+    r->remaining -= n;
+    r->repeats += n;
+    if (r->next) {
+        r->front = r->next;
+        r->next = 0;
+        r->repeats--;
+    }
+    if (!r->pending) {
+        r->oldest = r->deadline - f->board->reset_us;
+    }
+    r->merged += n - !r->pending;
+    r->pending += n;
+    qemu_set_irq(f->irq, 1);
+    if (r->remaining) {
+        r->deadline += (int64_t)n * r->period;
+        timer_mod(&f->timer, r->deadline);
+    } else {
+        timer_del(&f->timer);
+    }
+}
+
+static uint64_t kw_frame_read(void *opaque, hwaddr addr, unsigned size)
+{
+    KwFrame *f = opaque;
+    KwFrameRegs *r = &f->r;
+    uint32_t pending;
+
+    kw_frame_update(f);
+    switch (addr) {
+    case 0x00:
+        return r->period;
+    case 0x04:
+        return r->remaining;
+    case 0x08:
+        /* Acknowledge and snapshot the entire group in a single access. */
+        pending = r->pending;
+        if (pending) {
+            r->sample_time = r->oldest;
+            r->sample_seq = r->generated;
+            r->sample_front = r->front;
+            r->sample_repeats = r->repeats;
+            r->pending = 0;
+            qemu_set_irq(f->irq, 0);
+        }
+        return pending;
+    case 0x0c:
+        return r->sample_time;
+    case 0x10:
+        return r->sample_seq;
+    case 0x14:
+        return r->sample_front;
+    case 0x18:
+        return r->sample_repeats;
+    case 0x1c:
+        return r->next;
+    case 0x20:
+        return r->generated;
+    case 0x24:
+        return r->merged;
+    case 0x28:
+        return r->front;
+    case 0x2c:
+        return r->repeats;
+    default:
+        return 0;
+    }
+}
+
+static void kw_frame_reset(KwFrame *f)
+{
+    timer_del(&f->timer);
+    qemu_set_irq(f->irq, 0);
+    memset(&f->r, 0, sizeof(f->r));
+}
+
+static void kw_frame_write(void *opaque, hwaddr addr, uint64_t value,
+                           unsigned size)
+{
+    KwFrame *f = opaque;
+    KwFrameRegs *r = &f->r;
+
+    kw_frame_update(f);
+    switch (addr) {
+    case 0x00:
+        if (!r->remaining && !r->pending) {
+            r->period = value;
+        }
+        break;
+    case 0x04:
+        if (!value) {
+            kw_frame_reset(f);
+        } else if (r->period && !r->remaining && !r->pending) {
+            r->remaining = value;
+            r->deadline = qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + r->period;
+            timer_mod(&f->timer, r->deadline);
+        }
+        break;
+    case 0x1c:
+        if (!r->next && value != r->front) {
+            r->next = value;
+        }
+        break;
+    }
+}
+
+static const MemoryRegionOps kw_frame_ops = {
+    .read = kw_frame_read,
+    .write = kw_frame_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 4,
+    .valid.max_access_size = 4,
+};
+
 static void kw_emu_m3_reset(void *opaque)
 {
     KwEmuM3State *s = opaque;
@@ -516,6 +668,11 @@ static void kw_emu_m3_reset(void *opaque)
         s->ready = 0;
         s->reset_us = qemu_clock_get_us(QEMU_CLOCK_VIRTUAL);
         memset(s->box, 0, sizeof(s->box));
+    }
+    if (s->frame_irq) {
+        for (int i = 0; i < ARRAY_SIZE(s->frame); i++) {
+            kw_frame_reset(&s->frame[i]);
+        }
     }
     s->requests = 0;
     s->taken = false;
@@ -540,6 +697,10 @@ static void kw_emu_m3_init(MachineState *machine)
         }
     } else if (s->ipi_irq >= KW_NUM_IRQ) {
         error_report("ipi-irq must be below %d", KW_NUM_IRQ);
+        exit(1);
+    }
+    if (s->frame_irq && (!s->ipi_packet || machine->smp.cpus != KW_MAX_CORES)) {
+        error_report("frame-irq=on requires ipi-packet=on and 16 CPUs");
         exit(1);
     }
     if (!s->cpu_hz) {
@@ -605,6 +766,23 @@ static void kw_emu_m3_init(MachineState *machine)
         sysbus_realize(SYS_BUS_DEVICE(dev), &error_fatal);
     }
 
+    if (s->frame_irq) {
+        static const unsigned line[] = { 3, 11 };
+        for (int i = 0; i < ARRAY_SIZE(line); i++) {
+            KwFrame *f = &s->frame[i];
+            DeviceState *cpu = DEVICE(&s->armv7m[line[i]]);
+
+            f->board = s;
+            f->irq = qdev_get_gpio_in(cpu, line[i]);
+            timer_init_us(&f->timer, QEMU_CLOCK_VIRTUAL, kw_frame_update, f);
+            memory_region_init_io(&s->frame_mmio[i], OBJECT(s), &kw_frame_ops,
+                                  f, i ? "kw.capture" : "kw.vsync",
+                                  KW_FRAME_SIZE);
+            memory_region_add_subregion(sysmem, KW_FRAME_BASE + i * KW_FRAME_SIZE,
+                                        &s->frame_mmio[i]);
+        }
+    }
+
     qemu_register_reset(kw_emu_m3_reset, s);
     for (int i = 0; i < machine->smp.cpus; i++) {
         /* without a file name this only registers the reset of the core */
@@ -633,6 +811,16 @@ static bool kw_get_ipi_packet(Object *obj, Error **errp)
 static void kw_set_ipi_packet(Object *obj, bool value, Error **errp)
 {
     KW_EMU_M3_MACHINE(obj)->ipi_packet = value;
+}
+
+static bool kw_get_frame_irq(Object *obj, Error **errp)
+{
+    return KW_EMU_M3_MACHINE(obj)->frame_irq;
+}
+
+static void kw_set_frame_irq(Object *obj, bool value, Error **errp)
+{
+    KW_EMU_M3_MACHINE(obj)->frame_irq = value;
 }
 
 static void kw_emu_m3_instance_init(Object *obj)
@@ -671,6 +859,10 @@ static void kw_emu_m3_class_init(ObjectClass *oc, const void *data)
     mc->no_floppy = 1;
     mc->no_cdrom = 1;
     mc->no_parallel = 1;
+    object_class_property_add_bool(oc, "frame-irq", kw_get_frame_irq,
+                                   kw_set_frame_irq);
+    object_class_property_set_description(oc, "frame-irq",
+        "Separate VSYNC and capture clocks on IRQ 3 and IRQ 11");
     object_class_property_add_bool(oc, "ipi-packet", kw_get_ipi_packet,
                                    kw_set_ipi_packet);
     object_class_property_set_description(oc, "ipi-packet",

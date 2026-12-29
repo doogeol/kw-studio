@@ -60,6 +60,13 @@ def check_wiring(image):
     base = facts.get('KW_DT_IPI_REG_BASE', 0)
     if base != 0x40001000:
         raise ValueError(f'{image.name}: {MACHINE} IPI at 0x40001000, image uses {base:#010x}')
+    if 'KW_DT_VSYNC_IRQ' in facts or 'KW_DT_CAPTURE_IRQ' in facts:
+        if 'KW_DT_IPI_IRQ_COUNT' not in facts or image.options['NUM_CORES'] != 16 or not image.options.get('IRQ_AFFINITY'):
+            raise ValueError(f'{image.name}: frame-irq needs 16 cores, packet IPI and IRQ affinity')
+        for label, addr, line in (('VSYNC', 0x40010000, 3), ('CAPTURE', 0x40010040, 11)):
+            prefix = f'KW_DT_{label}_'
+            if (facts.get(prefix + 'REG_BASE'), facts.get(prefix + 'REG_SIZE'), facts.get(prefix + 'IRQ')) != (addr, 64, line):
+                raise ValueError(f'{image.name}: {label} needs 64 bytes at {addr:#010x} and IRQ {line}')
     generated = os.path.join(os.path.dirname(image.load), 'gen', 'devicetree_generated.h')
     if os.path.exists(generated):
         with open(generated, encoding='utf-8') as f:
@@ -77,6 +84,8 @@ def command(qemu, image, stub, options, shift):
                f'cpu-hz={image.options["CPU_HZ"]},ipi-irq={facts["KW_DT_IPI_IRQ"]},ipi-ack={"on" if options.get("ack") == "yes" else "off"}')
     if 'KW_DT_IPI_IRQ_COUNT' in facts:
         machine += ',ipi-packet=on'
+    if 'KW_DT_VSYNC_IRQ' in facts:
+        machine += ',frame-irq=on'
     mode = ['-icount', f'shift={shift},sleep=off', '-accel', 'tcg'] if options.get('mode') == 'icount' else \
         ['-accel', 'tcg,thread=multi']
     # A core that the image does not know would wait in the stub for ever and keep a processor of this computer busy.
@@ -228,7 +237,7 @@ def main(args):
     except ValueError as error:
         print(f'kwqemu: {error}', file=sys.stderr)
         return 1
-    qemu = find_qemu(packet='KW_DT_IPI_IRQ_COUNT' in image.facts)
+    qemu = find_qemu(packet='KW_DT_IPI_IRQ_COUNT' in image.facts, frame='KW_DT_VSYNC_IRQ' in image.facts)
     with tempfile.TemporaryDirectory(prefix='kwqemu-') as folder:
         stub = make_stub(folder)
         if not options:
