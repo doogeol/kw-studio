@@ -47,6 +47,10 @@ smp_test(bench smp_bench mode=icount shift=3 limit=30
 smp_test(bench_legacy smp_bench_legacy mode=icount shift=3 limit=30
          expect=call_ipis:256,call_swaps:>0,work_ipis:256,work_swaps:>0,wake_ipis:256,wake_cycles:>0,total_cycles:>0)
 
+smp_image(smp_deadline deadline.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(deadline smp_deadline mode=icount shift=0,3,4 repeat=3 limit=20
+         "expect=before[*]:0,expired[*]:0,delivered:22,stale:0,submitted:22,mask_us[*]:<100,age_us[*]:<400")
+
 smp_image(smp_pressure pressure.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(pressure_icount smp_pressure mode=icount shift=0,3 limit=20 expect=progress:8,accepted:>127,stale:>127,full:>0)
 smp_test(pressure_mt smp_pressure mode=mt repeat=3 limit=20 expect=progress:8,accepted:>127,stale:>127)
