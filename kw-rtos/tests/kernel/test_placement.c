@@ -64,6 +64,43 @@ static void test_assignment(void)
     CHECK(kw_core_id() == NCORES - 1u);
 }
 
+/* A lone worker must not take the global scheduler lock on every RR tick.
+ * 한 코어에 실행할 스레드가 하나뿐이면 시간 할당마다 전역 잠금을 잡지 않는다. */
+static void test_uncontended_tick(void)
+{
+#if NCORES > 1
+    uint32_t core = NCORES - 1u, i, before, locks;
+    kw_thread_info_t a, b;
+    kw_key_t key;
+
+    CHECK(kw_thread_set_affinity(NULL, KW_CORE(core)) == KW_OK);
+    CHECK(kw_thread_get_info(kw_thread_self(), &a) == KW_OK);
+    key = kw_arch_irq_save();
+    CHECK(kw_cpus[core].ready_map == 0);
+    before = kw_lock_stat;
+    for (i = 0; i < 1024u; ++i)
+        kw_tick_isr();
+    locks = kw_lock_stat - before;
+    kw_arch_irq_restore(key);
+    CHECK(kw_thread_get_info(kw_thread_self(), &b) == KW_OK);
+    CHECK(b.run_ticks >= a.run_ticks + 1024u && b.run_us >= a.run_us);
+    CHECK(locks < 16u);   /* Other CPUs can advance time. / 다른 코어의 시간 처리는 허용한다. */
+
+    /* A 32-bit carry must be visible immediately, and exactly once.
+     * 32비트 누적값이 넘칠 때 경과 시간을 한 번만 합산한다. */
+    key = kw_arch_irq_save();
+    kw_thread_t *cur = kw_thread_self();
+    struct kw_cpu *cpu = kw_cpu_ptr(core);
+    uint64_t prior = cur->run_cycles;
+    kw_arch_store(&cpu->local_cycles, UINT32_MAX - 1u);
+    cpu->stamp = kw_arch_cycles_local() - 4u;
+    kw_tick_isr();
+    CHECK(cur->run_cycles >= prior + UINT32_MAX + 3u);
+    CHECK(cpu->local_cycles == 0);
+    kw_arch_irq_restore(key);
+#endif
+}
+
 static void low(void *arg)
 {
     (void)arg;
@@ -100,5 +137,6 @@ void kw_test_area_init(void) {}
 
 KW_TESTS_BEGIN
     KW_TEST(test_assignment)
+    KW_TEST(test_uncontended_tick)
     KW_TEST(test_grant)
 KW_TESTS_END

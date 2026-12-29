@@ -314,6 +314,22 @@ static void ticks(void)
     uint32_t n, t;
 
     MUST(kw_thread_set_affinity(kw_thread_self(), 1u << KW_CFG_IRQ_CORE) == KW_OK);     /* cycles_now() / cycles_now() 호출 */
+#if !defined(KW_DT_TIMER0_REG_BASE) && KW_CFG_IRQ_CORE == KW_CFG_TICK_CORE
+    /* The pending bit cannot count multiple periods. Delay one interrupt
+     * for 3.5 ticks, as a long soft callback might, and check elapsed time.
+     * 단일 대기 비트에 3.5틱이 겹친 뒤에도 실제 경과 시간이 유지돼야 한다. */
+    {
+        uint32_t key, before, elapsed;
+
+        MUST(kw_thread_sleep(1) == KW_OK);
+        key = kw_arch_irq_save();
+        before = (uint32_t)kw_tick_get();
+        for (t = cycles_now(); cycles_now() - t < TICK_CYCLES * 7u / 2u;) { }
+        kw_arch_irq_restore(key);
+        elapsed = (uint32_t)kw_tick_get() - before;
+        MUST(elapsed == 3u || elapsed == 4u);
+    }
+#endif
     MUST(kw_trig_set_swap(&trig, &set, NULL) == 0);
     for (n = 0; n < TICK_FRAMES; n++) {
         (void)kw_thread_sleep(1);                       /* the tick gets its turn between two frames, as with any real source

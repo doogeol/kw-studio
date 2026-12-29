@@ -5,6 +5,9 @@
 
 #include <emu_m0/kw_soc.h>
 
+/* The optional CYCCNT keeps running during sleep on this model.
+ * 이 모델에서는 사이클 카운터를 갖춘 코어가 절전 중에도 계속 센다. */
+#define KW_SOC_CONTINUOUS_CYCCNT 1
 #define KW_SOC_HAS_MPU 1                /* scripts/kwemu with mpu=True: PMSAv7, 8 regions
                                          * scripts/kwemu에서 mpu=True이면 PMSAv7 영역 8개를 쓴다. */
 #define KW_SOC_HAS_GLOBAL_MONITOR 1     /* with global_monitor=True. The runners of tests/emu/kernel switch it on for an image

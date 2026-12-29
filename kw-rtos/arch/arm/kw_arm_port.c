@@ -36,8 +36,8 @@ void *kw_arch_stack_init(kw_thread_t *t, void *stack_top)
     return sp;
 }
 
-#if defined(kw_board_time_us32) && KW_ARM_SYSTICK && !KW_CFG_TICKLESS
-static uint32_t tick_base_us;    /* written only on the tick CPU / 전역 틱 담당 코어만 쓴다 */
+#ifdef KW_ARCH_TICK_STAMP
+static uint32_t tick_base;    /* written only on the tick CPU / 전역 틱 담당 코어만 쓴다 */
 #endif
 
 KW_USED uint32_t *kw_arm_start_prepare(void)
@@ -66,9 +66,9 @@ KW_USED uint32_t *kw_arm_start_prepare(void)
     kw_arm_mpu_init(core);
 #endif
 #if KW_ARM_SYSTICK
-#if defined(kw_board_time_us32) && !KW_CFG_TICKLESS
+#ifdef KW_ARCH_TICK_STAMP
     if (core == KW_CFG_TICK_CORE)
-        tick_base_us = kw_board_time_us32();
+        tick_base = KW_ARCH_TICK_STAMP();
 #endif
     SYST_RVR = KW_CFG_CPU_HZ / KW_CFG_TICK_HZ - 1u;
     SYST_CVR = 0;
@@ -86,16 +86,19 @@ KW_USED uint32_t *kw_arm_hstack_top(void)
 void SysTick_Handler(void);
 KW_USED void SysTick_Handler(void)
 {
-#if defined(kw_board_time_us32) && !KW_CFG_TICKLESS
-    /* A descheduled vCPU can miss several ticks. Retain the partial period and advance time
-     * once for all missed periods. Service the local scheduler only for the current interrupt.
-     * vCPU가 실행되지 않는 동안 여러 틱이 밀릴 수 있다. 남은 시간은 보존하고 밀린 틱은 한꺼번에
-     * 반영한다. 로컬 스케줄러는 현재 인터럽트에 대해서만 실행한다. */
+#ifdef KW_ARCH_TICK_STAMP
+    /* A single pending bit can cover many ticks. Keep the fractional period
+     * and advance time once. Charge the local scheduler only one interrupt.
+     * 하나의 대기 비트에 여러 틱이 겹칠 수 있다. 남는 시간을 보존하고 전역
+     * 시간을 한꺼번에 갱신하되 로컬 스케줄러는 한 번만 처리한다. */
     uint32_t elapsed = 1u;
-    if (kw_arch_core_id() == KW_CFG_TICK_CORE) {
-        uint32_t period = 1000000u / KW_CFG_TICK_HZ;
-        elapsed = (kw_board_time_us32() - tick_base_us) / period;
-        tick_base_us += elapsed * period;
+    if (kw_arch_core_id() == KW_CFG_TICK_CORE
+#ifndef kw_board_time_us32
+        && (DWT_CTRL & 1u)      /* CYCCNT may be absent / 카운터가 없는 코어도 있다. */
+#endif
+    ) {
+        elapsed = (KW_ARCH_TICK_STAMP() - tick_base) / KW_ARCH_TICK_PERIOD;
+        tick_base += elapsed * KW_ARCH_TICK_PERIOD;
     }
     kw_tick_catch_up(elapsed);
 #else

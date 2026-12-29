@@ -20,6 +20,7 @@
 enum { KW_TO_THREAD = 0, KW_TO_TIMER, KW_TO_TIMER_LOCKED };
 
 #define KW_CPU_NONE    0xFFu
+#define KW_LOCAL_RR (KW_CFG_NUM_CORES > 1 && !KW_CFG_SMP_AUTO_MIGRATE && KW_CFG_TIME_SLICE_TICKS > 0)
 #define KW_TICK_NEVER  (~(kw_tick_t)0)
 #define KW_PRIO_IDLE   KW_CFG_PRIO_LEVELS
 #define KW_STACK_MAGIC 0xC0DEFACEu
@@ -46,6 +47,11 @@ struct kw_cpu {
     kw_tick_t busy_ticks;       /* ticks seen running a thread (not idle)
                                  * 유휴 스레드 이외의 스레드가 실행 중일 때 관측한 tick 수 */
     uint32_t stamp;             /* port cycle counter at the last accounting / 마지막 집계 시점의 포트 사이클 카운터 */
+#if KW_LOCAL_RR
+    /* The owner accumulates ticks without the scheduler lock until a switch or carry.
+     * 실행할 다른 스레드가 없으면 전환하거나 넘칠 때까지 해당 코어에 실행 시간을 모은다. */
+    uint32_t local_cycles;
+#endif
     /* One reservation, consumed on dispatch. Only this CPU writes the active budget.
      * 실행 시 예약을 소비한다. 실행 중 남은 시간은 해당 코어만 바꾼다. */
     kw_thread_t *urgent;
@@ -65,7 +71,7 @@ struct kw_cpu {
 
 extern struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
 
-#if defined(kw_board_time_us32) && !KW_CFG_TICKLESS
+#ifdef KW_ARCH_TICK_STAMP
 void kw_tick_catch_up(uint32_t elapsed);
 #endif
 

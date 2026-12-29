@@ -4,10 +4,11 @@
  * Threads run in thread mode, privileged, on PSP; handlers and the boot code of a core run on MSP, which never leaves the
  * handler stack of that core.
  *
- * Of the hooks in kw_soc.h that kw/kw_arch.h describes, a Cortex-M has three of its own:
+ * Of the hooks in kw_soc.h that kw/kw_arch.h describes, these are specific to Cortex-M:
  *   KW_SOC_CORE_ID_FROM_MSP    Defined as 1 instead of kw_soc_core_id() when no register with the core number is known: the
  *                              number is that of the handler stack in use. KW_CFG_HANDLER_STACK_SIZE is a power of two then.
  *   KW_SOC_HAS_SYSTICK         Defined as 0 if the cores have no SysTick, which is optional in a Cortex-M0 and M0+.
+ *   KW_SOC_CONTINUOUS_CYCCNT   Define as 1 only when CYCCNT follows SysTick through sleep without resets.
  *   KW_SOC_ERRATUM_<NAME>      A known erratum: 0, 1, or an expression that reads what kw_soc_early_init() has found out.
  *                              Tested with if (), in soc/ and arch/ only. */
 #ifndef KW_ARCH_CPU_H
@@ -208,6 +209,16 @@ KW_ARM_INLINE int kw_arch_in_isr(void)
     __asm volatile("mrs %0, ipsr" : "=r"(ipsr));
     return ipsr != 0;
 }
+#if !defined(KW_MODULE_BUILD) && KW_ARM_SYSTICK && !KW_CFG_TICKLESS
+#ifdef kw_board_time_us32
+#define KW_ARCH_TICK_STAMP() kw_board_time_us32()
+#define KW_ARCH_TICK_PERIOD (1000000u / KW_CFG_TICK_HZ)
+#elif !KW_ARM_V6M && defined(KW_SOC_CONTINUOUS_CYCCNT) && KW_SOC_CONTINUOUS_CYCCNT
+#define KW_ARCH_TICK_STAMP() kw_arch_cycles_local()
+#define KW_ARCH_TICK_PERIOD (KW_CFG_CPU_HZ / KW_CFG_TICK_HZ)
+#endif
+#endif
+
 #if !defined(KW_MODULE_BUILD) && KW_ARM_SYSTICK && KW_CFG_TIME_SLICE_TICKS > 0
 /* SysTick and PendSV have equal priority. A tick pending at exception return
  * will run before the first instruction of the new thread.

@@ -87,6 +87,10 @@ static void account(struct kw_cpu *cpu, kw_thread_t *t)
 {
     uint32_t now = kw_arch_cycles_local();
     t->run_cycles += (uint32_t)(now - cpu->stamp);
+#if KW_LOCAL_RR
+    t->run_cycles += cpu->local_cycles;
+    cpu->local_cycles = 0;
+#endif
     cpu->stamp = now;
 }
 
@@ -197,7 +201,7 @@ static void rq_add(uint32_t core, kw_thread_t *t, int at_head)
     kw_list_t *q = &cpu->ready_q[t->prio];
 
     kw_list_insert_before(at_head ? q->next : q, &t->node);
-    cpu->ready_map |= 1u << t->prio;
+    kw_arch_store(&cpu->ready_map, cpu->ready_map | (1u << t->prio));
     cpu->nr_ready++;
     t->rq = (uint8_t)core;
 }
@@ -210,7 +214,7 @@ static void ready_remove(kw_thread_t *t)
         cpu->urgent = NULL;
     kw_list_remove(&t->node);
     if (kw_list_empty(&cpu->ready_q[t->prio]))
-        cpu->ready_map &= ~(1u << t->prio);
+        kw_arch_store(&cpu->ready_map, cpu->ready_map & ~(1u << t->prio));
     cpu->nr_ready--;
 }
 
@@ -1219,6 +1223,29 @@ static inline void tick_periods(uint32_t elapsed)
     if (cur->slice_left)
         cur->slice_left--;
     if (cur->slice_left == 0) {
+#if KW_LOCAL_RR
+        /* With fixed placement only this queue can supply a peer. A later
+         * enqueue takes its normal preemption path. Only the owner writes
+         * stamp or local_cycles. Fold them into the 64-bit total under the
+         * lock on a switch, a busy queue, or before the local sum wraps.
+         * 고정 배치에서는 로컬 준비 큐가 비면 교대할 상대가 없다. 실행 시간은
+         * 해당 코어만 집계하고 전환, 대기자 발생, 누적값 넘침 전에 합산한다. */
+        if (!kw_atomic_get_relaxed(&cpu->ready_map)) {
+            uint32_t now, cycles;
+
+            key = kw_arch_irq_save();
+            now = kw_arch_cycles_local();
+            cycles = now - cpu->stamp;
+            if (cycles <= UINT32_MAX - cpu->local_cycles) {
+                cpu->stamp = now;
+                kw_arch_store(&cpu->local_cycles, cpu->local_cycles + cycles);
+                cur->slice_left = KW_CFG_TIME_SLICE_TICKS;
+                kw_arch_irq_restore(key);
+                return;
+            }
+            kw_arch_irq_restore(key);
+        }
+#endif
         key = kw_lock();
         if (kw_cpu_current(cpu) == cur && cur->state == KW_ST_RUNNING) {
             account(cpu, cur);
@@ -1239,7 +1266,7 @@ void kw_tick_isr(void)
     tick_periods(1);
 }
 
-#if defined(kw_board_time_us32) && !KW_CFG_TICKLESS
+#ifdef KW_ARCH_TICK_STAMP
 /* One local interrupt, possibly several periods of global time. Acquire the
  * timekeeper's lock once, and never charge the missed periods to one thread.
  * 로컬 인터럽트 한 번에 밀린 전역 틱을 한 번의 잠금으로 처리한다. */
@@ -1303,6 +1330,9 @@ void kw_kernel_init(void)
         cpu->nr_ready = 0;
         cpu->busy_ticks = 0;
         cpu->stamp = 0;
+#if KW_LOCAL_RR
+        cpu->local_cycles = 0;
+#endif
         idle->run_cycles = 0;
         idle->wait_counter = NULL;
         idle->notify_wait = 0;
@@ -1897,6 +1927,8 @@ static uint8_t state_of(const kw_thread_t *t)
 
 static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
 {
+    uint64_t cycles = t->run_cycles;
+
     info->thread = t;
     kw_copy_name(info->name, t->name);
     info->state = state_of(t);
@@ -1910,7 +1942,11 @@ static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
     info->switches = t->switches;
     info->migrations = t->migrations;
     info->run_ticks = t->run_ticks;
-    info->run_us = kw_arch_cycles_to_us(t->run_cycles);
+#if KW_LOCAL_RR
+    if (t->cpu != KW_CPU_NONE && kw_cpu_current(kw_cpu_ptr(t->cpu)) == t)
+        cycles += kw_atomic_get_relaxed(&kw_cpu_ptr(t->cpu)->local_cycles);
+#endif
+    info->run_us = kw_arch_cycles_to_us(cycles);
 }
 
 int kw_thread_state(const kw_thread_t *t)
