@@ -32,6 +32,23 @@ class Wrapper(ToolTest):
     def go(self, exe, *args):
         return subprocess.run(self.command(exe, *args), capture_output=True, text=True)
 
+    def test_shared_lock_path(self):
+        with mock.patch.dict(os.environ, KW_TEST_LOCK=self.path('shared lock')):
+            self.assertEqual(kwtest.default_lock(), self.path('shared lock'))
+            exe = self.fake('t', GOOD)
+            args = ('run', '--exe', exe, '--cores', '4')
+            self.expect(self.run_tool('kwtest.py', *args), 0, 'PASS')
+            self.assertTrue(os.path.isfile(self.path('shared lock')))
+            os.environ['KW_TEST_LOCK'] = self.path('missing/lock')
+            self.expect(self.run_tool('kwtest.py', *args), 2, 'cannot lock .*missing/lock')
+            os.environ['KW_TEST_LOCK'] = 'relative.lock'
+            self.expect(self.run_tool('kwtest.py', *args), 2, 'KW_TEST_LOCK must be an absolute path')
+            self.expect(self.go(exe), 0, 'PASS')
+            self.assertTrue(os.path.isfile(self.path('lock')))
+            del os.environ['KW_TEST_LOCK']
+            if os.path.isdir('/tmp'):
+                self.assertEqual(kwtest.default_lock(), f'/tmp/kw-rtos-host-test-{os.getuid()}.lock')
+
     def test_verdicts(self):
         for text, status, code, message in (
                 (GOOD, 0, 0, 'PASS'), (GOOD, 1, 1, 'exit status 1'), ('test_a ok\n', 0, 1, 'last line is not'), ('', 0, 1, 'last line is not'),
