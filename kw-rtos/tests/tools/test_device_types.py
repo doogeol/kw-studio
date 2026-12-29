@@ -11,6 +11,24 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import dt_run
 
 
+# Each class has one call whose first argument must accept only that handle type or a device pointer.
+# 각 클래스에서 첫 인자로 해당 핸들이나 장치 포인터만 받는 호출 하나를 검사한다.
+CLASS_CALLS = (
+    ('clock', 'kw_clkdev_get_rate({}, 0)'),
+    ('hwtimer', 'kw_hwtimer_read({})'),
+    ('serial', 'kw_serial_write({}, buf, sizeof buf)'),
+    ('i2c', 'kw_i2c_recover({})'),
+    ('spi', 'kw_spi_lock({})'),
+    ('spmi', 'kw_spmi_read({}, 0, 0, (uint8_t *)buf, 1)'),
+    ('dma', 'kw_dma_poll({})'),
+    ('mmc', 'kw_emmc_sync({})'),
+    ('flash', 'kw_flash_read({}, 0, buf, 1)'),
+    ('block', 'kw_block_sync({})'),
+    ('watchdog', 'kw_wdt_feed({})'),
+    ('hwlock', 'kw_hwlock_bind({}, NULL).slot'),
+)
+
+
 class DeviceTypes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -27,6 +45,8 @@ class DeviceTypes(unittest.TestCase):
     def compile_call(self, expr, *, module=False, valid=True, config=()):
         code = '#include <kw/typed.h>\nint test(void) {char buf[8]; (void)buf; return ' + expr + ';}\n'
         args = ['-DKW_MODULE_BUILD=1'] if module else []
+        if not valid:
+            args.append('-w')
         args.extend('-DKW_CFG_' + name + '=1' for name in config)
         proc = subprocess.run([*self.cc, *args, '-x', 'c', '-'], input=code, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
@@ -45,7 +65,7 @@ class DeviceTypes(unittest.TestCase):
 
     def test_all_classes(self):
         """Every class has a distinct byte type and works with common device operations."""
-        kinds = ('clock', 'hwtimer', 'serial', 'i2c', 'spi', 'spmi', 'dma', 'mmc', 'flash', 'block', 'watchdog', 'hwlock')
+        kinds = [kind for kind, _ in CLASS_CALLS]
         types = ', '.join(f'kw_{k}_t: {i}' for i, k in enumerate(kinds))
         lines = ['#include <kw/typed.h>', 'int test(const char *alias) {', 'int status = 0;']
         for i, k in enumerate(kinds):
@@ -67,6 +87,8 @@ class DeviceTypes(unittest.TestCase):
         guide = (doc / 'spi-flash.md').read_text(encoding='utf-8')
         self.assertTrue(f'```c\n{shared}\n```' in guide,
                         'Update the shared read16/read_named example in doc/spi-flash.md from doc/examples/flash_read.c')
+        init = source[source.index('struct settings_reader {'):source.index('/* If a runtime selection')].strip()
+        self.assertIn(f'```c\n{init}\n```', guide)
         for extra in ([], ['-DKW_MODULE_BUILD=1']):
             subprocess.run([*self.cc, *extra, '-Wall', '-Wextra', '-Werror', example], check=True)
 
@@ -94,25 +116,14 @@ class DeviceTypes(unittest.TestCase):
 
     def test_class_calls(self):
         """Check device arguments in firmware and modules without relying on warning levels."""
-        calls = (
-            ('clock', 'kw_clkdev_get_rate({}, 0)'),
-            ('hwtimer', 'kw_hwtimer_read({})'),
-            ('serial', 'kw_serial_write({}, buf, sizeof buf)'),
-            ('i2c', 'kw_i2c_recover({})'),
-            ('spi', 'kw_spi_lock({})'),
-            ('spmi', 'kw_spmi_read({}, 0, 0, (uint8_t *)buf, 1)'),
-            ('dma', 'kw_dma_poll({})'),
-            ('mmc', 'kw_emmc_sync({})'),
-            ('flash', 'kw_flash_read({}, 0, buf, 1)'),
-            ('block', 'kw_block_sync({})'),
-            ('watchdog', 'kw_wdt_feed({})'),
-        )
         for module in (False, True):
-            for i, (kind, call) in enumerate(calls):
+            for kind, call in CLASS_CALLS:
                 with self.subTest(module=module, kind=kind):
                     self.compile_call(call.format(f'kw_{kind}_find("dev")'), module=module)
-                    other = calls[i - 1][0]
-                    self.compile_call(call.format(f'kw_{other}_find("dev")'), module=module, valid=False)
+                for other, _ in CLASS_CALLS:
+                    if other != kind:
+                        with self.subTest(module=module, kind=kind, other=other):
+                            self.compile_call(call.format(f'kw_{other}_find("dev")'), module=module, valid=False)
 
     def test_adapters(self):
         self.compile_call('kw_sup_start(KW_HANDLE(WDT0), 25)', config=('SUPERVISE',))

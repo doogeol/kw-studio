@@ -32,10 +32,27 @@ int read_fixed(uint8_t buf[16])
     return read16(KW_HANDLE(NOR0), buf);
 }
 
+/* Select before starting the readers. A failed reconfiguration must clear the old selection.
+ * 읽기 스레드를 시작하기 전에 선택한다. 다시 선택할 때 실패하면 이전 핸들도 지운다. */
+struct settings_reader {
+    kw_flash_t flash;
+};
+
+static inline int settings_select(struct settings_reader *reader, const char *name)
+{
+    if (reader == NULL)
+        return KW_EINVAL;
+    reader->flash = kw_flash_bind(KW_HANDLE(NOR0), kw_dev_find(name));
+    return reader->flash.slot != 0u ? KW_OK : KW_ENODEV;
+}
+
 /* If a runtime selection must name NOR0, even another valid flash must be refused.
  * 이름으로 받은 장치가 반드시 NOR0여야 한다면 다른 플래시도 거부한다. */
 int read_only_nor0(const char *name, uint8_t buf[16])
 {
-    return read16(kw_flash_bind(KW_HANDLE(NOR0), kw_dev_find(name)), buf);
+    struct settings_reader reader;
+    int rc = settings_select(&reader, name);
+
+    return rc == KW_OK ? read16(reader.flash, buf) : rc;
 }
 #endif

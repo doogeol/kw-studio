@@ -56,6 +56,28 @@ int read_named(const char *name, uint8_t buf[16])
 
 같은 장치를 여러 번 읽는다면 `kw_flash_t nor = kw_flash_find(name);`으로 얻은 핸들을 보관하고 `read16(nor, buf)`를 호출한다. 핸들만 보관해도 장치의 참조 수는 늘지 않는다. `read16()`은 검증한 포인터 하나로 참조를 얻고 반납한다. 읽기 자체가 실패해도 참조를 반납한다.
 
+#### NOR0를 한 번 확인하고 여러 번 읽기
+
+이름을 입력받지만 설정은 반드시 NOR0에서 읽어야 한다면, 펌웨어 초기화 때 다음 함수를 사용한다. `settings_reader`는 플래시 핸들 1바이트만 보관한다. 이름 문자열이나 참조를 계속 가지고 있을 필요가 없다.
+
+```c
+struct settings_reader {
+    kw_flash_t flash;
+};
+
+static inline int settings_select(struct settings_reader *reader, const char *name)
+{
+    if (reader == NULL)
+        return KW_EINVAL;
+    reader->flash = kw_flash_bind(KW_HANDLE(NOR0), kw_dev_find(name));
+    return reader->flash.slot != 0u ? KW_OK : KW_ENODEV;
+}
+```
+
+`struct settings_reader reader = {0};`로 시작해 `settings_select(&reader, name)`이 `KW_OK`를 반환하면 이후 `read16(reader.flash, buf)`를 반복 호출한다. 이름이 바뀌어 재선택에 실패하면 슬롯은 0이 된다. 이전 대상도 읽히지 않는다. 여러 스레드에서 공유하려면 시작 전에 선택을 끝내거나 재선택과 읽기를 같은 잠금으로 보호한다. 핸들을 저장 장치에 기록하지 않는다.
+
+### 쓰기 전 확인
+
 지우거나 쓰기 전에는 `struct kw_flash_info fi;`를 준비하고 `kw_flash_info(nor, &fi)`가 성공했는지 확인한다. 지울 구간에 보존할 데이터가 없는지 먼저 확인한다.
 
 - 쓰기는 지우지 않는다. 지우지 않은 곳에 쓰면 각 비트는 "옛 값 AND 새 값"이 된다. 지우기의 단위는 `fi.erase_min`이다.

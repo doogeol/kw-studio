@@ -79,6 +79,7 @@ static void test_not_ready(void)
  * 문서의 앱을 그대로 실행한다. 어느 칩의 어느 오프셋에서 읽었는지 값으로 확인한다. */
 static void test_read_example(void)
 {
+    struct settings_reader reader = {0};
     uint8_t saved[16], *data = array0 + 0x1000u;
     kw_flash_t flash = KW_HANDLE(NOR0);
     uint32_t i, held = 0u;
@@ -88,6 +89,20 @@ static void test_read_example(void)
     for (i = 0; i < sizeof saved; i++)
         data[i] = (uint8_t)(0x40u + i);
     memset(buf, 0xa5, 17u);
+    _Static_assert(sizeof(struct settings_reader) == 1u, "one-byte reader");
+    CHECK(settings_select(NULL, "nor0") == KW_EINVAL);
+    CHECK(read16(reader.flash, buf) == KW_ENODEV);
+    CHECK(settings_select(&reader, "nor0") == KW_OK && kw_dev_nor0.state->refs == refs);
+    CHECK(read16(reader.flash, buf) == KW_OK && memcmp(buf, data, 16u) == 0 && buf[16] == 0xa5u);
+    CHECK(read16(reader.flash, buf) == KW_OK && kw_dev_nor0.state->refs == refs);
+    memset(buf, 0xa5, 17u);
+    CHECK(settings_select(&reader, "nor1") == KW_ENODEV && reader.flash.slot == 0u);
+    CHECK(read16(reader.flash, buf) == KW_ENODEV && count_of(buf, 17u, 0xa5) == 17u);
+    CHECK(settings_select(&reader, "nor0") == KW_OK && settings_select(&reader, NULL) == KW_ENODEV);
+    CHECK(read16(reader.flash, buf) == KW_ENODEV && count_of(buf, 17u, 0xa5) == 17u);
+    CHECK(settings_select(&reader, "nor0") == KW_OK && settings_select(&reader, "ram0") == KW_ENODEV);
+    CHECK(read16(reader.flash, buf) == KW_ENODEV && count_of(buf, 17u, 0xa5) == 17u);
+    CHECK(kw_dev_nor0.state->refs == refs && kw_dev_nor1.state->refs == other);
     CHECK(read_named(NULL, buf) == KW_ENODEV && read_named("", buf) == KW_ENODEV);
     CHECK(read_named("missing", buf) == KW_ENODEV && read_named("ram0", buf) == KW_ENODEV);
     CHECK(read16((kw_flash_t){ KW_HANDLE(RAM0).slot }, buf) == KW_ENODEV);
