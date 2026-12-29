@@ -191,6 +191,17 @@ class Verification(unittest.TestCase):
         self.assertLess(build, execute)
         self.assertIn('qemu[.]kern_suite_sched +[.]+ +Passed', script[execute:])
 
+    def test_driver_stack_uses_both_boards_and_rejects_skips(self):
+        script = read('qemu16.sh')
+        self.assertIn('for model in emu_m0 emu_m3; do', script)
+        section = script.split('for model in emu_m0 emu_m3; do', 1)[1].split('\ndone', 1)[0]
+        self.assertIn('-DKW_BOARD="$model"', section)
+        self.assertIn('--target kern_stub drv_1 drv_2 drv_dma', section)
+        self.assertIn("-R '^emu[.]drv_(1|2|dma)$'", section)
+        self.assertIn('--no-tests=error', section)
+        self.assertIn('for image in drv_1 drv_2 drv_dma; do', section)
+        self.assertIn('emu[.]${image} +[.]+ +Passed', section)
+
     def test_current_firmware_is_built_first(self):
         script = read('qemu16.sh')
         build = script.index('cmake --build "$board"')

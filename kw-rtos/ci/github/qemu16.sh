@@ -48,6 +48,18 @@ done
 python3 -B tests/tools/test_zero_cost.py DmaGuardMake EmmcGuardMake SpiGuardMake
 python3 -B tests/emu/test_dma_pl330_m0.py
 
+# The driver call chain also has to fit on the thread and IRQ stacks. CTest accepts skips.
+# 스레드와 인터럽트 스택도 검사한다. CTest가 건너뛴 실행은 통과로 세지 않는다.
+for model in emu_m0 emu_m3; do
+    drv="build/qemu16-$model"
+    cmake -S . -B "$drv" -G Ninja -DKW_BOARD="$model"
+    cmake --build "$drv" --target kern_stub drv_1 drv_2 drv_dma --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+    ctest --test-dir "$drv" -R '^emu[.]drv_(1|2|dma)$' --no-tests=error -V -j1 2>&1 | tee "$drv/drivers.log"
+    for image in drv_1 drv_2 drv_dma; do
+        grep -Eq "emu[.]${image} +[.]+ +Passed" "$drv/drivers.log"
+    done
+done
+
 # Only CI reuses the binary cache. Local runs must pick up edits through Ninja.
 # 로컬 실행에서는 Ninja가 소스 변경을 반영하도록 한다. 바이너리 캐시는 CI에서만 쓴다.
 binary="$PWD/build/kwqemu/build/qemu-system-arm"

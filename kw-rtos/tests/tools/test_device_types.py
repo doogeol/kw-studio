@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Type errors must be errors even without -Werror. Always compile a valid call first."""
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -59,7 +60,13 @@ class DeviceTypes(unittest.TestCase):
                            input='\n'.join(lines), text=True, check=True)
 
     def test_example(self):
-        example = os.path.join(dt_run.ROOT, 'doc/examples/flash_read.c')
+        doc = Path(dt_run.ROOT) / 'doc'
+        example = doc / 'examples/flash_read.c'
+        source = example.read_text(encoding='utf-8')
+        shared = source[source.index('#include <kw/typed.h>'):source.index('#ifndef KW_MODULE_BUILD')].strip()
+        guide = (doc / 'spi-flash.md').read_text(encoding='utf-8')
+        self.assertTrue(f'```c\n{shared}\n```' in guide,
+                        'Update the shared read16/read_named example in doc/spi-flash.md from doc/examples/flash_read.c')
         for extra in ([], ['-DKW_MODULE_BUILD=1']):
             subprocess.run([*self.cc, *extra, '-Wall', '-Wextra', '-Werror', example], check=True)
 

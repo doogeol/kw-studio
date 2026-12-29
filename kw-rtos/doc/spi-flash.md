@@ -18,26 +18,43 @@
 
 ## 프로그램에서 쓰기
 
-[펌웨어와 모듈용 읽기 예제](examples/flash_read.c)는 장치를 정하는 방법 세 가지를 보여 준다. 다음 함수는 펌웨어와 모듈에서 모두 쓸 수 있다. `name`에는 보드의 별칭(예를 들어 `"nor0"`)을 넣는다. 오프셋과 길이는 바이트 단위다.
+[앱에 포함해 빌드하는 예제](examples/flash_read.c)는 `ref_m3` 보드의 NOR에서 바이트 오프셋 `0x1000`부터 16바이트를 읽는다. `buf`에는 쓸 수 있는 16바이트 이상의 버퍼를 전달한다. 다음 두 함수는 펌웨어와 모듈에서 모두 쓸 수 있다.
 
 ```c
 #include <kw/typed.h>
 
+static int read16(const kw_flash_t flash, uint8_t buf[16])
+{
+    const struct kw_device *const dev = kw_flash_unwrap(flash);
+    int rc;
+
+    if (dev == NULL)
+        return KW_ENODEV;
+    rc = kw_dev_get(dev);
+    if (rc != KW_OK)
+        return rc;
+    rc = kw_flash_read(flash, 0x1000u, buf, 16u);
+    kw_dev_put(dev);
+    return rc;
+}
+
+/* Built-in apps and modules. Names of other classes return KW_ENODEV.
+ * 펌웨어에 포함된 앱과 동적 모듈 모두 쓸 수 있다. 다른 종류의 장치 이름에는 KW_ENODEV를 반환한다. */
 int read_named(const char *name, uint8_t buf[16])
 {
-    kw_flash_t nor = kw_flash_find(name);
-    if (nor.slot == 0u)
-        return KW_ENODEV;
-    int r = kw_dev_get(nor);
-    if (r != KW_OK)
-        return r;
-    r = kw_flash_read(nor, 0x1000u, buf, 16u);
-    kw_dev_put(nor);
-    return r;
+    return read16(kw_flash_find(name), buf);
 }
 ```
 
-펌웨어에 포함된 앱에서 장치가 고정되어 있으면 `kw_flash_t nor = KW_HANDLE(NOR0);`로 정한다. 플래시가 두 개일 때 특정 장치만 허용하려면 [대상 검사](drivers.md#클래스를-쓰는-법)를 함께 쓴다.
+| 장치를 정하는 조건 | 같은 예제 파일에서 호출하는 방법 |
+|---|---|
+| 펌웨어에서 NOR0로 고정 | `read16(KW_HANDLE(NOR0), buf)` |
+| 펌웨어나 모듈에서 실행 중에 선택 | `read_named("nor0", buf)` |
+| 펌웨어에서 입력한 이름이 NOR0일 때만 허용 | `read16(kw_flash_bind(KW_HANDLE(NOR0), kw_dev_find(name)), buf)` |
+
+`read16(KW_HANDLE(UART0), buf)`는 컴파일할 수 없다. `read_named("uart0", buf)`는 `KW_ENODEV`를 반환한다. 보드에 플래시가 둘이면 두 이름 모두 `kw_flash_find()`를 통과하므로 한 장치만 허용할 때는 [대상 검사](drivers.md#클래스를-쓰는-법)를 사용한다.
+
+같은 장치를 여러 번 읽는다면 `kw_flash_t nor = kw_flash_find(name);`으로 얻은 핸들을 보관하고 `read16(nor, buf)`를 호출한다. 핸들만 보관해도 장치의 참조 수는 늘지 않는다. `read16()`은 검증한 포인터 하나로 참조를 얻고 반납한다. 읽기 자체가 실패해도 참조를 반납한다.
 
 지우거나 쓰기 전에는 `struct kw_flash_info fi;`를 준비하고 `kw_flash_info(nor, &fi)`가 성공했는지 확인한다. 지울 구간에 보존할 데이터가 없는지 먼저 확인한다.
 
