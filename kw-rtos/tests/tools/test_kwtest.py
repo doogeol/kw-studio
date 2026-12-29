@@ -69,6 +69,21 @@ class Wrapper(ToolTest):
         self.assertEqual((status, output), (-signal.SIGKILL, '') if killed else (0, GOOD))
         return killed
 
+    def test_exit_before_pipe_drain(self):
+        """A fast test can exit before its output is read. Collect the status once, then drain the pipe."""
+        wait4 = os.wait4
+        for result in (0, 7):
+            with self.subTest(result=result):
+                # The output fits in the pipe. Wait for exit first, as if the supervisor were paused.
+                # 출력이 파이프에 들어간 상태로 감독 프로세스가 늦게 깨어나도록 종료부터 기다린다.
+                exe = self.fake('fast', GOOD, status=result)
+                with open(self.path('lock'), 'a+') as lock, mock.patch.object(
+                        os, 'wait4', side_effect=lambda pid, flags: wait4(pid, 0)) as wait:
+                    status, output, cpu, killed = kwtest.execute(exe, lock, 5.0, 20.0)
+                self.assertEqual((status, output, killed), (result, GOOD, ''))
+                self.assertGreaterEqual(cpu, 0)
+                wait.assert_called_once()
+
     def test_time_without_the_processor(self):
         """A step in which the test got no CPU time does not count against --timeout, only against the hard limit."""
         ticks = iter(range(1000))
