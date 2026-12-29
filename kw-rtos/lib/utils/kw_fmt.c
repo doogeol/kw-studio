@@ -1,6 +1,7 @@
 /* kw-rtos: formatted text without a device (kw/fmt.h). The device part is kw_print.c.
  * kw-rtos에서 장치 없이 텍스트를 서식화한다(kw/fmt.h). 장치 처리는 kw_print.c에 있다. */
 #include <kw/fmt.h>
+#include <kw/kw_err.h>
 #include <kw/kw_export.h>
 
 #if KW_CFG_FMT_LL
@@ -245,21 +246,20 @@ int kw_snprintf(char *buf, size_t size, const char *fmt, ...)
 struct print_out {
     struct kw_fmt_out o;
     kw_print_fn put;
-    void *ctx;
-    int err;                            /* first negative result of put(), or 0 / put()이 처음 반환한 음수 또는 0 */
+    int result;                         /* last result, stopping on error / 오류가 나면 멈추고 마지막 결과를 유지한다. */
     char buf[PRINT_BUF];
 };
 
+_Static_assert(offsetof(struct print_out, o) == 0, "print_flush needs the initial member");
+
 static int print_flush(struct kw_fmt_out *o)
 {
-    struct print_out *p = o->ctx;
+    /* print_flush only receives the initial member of print_out.
+     * print_flush에는 print_out의 첫 멤버만 넘어온다. */
+    struct print_out *p = (struct print_out *)o;
 
-    if (o->len != 0 && p->err == 0) {
-        int r = p->put(p->ctx, o->buf, o->len);
-
-        if (r < 0)
-            p->err = r;
-    }
+    if (o->len != 0 && p->result >= 0)
+        p->result = p->put(o->ctx, o->buf, o->len);
     o->len = 0;
     return 0;
 }
@@ -269,16 +269,17 @@ int kw_vprint(kw_print_fn put_text, void *ctx, const char *fmt, va_list ap)
     struct print_out p;                 /* set field by field: buf needs no value / 필드별로 설정한다. buf에는 값이 필요 없다. */
     int n;
 
+    if (put_text == NULL)
+        return KW_EINVAL;
     p.o.buf = p.buf;
     p.o.len = 0;
     p.o.cap = PRINT_BUF;
     p.o.flush = print_flush;
-    p.o.ctx = &p;
+    p.o.ctx = ctx;
     p.put = put_text;
-    p.ctx = ctx;
-    p.err = 0;
+    p.result = 0;
     n = kw_vfmt(&p.o, fmt, ap);
-    return p.err < 0 ? p.err : n;
+    return p.result < 0 ? p.result : n;
 }
 
 /* ---- exports for loadable modules ------------------------------------------------------------------

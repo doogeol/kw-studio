@@ -50,6 +50,11 @@ void kw_test_boot(void)
     place(&mp, &r[4], &kw_sim_host_env, KW_DT_PUART0_REG_BASE, (struct kw_sim_model_cfg){ .irq = { 40 } }, "puart0");
 
     CHECK(kw_console_dev() == UART0);
+    CHECK(kw_serial_printf(NULL, "%s", "") == KW_EINVAL);
+    CHECK(kw_serial_printf(NULL, "%d", 1) == KW_EINVAL);
+#if defined(KW_DT_HAS_REGISTRY)
+    CHECK(kw_serial_printf(&(const struct kw_device){ 0 }, "%s", "") == KW_EINVAL);
+#endif
     CHECK(kw_printf("%d\n", 1) == KW_ENODEV && kw_serial_write_text(UART0, "a\n", 2) == KW_ENODEV);
     CHECK(kw_dev_init(0) == 0);
     /* Nothing schedules yet: polled, without the lock, and longer than the FIFO.
