@@ -50,7 +50,14 @@ static int prepare(void)
 {
     DATA(kw_dev_port_irq_a)->inside = NULL;
     DATA(kw_dev_port_irq_b)->inside = NULL;
-    return find(&a, &kw_dev_port_irq_a) && find(&b, &kw_dev_port_irq_b) && kw_thread_migrate(NULL, KW_CFG_IRQ_CORE) == KW_OK;
+    if (!find(&a, &kw_dev_port_irq_a) || !find(&b, &kw_dev_port_irq_b))
+        return 0;
+#if KW_CFG_IRQ_AFFINITY && KW_CFG_NUM_CORES > 1
+    return kw_board_irq_core(a.number) == kw_board_irq_core(b.number) &&
+           kw_thread_migrate(NULL, kw_board_irq_core(a.number)) == KW_OK;
+#else
+    return kw_thread_migrate(NULL, KW_CFG_IRQ_CORE) == KW_OK;
+#endif
 }
 
 static uint32_t runs(const struct line *l) { return ((struct port_irq_data *)l->dev->data)->runs; }

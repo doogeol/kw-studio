@@ -42,9 +42,9 @@ uint16_t kw_irq_spurious_line;
 
 #if KW_DT_NUM_IRQS > 0 && KW_DT_NUM_DEVICES > 0
 /* Per line: consecutive interrupts whose handler found nothing to do. The dispatch of the line
- * counts, on the one core that takes device interrupts; the count is set back only while the
+ * counts on the core assigned to that line. The count is set back only while the
  * line is off.
- * 라인별로 핸들러가 처리할 일이 없었던 연속 인터럽트 횟수를 센다. 장치 인터럽트를 받는 유일한 코어에서 라인을 분배할 때 세고
+ * 라인별로 핸들러가 처리할 일이 없었던 연속 인터럽트 횟수를 센다. 해당 라인을 맡은 코어에서 라인을 분배할 때 세고
  * 라인이 꺼져 있을 때만 초기화한다. */
 static uint8_t idle_count[KW_DT_NUM_IRQS];
 #endif
@@ -163,8 +163,14 @@ void kw_irq_dispatch(uint32_t line)
                                      * 드라이버는 없지만("driver": null) 라인이 있는 하드웨어다. */
         return;
 #endif
+#if KW_CFG_IRQ_AFFINITY && KW_CFG_NUM_CORES > 1
+    uint32_t key = kw_spin_lock(&kw_core_lock);
+#endif
     kw_irq_spurious++;
     kw_irq_spurious_line = (uint16_t)line;
+#if KW_CFG_IRQ_AFFINITY && KW_CFG_NUM_CORES > 1
+    kw_spin_unlock(&kw_core_lock, key);
+#endif
     kw_arch_irq_disable(line);      /* a line nobody serves must not fire for ever
                                      * 아무도 처리하지 않는 라인이 계속 인터럽트를 일으켜서는 안 된다. */
 }

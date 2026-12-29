@@ -1,13 +1,11 @@
-/* Driver of the console of scripts/kwemu, "kw,emu-console" (registers: kw_emu_console.h). It has no interrupt, so the class
- * core polls: a reader looks once per tick, a writer never waits. The settings of a
- * line mean nothing here: any that keep a byte a byte are accepted.
- * scripts/kwemu의 "kw,emu-console" 콘솔 드라이버(레지스터는 kw_emu_console.h). 인터럽트가 없어 클래스 코어가 폴링한다. 읽기는
- * 한 틱마다 확인하고 쓰기는 기다리지 않는다. 회선 설정은 의미가 없어 한 바이트가 그대로 한 바이트로 유지되는 설정이면 모두
- * 받는다. */
+/* The emulated consoles share a FIFO interface. Only kw,qemu-console has an interrupt mask.
+ * 가상 콘솔은 FIFO 인터페이스를 공유한다. kw,qemu-console에만 인터럽트 마스크가 있다. */
 #include "serial/kw_emu_console.h"
 #include <kw/dtcfg/kw_emu_console.h>
+#include <kw/dtcfg/kw_qemu_console.h>
 
-static uintptr_t base_of(const struct kw_device *dev) { return ((const struct kw_emu_console_cfg *)dev->cfg)->res.base; }
+/* Both bindings put the resource first. / 두 바인딩 모두 리소스가 첫 멤버다. */
+static uintptr_t base_of(const struct kw_device *dev) { return ((const struct kw_res *)dev->cfg)->base; }
 
 static uint32_t emu_fifo_fill(const struct kw_device *dev, const uint8_t *buf, uint32_t len)
 {
@@ -62,4 +60,38 @@ const struct kw_serial_ops kw_emu_console_api = {
 
 const struct kw_driver kw_drv_kw_emu_console = {
     .probe = emu_probe, .remove = emu_remove, .suspend = emu_suspend, .resume = emu_resume, .api = &kw_emu_console_api,
+};
+
+static void qemu_rx_irq(const struct kw_device *dev, int on)
+{
+    kw_reg_update32(base_of(dev) + EMU_CONSOLE_IRQ_MASK, EMU_CONSOLE_ST_RXNE, on ? EMU_CONSOLE_ST_RXNE : 0u);
+}
+
+static void qemu_tx_irq(const struct kw_device *dev, int on)
+{
+    kw_reg_update32(base_of(dev) + EMU_CONSOLE_IRQ_MASK, EMU_CONSOLE_ST_TXNF, on ? EMU_CONSOLE_ST_TXNF : 0u);
+}
+
+static int qemu_tx_idle(const struct kw_device *dev) { (void)dev; return 1; }
+
+static int qemu_console_isr(const struct kw_device *dev)
+{
+    uintptr_t base = base_of(dev);
+    uint32_t pending = kw_reg_read32(base + EMU_CONSOLE_STATUS) & kw_reg_read32(base + EMU_CONSOLE_IRQ_MASK);
+
+    if (pending & EMU_CONSOLE_ST_RXNE)
+        kw_serial_rx_service(dev);
+    if (pending & EMU_CONSOLE_ST_TXNF)
+        kw_serial_tx_service(dev);
+    return pending != 0u;
+}
+
+const struct kw_serial_ops kw_qemu_console_api = {
+    .fifo_fill = emu_fifo_fill, .fifo_read = emu_fifo_read, .configure = emu_configure,
+    .rx_irq = qemu_rx_irq, .tx_irq = qemu_tx_irq, .tx_idle = qemu_tx_idle,
+};
+
+const struct kw_driver kw_drv_kw_qemu_console = {
+    .isr = qemu_console_isr, .probe = emu_probe, .remove = emu_remove, .suspend = emu_suspend, .resume = emu_resume,
+    .api = &kw_qemu_console_api,
 };

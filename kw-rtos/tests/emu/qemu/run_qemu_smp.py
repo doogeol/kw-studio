@@ -16,6 +16,7 @@
     expect=<symbol>:<value>[,...]   32-bit variables and the values they must have at the end; a[1] is an element, a[*]
                     every element that the array has; + means "not 0", <n and >n a comparison
     text=<text>[|<text>...]  what the console must show, in this order
+    command=<line>  send one shell command after the first prompt
     limit=<s>       seconds that a run may take, default 120
     ack=yes         the SMP block keeps a request until its core takes it back (KW_SOC_EMU_IPI_ACK)
 
@@ -24,6 +25,7 @@ RAM come from the build of the image. tests/target/kernel/stub.S starts it; the 
 arm-none-eabi-gcc, assembles the stub.
 
 Exit status: 0 good, 1 bad, including QEMU setup errors. Without name=value that of QEMU: 0 if the firmware ended with 0."""
+import contextlib
 import json
 import os
 import re
@@ -42,7 +44,7 @@ from run_qemu import Image, compare                                             
 from kwqemu_build import MACHINE, resolve as find_qemu                           # noqa: E402
 
 STUB = os.path.join(ROOT, 'tests', 'target', 'kernel', 'stub.S')
-NAMES = ('mode', 'shift', 'repeat', 'seconds', 'exit', 'expect', 'text', 'limit', 'ack')
+NAMES = ('mode', 'shift', 'repeat', 'seconds', 'exit', 'expect', 'text', 'limit', 'ack', 'command')
 
 
 def make_stub(folder):
@@ -56,6 +58,8 @@ def command(qemu, image, stub, options, shift):
     facts = image.facts
     machine = (f'{MACHINE},code-ram-size={facts["KW_DT_CODE_RAM_SIZE"]},data-ram-size={facts["KW_DT_DATA_RAM_SIZE"]},'
                f'cpu-hz={image.options["CPU_HZ"]},ipi-irq={facts["KW_DT_IPI_IRQ"]},ipi-ack={"on" if options.get("ack") == "yes" else "off"}')
+    if 'KW_DT_IPI_IRQ_COUNT' in facts:
+        machine += ',ipi-packet=on'
     mode = ['-icount', f'shift={shift},sleep=off', '-accel', 'tcg'] if options.get('mode') == 'icount' else \
         ['-accel', 'tcg,thread=multi']
     # A core that the image does not know would wait in the stub for ever and keep a processor of this computer busy.
@@ -90,10 +94,13 @@ def machine_run(argv, folder, base, size, options):
     limit, stop_at = float(options.get('limit', '120')), options.get('seconds')
     parts = [p for p in options.get('text', '').replace('\\n', '\n').split('|') if p]
     paths = {n: os.path.join(folder, n) for n in ('console', 'said', 'ram')}
-    with open(paths['said'], 'w+b') as said:
-        child = subprocess.Popen([*argv, '-action', 'shutdown=pause', '-serial', 'file:console', '-monitor', 'none',
+    line = options.get('command')
+    serial = 'stdio' if line else 'file:console'
+    with open(paths['said'], 'w+b') as said, (open(paths['console'], 'wb') if line else contextlib.nullcontext(said)) as console:
+        child = subprocess.Popen([*argv, '-action', 'shutdown=pause', '-serial', serial, '-monitor', 'none',
                                   '-chardev', f'socket,id=qmp,fd={theirs.fileno()}', '-object', 'monitor-qmp,id=control,chardev=qmp'],
-                                 cwd=folder, stdin=subprocess.DEVNULL, stdout=said, stderr=said, pass_fds=(theirs.fileno(),),
+                                 cwd=folder, stdin=subprocess.PIPE if line else subprocess.DEVNULL,
+                                 stdout=console, stderr=said, pass_fds=(theirs.fileno(),),
                                  start_new_session=True)
         theirs.close()
 
@@ -126,6 +133,10 @@ def machine_run(argv, folder, base, size, options):
             while why is None and child.poll() is None:
                 past = time.monotonic() - begin
                 why = code()
+                if line and 'kw> ' in read('console'):
+                    child.stdin.write(line.encode() + b'\r')
+                    child.stdin.flush()
+                    line = None
                 if why is None and stop_at and (past > float(stop_at) or parts and find_all(read('console'), parts) is None):
                     why = 'stopped'
                 elif why is None and past > limit:
@@ -143,6 +154,8 @@ def machine_run(argv, folder, base, size, options):
             ours.close()
             end()
             child.wait()
+            if child.stdin:
+                child.stdin.close()
         return why if why is not None else f'QEMU ended: {read("said")[-400:]}', read('console'), ram
 
 

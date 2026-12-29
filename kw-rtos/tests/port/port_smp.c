@@ -229,9 +229,16 @@ static void sleep_often(void *arg)
 {
     uint32_t i;
 
-    (void)arg;
-    for (i = 0; i < 5u; i++)
-        (void)kw_thread_sleep(1);
+    /* A one-tick wait can expire before PendSV saves the caller, with no switch at all.
+     * Allow one full period for the switch and check each timeout on its pinned core.
+     * 1틱 대기는 PendSV가 문맥을 저장하기 전에 만료되면 전환이 없다. 한 주기 이상
+     * 전환할 시간을 주고 고정한 코어에서 매번 대기 시간도 검사한다. */
+    for (i = 0; i < 5u; i++) {
+        kw_tick_t start = kw_tick_get();
+        PORT_CHECK(kw_thread_sleep(2) == KW_OK);
+        PORT_CHECK(kw_tick_get() - start >= 2u);
+        PORT_CHECK(kw_core_id() == (uint32_t)(uintptr_t)arg);
+    }
 }
 
 void item_smp_tick(void)

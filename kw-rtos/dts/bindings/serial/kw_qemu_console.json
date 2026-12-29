@@ -1,0 +1,13 @@
+{
+  "doc": "kw-emu-m3 console with a level interrupt on CPU 0",
+  "compatible": "kw,qemu-console",
+  "driver": "kw_qemu_console",
+  "class": "serial",
+  "sources": ["serial/kw_emu_console.c"],
+  "header": "serial/kw_emu_console.h",
+  "data": "struct kw_emu_console_data",
+  "isr": true,
+  "fields": [
+    {"name": "res", "type": "res", "clock": null}
+  ]
+}

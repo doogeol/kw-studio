@@ -145,6 +145,7 @@ class Generator:
                                 # 최대 라인 수와 그 이유
         self.irq_bits = None    # implemented priority bits, Arm only
                                 # 구현된 우선순위 비트 수로 Arm 전용이다.
+        self.packet_ipi = None
         self.dma_slots = 0      # highest DMA channel that a node names + 1
                                 # 노드가 지정한 가장 큰 DMA 채널 번호 + 1
         known = set(b['driver'] for b in bindings.values() if b['driver'])
@@ -886,6 +887,18 @@ class Generator:
                 raise DtError("board enables both '%s' and '%s' (exclusive group '%s'): enable only one"
                               % (other.node.path(), d.node.path(), g), d.node.loc)
         self.hw_irqs = [(n, self.irq_specs(n)) for n in self.hardware]
+        for node, specs in self.hw_irqs:
+            if 'kw,qemu-ipi' not in node.props['compatible'].strings():
+                continue
+            if 'ipi' not in node.labels or self.chosen_number('kw,irq-lines') != 240 or (
+                    [line for line, _ in specs] != list(range(224, 240)) or
+                    len({self.prio(prio) for _, prio in specs}) != 1):
+                raise DtError("kw,qemu-ipi requires label 'ipi', 240 IRQs and lines 224..239 in CPU order at one priority",
+                              node.loc)
+            regs = self.registers(node)
+            if len(regs) != 1 or regs[0][1] < 0x300:
+                raise DtError("kw,qemu-ipi needs a register block of at least 0x300 bytes", node.loc)
+            self.packet_ipi = node
         for node, specs in [(d.node, d.irqs) for d in self.devices] + self.hw_irqs:
             for line, _ in specs:
                 if line in lines:

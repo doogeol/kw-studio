@@ -15,12 +15,12 @@
 
 /**
  * \~english @brief Enables external interrupt `line` with priority `prio`: a level as in the devicetree, 0 = most urgent ..
- *           KW_DT_IRQ_PRIO_LEVELS - 1. On return it is enabled on core KW_CFG_IRQ_CORE, whichever core called. KW_OK, or
+ *           KW_DT_IRQ_PRIO_LEVELS - 1. On return it is enabled on its assigned core (default KW_CFG_IRQ_CORE). KW_OK, or
  *           KW_EINVAL: no such line, the line of the inter-processor interrupt, a priority that cannot be represented, or on Arm
  *           with several cores one that is less urgent than the inter-processor interrupt. Thread or boot.
  * \~korean  @brief 외부 인터럽트 `line`을 우선순위 `prio`로 켠다.
  *           devicetree와 같이 0(가장 긴급)부터 KW_DT_IRQ_PRIO_LEVELS - 1까지다. 어느 코어에서 호출해도 반환할 때는
- *           KW_CFG_IRQ_CORE에서 켜져 있다. 성공하면 KW_OK다. 라인이 없거나 프로세서 간 인터럽트 라인이거나 우선순위를 표현할 수
+ *           담당 코어(기본 KW_CFG_IRQ_CORE)에서 켜져 있다. 성공하면 KW_OK다. 라인이 없거나 프로세서 간 인터럽트 라인이거나 우선순위를 표현할 수
  *           없거나 멀티코어 Arm에서 프로세서 간 인터럽트보다 덜 긴급하면 KW_EINVAL이다. 스레드나 부팅 중에 쓴다.
  */
 int  kw_arch_irq_enable(uint32_t line, uint32_t prio);

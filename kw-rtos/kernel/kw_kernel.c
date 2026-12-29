@@ -754,6 +754,12 @@ KW_USED void *kw_sched_swap(void *sp)
     int cur_ok;
 
     cur->sp = sp;
+#if KW_IPI_PACKETS
+    if (cpu->ipi_deferred) {
+        cpu->resched = 1;       /* this core is already choosing a thread / 이 코어는 이미 다음 스레드를 고르는 중이다 */
+        kw_ipi_drain(core);
+    }
+#endif
     cpu->resched = 0;
     account(cpu, cur);
     if (cur->stack_base && cur->stack_base[0] != KW_STACK_MAGIC)
@@ -1065,6 +1071,10 @@ void kw_tick_isr(void)
     kw_log_kick();                      /* on every core: one that never idles hands its records over here
                                          * 모든 코어에서 처리한다. 한 번도 쉬지 않는 코어는 여기서 기록을 넘긴다. */
 #endif
+#if KW_IPI_PACKETS && KW_IPI_LOCAL_TICK
+    if (cpu->ipi_throttled && !--cpu->ipi_throttled)
+        kw_ipi_hw_mask(0);
+#endif
     cur = kw_cpu_current(cpu);
     count_tick(&cur->run_ticks);
     if (cur == &cpu->idle)
@@ -1201,6 +1211,11 @@ void kw_kernel_start(void)
     (void)kw_lock();
     cpu = kw_cpu_ptr(kw_arch_core_id());
     kw_cpu_current(cpu) = &cpu->idle;
+#if KW_IPI_PACKETS
+    /* The mailbox holds the level until this core enables its NVIC input in kw_arch_start().
+     * kw_arch_start()에서 이 코어의 NVIC 입력을 켤 때까지 메일박스가 신호를 유지한다. */
+    kw_ipi_hw_ready();
+#endif
     cpu->online = 1;
     cpu->resched = 1;
     kw_arch_pend_switch();      /* pick up ready threads right after start / 시작 직후 준비된 스레드를 실행한다 */
@@ -1546,7 +1561,12 @@ int kw_thread_wakeup(kw_thread_t *t)
     if (!t)
         return KW_EINVAL;
     key = kw_lock();
-    if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n && !t->notify_wait)
+    if (t->state == KW_ST_BLOCKED && !t->poll_n && !t->notify_wait &&
+#if KW_IPI_PACKETS
+        (!t->waitq || kw_ipi_sleeping(t)))
+#else
+        !t->waitq)
+#endif
         kw_unblock(t, KW_OK);
     kw_unlock(key);
     return KW_OK;

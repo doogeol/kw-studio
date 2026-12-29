@@ -529,13 +529,13 @@ static inline int kw_driver_unregister_range(const void *lo, const void *hi) { (
 
 /**
  * \~english @brief Serves an external line: calls isr() of the device on it (kw_irq_devs[]).
- *           For the interrupt entry of the architecture: interrupt, on core KW_CFG_IRQ_CORE, for a line that is on: a device
+ *           For the interrupt entry of the architecture: interrupt, on the assigned core, for an enabled line: a device
  *           whose lines are off may have no driver, and the dispatch does not ask. A line without a device, or whose handler
  *           reports "no work" KW_IRQ_IDLE_LIMIT times in a row (counted per line, from zero whenever the core switches the line
  *           on), is disabled and counted; on a board with lines of hardware without a driver, kw_soc_irq() of kw/drv_arch.h is
  *           asked first.
  * \~korean  @brief 외부 라인을 처리하기 위해 해당 라인 장치의 isr()을 호출한다(kw_irq_devs[]).
- *           아키텍처의 인터럽트 진입 코드가 KW_CFG_IRQ_CORE 코어의 interrupt 문맥에서 켜진 라인에 대해 호출한다. 라인이 꺼진
+ *           아키텍처의 인터럽트 진입 코드가 담당 코어의 인터럽트 문맥에서 켜진 라인에 대해 호출한다. 라인이 꺼진
  *           장치는 드라이버가 없을 수 있으며 디스패치는 이를 검사하지 않는다. 장치가 없는 라인이나 핸들러가 연속으로
  *           KW_IRQ_IDLE_LIMIT번 처리할 일이 없다고 보고한 라인은 끄고 개수를 센다. 연속 횟수는 라인마다 코어가 라인을 켤 때 0부터
  *           센다. 드라이버가 없는 하드웨어의 라인이 있는 보드는 먼저 kw/drv_arch.h의 kw_soc_irq()에 처리를 요청한다.

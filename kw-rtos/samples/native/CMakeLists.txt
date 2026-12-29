@@ -16,8 +16,13 @@ if(TARGET native)
   file(STRINGS ${dir}/gen/devicetree_generated.h console REGEX "^#define KW_DT_CONSOLE ")
 endif()
 if(console AND KW_ARCH STREQUAL "arm" AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  set(shell_options)
+  if(KW_BOARD STREQUAL "qemu_m3_c16")
+    set(shell_options KW_CFG_TICK_CORE=1 KW_CFG_SERIAL_RX_RING=256
+        DT_OVERLAYS ${KW_ROOT}/boards/qemu_m3_c16/console-irq.overlay.dts)
+  endif()
   kw_add_image(native_mod COMPONENTS ${components} module shell libgcc SOURCES main.c
-    CONFIG KW_CFG_MODULES=1 KW_CFG_SHELL=1
+    CONFIG KW_CFG_MODULES=1 KW_CFG_SHELL=1 ${shell_options}
     EXPORTS kernel ipc libc device serial text module)
   kw_add_module(hello_app FIRMWARE native_mod SOURCES hello.c)
 endif()

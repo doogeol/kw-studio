@@ -8,6 +8,7 @@
 #include <kw/kw_fault.h>
 #if KW_CFG_MODULES
 #include <kw/kw_module.h>
+#include <kw/kw_ipi.h>
 #include <kw/serial_shell.h>
 #endif
 
@@ -22,6 +23,52 @@ static uint8_t module_ram[16 * 1024] __attribute__((aligned(8)));       /* progr
 static kw_shell_t shell;
 static uint32_t shell_stack[512];
 
+#if KW_CFG_IRQ_AFFINITY && KW_CFG_NUM_CORES > 1 && defined(KW_DT_EMU_CONSOLE_IRQ)
+/* Show the compiled routing, including lines with no device attached.
+ * 장치가 연결되지 않은 라인까지 포함해 빌드에 적용된 배정을 표시한다. */
+static int cmd_irqs(kw_shell_t *sh, int argc, char **argv)
+{
+    uint32_t line, cpu;
+
+    (void)argc;
+    (void)argv;
+#if KW_IPI_PACKETS
+    kw_shell_printf(sh, "Global tick CPU %u, console IRQ %u, IPI %u-%u\n",
+                    KW_CFG_TICK_CORE, KW_DT_EMU_CONSOLE_IRQ, KW_DT_IPI_IRQ, KW_DT_IPI_IRQ + KW_CFG_NUM_CORES - 1u);
+    kw_shell_puts(sh, "CPU  IPI  DEVICE IRQs\n");
+    for (cpu = 0; cpu < KW_CFG_NUM_CORES; cpu++) {
+        kw_shell_printf(sh, "%3u  %3u ", cpu, KW_DT_IPI_IRQ + cpu);
+        for (line = 0; line < KW_DT_IPI_IRQ; line++)
+            if (kw_board_irq_core(line) == cpu)
+                kw_shell_printf(sh, " %u", line);
+        kw_shell_puts(sh, "\n");
+    }
+    kw_shell_puts(sh, "CPU   REQ MERGED PEAK FULL STALE QUEUED WOKEN CALLS IRQs\n");
+    for (cpu = 0; cpu < KW_CFG_NUM_CORES; cpu++) {
+        kw_ipi_stats_t s;
+        if (kw_ipi_get_stats(cpu, &s) != KW_OK)
+            return KW_EINVAL;
+        kw_shell_printf(sh, "%3u %5u %6u %4u %4u %5u %6u %5u %5u %4u\n", cpu, s.accepted,
+                        s.merged, s.high_water, s.full, s.stale, s.depth, s.delivered, s.calls, s.assertions);
+    }
+#else
+    kw_shell_printf(sh, "Global tick CPU %u, console IRQ %u, IPI %u per CPU\n",
+                    KW_CFG_TICK_CORE, KW_DT_EMU_CONSOLE_IRQ, KW_DT_IPI_IRQ);
+    kw_shell_puts(sh, "CPU  ASSIGNED IRQs\n");
+    for (cpu = 0; cpu < KW_CFG_NUM_CORES; cpu++) {
+        kw_shell_printf(sh, "%3u ", cpu);
+        for (line = 0; line < KW_ARCH_NUM_IRQS; line++)
+            if (line != KW_DT_IPI_IRQ && kw_board_irq_core(line) == cpu)
+                kw_shell_printf(sh, " %u", line);
+        kw_shell_puts(sh, "\n");
+    }
+#endif
+    return KW_OK;
+}
+
+static kw_shell_cmd_t irqs = { "irqs", "show IRQ assignments", cmd_irqs, NULL };
+#endif
+
 static void start_shell(void)
 {
     kw_shell_io_t io;
@@ -30,6 +77,9 @@ static void start_shell(void)
         return;
     kw_shell_init(&shell, &io);
     (void)kw_mod_shell_init(NULL);
+#if KW_CFG_IRQ_AFFINITY && KW_CFG_NUM_CORES > 1 && defined(KW_DT_EMU_CONSOLE_IRQ)
+    (void)kw_shell_register(&irqs);
+#endif
     (void)kw_shell_start(&shell, shell_stack, sizeof shell_stack, KW_PRIO_LOWEST / 2);
 }
 #else

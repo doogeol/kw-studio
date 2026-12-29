@@ -17,6 +17,9 @@
 #define EMU_CONSOLE_ST_RXNE     KW_BIT(0)   /* a received byte waits / 수신한 바이트가 대기 중이다. */
 #define EMU_CONSOLE_ST_TXNF     KW_BIT(1)   /* always 1 / 항상 1 */
 
+/* kw,qemu-console only. Same bits as STATUS. / kw,qemu-console 전용이다. STATUS와 비트가 같다. */
+#define EMU_CONSOLE_IRQ_MASK 0x10u
+
 struct kw_emu_console_data {
     struct kw_serial_port port;             /* first: the class core finds it at dev->data
                                              * 첫 멤버라 클래스 코어가 dev->data에서 찾는다. */

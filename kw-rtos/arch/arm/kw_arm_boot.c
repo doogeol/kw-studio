@@ -18,10 +18,19 @@ uint8_t kw_arch_hstack[KW_CFG_NUM_CORES][KW_CFG_HANDLER_STACK_SIZE];
  * 짧아지지는 않는다. */
 void kw_arch_busy_wait(uint32_t us)
 {
+#ifdef kw_board_time_us32
+    /* The initial reading may be just before a microsecond boundary. Wait through it.
+     * 시작 시각을 읽은 직후 마이크로초 경계가 올 수 있으므로 그 경계까지 포함한다. */
+    uint32_t start = kw_board_time_us32();
+
+    while (us && kw_board_time_us32() - start <= us)
+        __asm volatile("nop");
+#else
     volatile uint32_t n = us * KW_ARM_MHZ / KW_ARCH_BUSY_CYCLES_MIN + 1u;
 
     while (n--)
         __asm volatile("nop");
+#endif
 }
 
 #if defined(__ARM_ARCH_7EM__)

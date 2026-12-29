@@ -97,7 +97,11 @@ uint32_t kw_arch_start_secondaries(void)
         kw_arch_atomic_selftest(1u);
 #endif
     }
-#if KW_CFG_TICK_CORE != 0 || KW_CFG_IRQ_CORE != 0
+#if KW_CFG_IRQ_AFFINITY && defined(__arm__)
+    /* Any core can own a device line. / 모든 코어가 장치 라인을 맡을 수 있다. */
+    if (started != (UINT32_MAX >> (32 - KW_CFG_NUM_CORES)))
+        kw_fatal_hook(5, NULL);
+#elif KW_CFG_TICK_CORE != 0 || KW_CFG_IRQ_CORE != 0
     /* Kernel time and the device interrupts each live on one core: without it the image cannot work.
      * 커널 시간과 장치 인터럽트는 각각 한 코어가 담당한다. 해당 코어가 없으면 이미지가 동작하지 않는다. */
     if (~started & ((1u << KW_CFG_TICK_CORE) | (1u << KW_CFG_IRQ_CORE)))

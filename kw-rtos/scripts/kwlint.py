@@ -222,10 +222,15 @@ def lint_attributes(elf, want):
     return bad
 
 
-def ipi_line(path):
-    """KW_DT_IPI_IRQ of devicetree_facts.h, or None: the chip has no such line."""
-    m = re.search(r'^#define KW_DT_IPI_IRQ +(\d+)', read_text(path), re.M) if path else None
-    return int(m.group(1)) if m else None
+def ipi_lines(path):
+    """Reserved IPI vectors. A legacy image has at most one."""
+    facts = read_text(path) if path else ''
+    first = re.search(r'^#define KW_DT_IPI_IRQ +(\d+)', facts, re.M)
+    if not first:
+        return range(0)
+    count = re.search(r'^#define KW_DT_IPI_IRQ_COUNT +(\d+)', facts, re.M)
+    base = int(first[1])
+    return range(base, base + (int(count[1]) if count else 1))
 
 
 def lint_vectors(elf, symbol, isa, ipi):
@@ -277,14 +282,14 @@ def lint_lines(elf, base, functions, entries, ipi):
                 if s.flags & SHF_ALLOC and s.type != SHT_NOBITS and s.addr <= base < s.addr + s.size)
     words, out = struct.unpack(f'<{len(data) // 4 - 16}I', data[64:len(data) // 4 * 4]), []
     for line, word in enumerate(words):
-        want = IPI_ENTRY if line == ipi and IPI_ENTRY in functions else LINE_ENTRY
+        want = IPI_ENTRY if line in ipi and IPI_ENTRY in functions else LINE_ENTRY
         if want in functions and word not in functions[want]:
             out.append(f'vector {16 + line} (interrupt line {line}) is {word:#x}: not {want}')
         elif want not in functions and word not in entries:
             out.append(f'vector {16 + line} (interrupt line {line}) is {word:#x}: no function starts there')
-    if IPI_ENTRY in functions and (ipi is None or ipi >= len(words)):
+    if IPI_ENTRY in functions and (not ipi or ipi[-1] >= len(words)):
         out.append(f'the image has {IPI_ENTRY}, but its vector table has no word for ' +
-                   ('it: --facts names no line KW_DT_IPI_IRQ' if ipi is None else f'interrupt line {ipi}'))
+                   ('it: --facts names no line KW_DT_IPI_IRQ' if not ipi else f'interrupt line {ipi[-1]}'))
     return out
 
 
@@ -502,7 +507,7 @@ def lint(a):
         if want:
             out += lint_attributes(elf, want)
         if a.vectors:
-            out += intact(a.elf, lint_vectors, elf, a.vectors, a.isa, ipi_line(a.facts))
+            out += intact(a.elf, lint_vectors, elf, a.vectors, a.isa, ipi_lines(a.facts))
         if a.thin:
             out += intact(a.elf, lint_thin, elf, a.thin)
         summary = f'{a.elf}: {count} instructions, all in {a.isa}' + (f'; attributes {a.attrs}' if want else '')

@@ -9,7 +9,7 @@
 | 선택 사항인 압축 파일 | <https://download.qemu.org/qemu-11.2.0.tar.xz> |
 | SHA-256 | `baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5` |
 | 더하는 파일 | `hw/arm/kw-emu-m3.c`(머신), `configs/devices/arm-softmmu/kw.mak`(빌드할 머신 목록) |
-| 고치는 파일 | `hw/arm/Kconfig`, `hw/arm/meson.build`에 몇 줄. `target/arm`은 건드리지 않는다 |
+| 고치는 파일 | `hw/arm/Kconfig`, `hw/arm/meson.build`에 머신을 등록한다. `hw/intc/armv7m_nvic.c`에서 ICTR을 계산할 때 마지막 32개 미만의 라인도 한 그룹으로 센다. 외부 라인 240개면 8그룹이다 |
 
 ## 수정과 추가
 

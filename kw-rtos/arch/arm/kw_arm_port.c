@@ -36,6 +36,10 @@ void *kw_arch_stack_init(kw_thread_t *t, void *stack_top)
     return sp;
 }
 
+#if defined(kw_board_time_us32) && KW_ARM_SYSTICK && !KW_CFG_TICKLESS
+static uint32_t tick_base_us;    /* written only on the tick CPU / 전역 틱 담당 코어만 쓴다 */
+#endif
+
 KW_USED uint32_t *kw_arm_start_prepare(void)
 {
     uint32_t core = kw_arch_core_id();
@@ -62,6 +66,10 @@ KW_USED uint32_t *kw_arm_start_prepare(void)
     kw_arm_mpu_init(core);
 #endif
 #if KW_ARM_SYSTICK
+#if defined(kw_board_time_us32) && !KW_CFG_TICKLESS
+    if (core == KW_CFG_TICK_CORE)
+        tick_base_us = kw_board_time_us32();
+#endif
     SYST_RVR = KW_CFG_CPU_HZ / KW_CFG_TICK_HZ - 1u;
     SYST_CVR = 0;
     SYST_CSR = 7u;                      /* core clock, interrupt, enabled / 코어 클록을 쓰고 인터럽트와 동작을 활성화한다. */
@@ -76,7 +84,26 @@ KW_USED uint32_t *kw_arm_hstack_top(void)
 
 #if KW_ARM_SYSTICK
 void SysTick_Handler(void);
-KW_USED void SysTick_Handler(void) { kw_tick_isr(); }
+KW_USED void SysTick_Handler(void)
+{
+#if defined(kw_board_time_us32) && !KW_CFG_TICKLESS
+    /* A descheduled vCPU can miss several ticks. Retain the partial period and advance time
+     * once for all missed periods. Service the local scheduler only for the current interrupt.
+     * vCPU가 실행되지 않는 동안 여러 틱이 밀릴 수 있다. 남은 시간은 보존하고 밀린 틱은 한꺼번에
+     * 반영한다. 로컬 스케줄러는 현재 인터럽트에 대해서만 실행한다. */
+    if (kw_arch_core_id() == KW_CFG_TICK_CORE) {
+        uint32_t period = 1000000u / KW_CFG_TICK_HZ;
+        uint32_t elapsed = (kw_board_time_us32() - tick_base_us) / period;
+
+        if (!elapsed)
+            return;
+        tick_base_us += elapsed * period;
+        if (elapsed > 1u)
+            kw_tick_advance(elapsed - 1u);
+    }
+#endif
+    kw_tick_isr();
+}
 #endif
 
 void kw_arch_idle(void)
@@ -99,6 +126,10 @@ void kw_arch_idle(void)
 #endif
 }
 
+#ifdef kw_board_time_us32
+uint64_t kw_arch_time_us(void) { return kw_board_time_us(); }
+#else
 /* No 64-bit division: KW_CFG_TICK_HZ divides 1000000 (kw_config.h).
  * KW_CFG_TICK_HZ로 1000000이 나누어떨어져 64비트 나눗셈이 필요 없다(kw_config.h). */
 uint64_t kw_arch_time_us(void) { return kw_tick_get() * (1000000u / KW_CFG_TICK_HZ); }
+#endif
