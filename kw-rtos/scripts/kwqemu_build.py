@@ -164,7 +164,7 @@ def build(top, jobs, archive=None, install=False, *, packet=True, frame=False, v
         return check_machine((prefix / 'bin' if install else out) / 'qemu-system-arm', packet=packet, frame=frame, vblank=vblank)
 
 
-def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True, packet=True, frame=False, vblank=False):
+def resolve(top=DEFAULT, jobs=None, archive=None, install=False, *, smp=True, packet=True, frame=False, vblank=False):
     try:
         if not smp and not (top / 'build' / 'qemu-system-arm').exists():
             system = shutil.which('qemu-system-arm')
@@ -173,6 +173,13 @@ def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True, pa
         override = os.environ.get('KW_QEMU_SMP') if smp else None
         if override and not install and not archive:
             return check_machine(override, packet=packet, frame=frame, vblank=vblank)
+        # A first run can build QEMU as well. Keep the configured job limit for this nested build.
+        # 첫 실행 시 QEMU도 빌드할 수 있으므로, 이때도 사용자가 지정한 병렬 작업 수를 넘지 않는다.
+        if jobs is None:
+            limit = os.environ.get('CMAKE_BUILD_PARALLEL_LEVEL')
+            jobs = min(JOBS, int(limit)) if limit else JOBS
+        if jobs < 1:
+            raise ValueError('QEMU build jobs must be positive (check CMAKE_BUILD_PARALLEL_LEVEL or --jobs)')
         return build(top, jobs, archive, install, packet=packet, frame=frame, vblank=vblank)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'kwqemu: {error} (see doc/qemu-smp.md)', file=sys.stderr)
@@ -183,13 +190,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--dir', type=Path)
     parser.add_argument('--tarball', type=Path)
-    parser.add_argument('--jobs', type=int, default=JOBS)
+    parser.add_argument('--jobs', type=int, help='override the default of half the CPUs capped by CMAKE_BUILD_PARALLEL_LEVEL')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--legacy', action='store_true', help='require only the original 32-line interrupt interface')
     mode.add_argument('--frame-irq', action='store_true', help='also require the frame timers and VSYNC latch')
     mode.add_argument('--vblank', action='store_true', help='also require the timed display register bank')
     args = parser.parse_args()
-    if args.jobs < 1:
+    if args.jobs is not None and args.jobs < 1:
         parser.error('--jobs must be positive')
     top = args.dir.resolve() if args.dir else DEFAULT
     archive = args.tarball

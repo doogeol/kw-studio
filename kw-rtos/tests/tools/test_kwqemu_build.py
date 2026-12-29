@@ -117,6 +117,23 @@ class QemuBuild(ToolTest):
             qemu.configure(self.top, source, self.top / 'install')
         self.assertIn('ensurepip failed', (self.top / 'kw-configure.log').read_text())
 
+    def test_automatic_build_honors_parallel_limit(self):
+        with mock.patch.dict(os.environ, KW_QEMU_SMP='', CMAKE_BUILD_PARALLEL_LEVEL='2'), \
+                mock.patch.object(qemu, 'JOBS', 9), mock.patch.object(qemu, 'build') as build:
+            for limit, count in [('2', 2), ('1', 1), ('12', 9), ('', 9)]:
+                os.environ['CMAKE_BUILD_PARALLEL_LEVEL'] = limit
+                qemu.resolve(self.top)
+                self.assertEqual(build.call_args[0][1], count, limit)
+            os.environ['CMAKE_BUILD_PARALLEL_LEVEL'] = '2'
+            qemu.resolve(self.top, jobs=1)
+            self.assertEqual(build.call_args[0][1], 1)
+
+    def test_zero_limit_cannot_enable_unlimited_ninja_jobs(self):
+        with mock.patch.dict(os.environ, KW_QEMU_SMP='', CMAKE_BUILD_PARALLEL_LEVEL='0'), \
+                mock.patch.object(qemu, 'build') as build, mock.patch('sys.stderr'), self.assertRaises(SystemExit):
+            qemu.resolve(self.top)
+        build.assert_not_called()
+
     def test_single_core_uses_local_build_or_system(self):
         with mock.patch.object(shutil, 'which', return_value='system') as which, \
                 mock.patch.object(qemu, 'build', return_value='local'):
