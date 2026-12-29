@@ -35,7 +35,7 @@ python3 scripts/kw run qemu_m3_c16 smp_stress_swlock
 - `scripts/kwqemu_build.py`가 QEMU의 `v11.2.0` 태그만 얕게 복제하고 커밋을 확인한다. QEMU의 구성 단계에서 필요한 하위 프로젝트도 받는다.
 - Git 작업 트리는 `build/kwqemu/src/qemu-11.2.0`, 실행 파일은 `build/kwqemu/build/qemu-system-arm`이다. 이 디렉터리들은 Git에 올리지 않는다. 다음 실행부터는 같은 소스를 쓰고 Ninja가 변경분만 빌드한다.
 - 머신을 수정할 때는 [kw-emu-m3.c](../third_party/qemu-kw-emu-m3/files/hw/arm/kw-emu-m3.c)를 직접 편집하고 같은 실행 명령을 반복한다. [파일 추가와 패치 관리](../third_party/qemu-kw-emu-m3/README.md)에 자세한 절차가 있다.
-- 미리 준비하려면 `python3 scripts/kwqemu_build.py --jobs 8`을 실행한다. 실행 파일의 경로가 표준 출력에 나온다. 이미 빌드한 전용 QEMU를 쓰려면 `KW_QEMU_SMP`에 그 경로를 지정한다. 이때 자동 빌드는 생략된다.
+- QEMU의 자동 빌드는 논리 CPU 수의 절반(최소 1개)과 `CMAKE_BUILD_PARALLEL_LEVEL` 중 작은 값으로 작업 수를 정한다. 직접 지정하려면 `python3 scripts/kwqemu_build.py --jobs 2 --vblank`를 실행한다. 실행 파일의 경로가 표준 출력에 나온다. 이미 빌드한 전용 QEMU를 쓰려면 `KW_QEMU_SMP`에 그 경로를 지정한다. 이때 자동 빌드는 생략된다.
 - 소스 압축 파일이 있으면 첫 빌드 때 `python3 scripts/kwqemu_build.py --tarball /경로/qemu-11.2.0.tar.xz`로 SHA-256을 확인하고 사용할 수 있다. `--dir DIR`을 주면 별도 트리에 빌드하고 `DIR/install/bin`에 설치한다.
 
 ### 가상환경이나 QEMU 기능 확인
@@ -84,7 +84,8 @@ ok   threads on a wrong core 0
 `kw-rtos`에서 전체 빌드 후 셸을 실행한다. 이전 QEMU로 띄운 셸에는 변경이 적용되지 않는다. `KW_QEMU_SMP`로 외부 실행 파일을 지정한 경우 아래 명령을 실행하기 전에 `unset KW_QEMU_SMP`로 자동 빌드를 사용한다.
 
 ```sh
-python3 scripts/kw build qemu_m3_c16
+export CMAKE_BUILD_PARALLEL_LEVEL=2 CTEST_PARALLEL_LEVEL=1
+python3 scripts/kw build qemu_m3_c16 -j2
 python3 scripts/kw run qemu_m3_c16 native_mod
 ```
 
@@ -183,7 +184,7 @@ python3 -B tests/emu/qemu/check_smp_vectors.py build/qemu_m3_c16/images
 | `smp_bench*` | 기존 모드와 패킷 모드에서 IPI·PendSV 진입 수, 원격 깨우기 지연과 처리량을 비교한다 |
 | `smp_deadline`, `smp_planted_deadline` | 빈 FIFO에서 연속 처리 이력이 사라지는지 확인하고, 기존 결함을 다시 넣었을 때 한 건의 만료를 검출한다 |
 | `smp_cost*`, `smp_fan*` | 유효한 수면 토큰으로 한 건과 15개 목적지의 지연 분포, 만료와 실패 건수를 확인한다 |
-| `smp_policy_*`, `smp_migrate_*` | 32개 스레드의 1ms 할당량과 고정 배치, 명시적 이동과 선택적 자동 이동을 시험한다 |
+| `smp_policy_*`, `smp_migrate_*` | 32개 스레드의 1ms 할당량과 고정 배치, 명시적 이동과 선택적 자동 이동을 시험한다. `smp_policy`는 마지막에 SysTick과 PendSV를 함께 대기시켜 새 스레드가 차감된 틱 없이 첫 전환에 실행됐는지 확인한다(`first_turn=1`) |
 | `smp_urgent*` | 2ms 이내의 긴급 선점과 양보·대기·취소·원격 요청을 확인한다. 전환 전 대기하던 틱과 2,150µs 코어 정지를 따로 시험한다 |
 | `smp_vsync*`, `smp_vblank*` | 60Hz 버퍼 교체와 120·240Hz의 5%·10% 블랭킹에서 설정 반영과 기한 초과 처리를 확인한다 |
 | `smp_irq_shell` | 실제 셸 프롬프트에서 `irqs`를 보내 배정표와 다음 프롬프트를 확인한다 |

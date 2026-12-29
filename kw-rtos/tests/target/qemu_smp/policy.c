@@ -43,6 +43,38 @@ static void worker(void *arg)
     MUST(kw_thread_get_affinity(&workers[id]) == KW_CORE(c));
 }
 
+/* A pending SysTick at exception return is older than the selected thread.
+ * Leave only this tick pending so the test is independent of host speed.
+ * 전환 전에 대기한 틱 하나만 남겨 둔다. 호스트 속도와 무관하게 첫 실행 기회를 확인한다. */
+static kw_thread_t newcomer;
+static uint32_t new_stack[160];
+KW_USED uint32_t first_turn;
+
+static void first_run(void *arg)
+{
+    (void)arg;
+    MUST(newcomer.switches == 1u && newcomer.run_ticks == 0u);
+    kw_arch_store(&first_turn, 1u);
+}
+
+static void check_first_turn(void)
+{
+    const uint32_t pending = (1u << 26) | (1u << 28);
+    volatile uint32_t *const systick = (volatile uint32_t *)0xE000E010u;
+    volatile uint32_t *const icsr = (volatile uint32_t *)0xE000ED04u;
+    kw_key_t key = kw_arch_irq_save();
+    uint32_t control = *systick;
+
+    *systick = 0;
+    MUST(kw_thread_create(&newcomer, "new", first_run, NULL, new_stack, sizeof new_stack, 1, KW_CORE(0)) == KW_OK);
+    *icsr = 1u << 26;                         /* PENDSTSET */
+    kw_thread_yield();                        /* PENDSVSET */
+    MUST((*icsr & pending) == pending);
+    kw_arch_irq_restore(key);
+    MUST(kw_arch_load(&first_turn) == 1u);
+    *systick = control;
+}
+
 static void run(void *arg)
 {
     uint32_t i;
@@ -51,6 +83,7 @@ static void run(void *arg)
         MUST(kw_thread_join(&workers[i], KW_FOREVER) == KW_OK);
         stable++;
     }
+    check_first_turn();
     finish(0);
 }
 
