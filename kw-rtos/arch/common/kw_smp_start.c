@@ -51,9 +51,17 @@ KW_USED void kw_arch_atomic_selftest(uint32_t my_bit)       /* 1 on core 0, 2 on
     ok = st_wait(&st_ready);
     for (i = 0; i < 4096u; i++) {
         (void)kw_atomic_add(&st_word, 1u);
-        for (d = my_bit == 2u ? i & 15u : 0u; d; d--)
-            kw_arch_cpu_relax();                    /* cores in step: move through every phase
-                                                     * 같은 박자로 실행되는 코어들이 모든 위상 차이를 거치게 한다. */
+        /* Sweep the relative phase of the two writers. This bounded delay
+         * must not yield the host CPU on every instruction under MTTCG.
+         * 두 코어의 쓰기 시점을 조금씩 바꾼다. 지연 루프에서 명령마다
+         * MTTCG의 호스트 스레드를 양보하지 않는다. */
+        for (d = my_bit == 2u ? i & 15u : 0u; d; d--) {
+#if defined(__arm__)
+            __asm__ volatile("nop");
+#else
+            kw_arch_cpu_relax();
+#endif
+        }
     }
     (void)kw_atomic_or(&st_done, my_bit);
     if (my_bit == 2u) {

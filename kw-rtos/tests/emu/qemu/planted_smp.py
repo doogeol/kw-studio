@@ -2,10 +2,11 @@
 """Do the 16 cores of QEMU find what a lock between cores must not lack? Each row plants one defect in arch/common, links
 smp_stress_swlock again with it and runs that in mode=mt: it has to fail, by a wrong total, a fatal error or by standing still.
 
-  planted_smp.py BUILD-TREE COMPILER [deadline]
+  planted_smp.py BUILD-TREE COMPILER [deadline|atomic]
 
 With deadline, relink a temporary copy with the former empty-FIFO counting bug.
-Check the exact expired request and the totals. A setup failure is never a successful detection.
+With atomic, drop one increment on the final secondary and check the failed self-test.
+Check exact counters and exit codes. A setup failure is never a successful detection.
 
 A run is not like another, so a defect may hide in one: a row gets up to ten runs. Nothing in the build tree changes.
 Exit status: 0 every defect was noticed, 1 one was not, 2 a row does not fit the source any more."""
@@ -37,7 +38,22 @@ def deadline(tree, compiler, qemu):
            'if (i < WAKE_BATCH || !(kw_ipi_hw_status() & KW_IPI_HAS_WAKE))', 'if (i < WAKE_BATCH)', None)
     options = {'mode': 'icount', 'limit': '20',
                'expect': 'before[4]:3,expired[4]:1,submitted:22,delivered:21,stale:1'}
-    with tempfile.TemporaryDirectory(prefix='kwdeadline-') as out:
+    return check_icount(tree, compiler, qemu, row, options, 'pressure bug')
+
+
+def atomic(tree, compiler, qemu):
+    # Lose just one increment on CPU 15. Require all prior rounds and both completion bits.
+    # 15번 코어에서 증가 한 건만 누락한다. 이전 검사 14회와 두 코어의 완료 표시도 확인한다.
+    row = ('one lost increment', 'smp_app_native', 'arch/common/kw_smp_start.c',
+           '(void)kw_atomic_add(&st_word, 1u);',
+           '(void)kw_atomic_add(&st_word, (my_bit == 2u && !i && round == 14u) ? 0u : 1u);', None)
+    options = {'mode': 'icount', 'limit': '30', 'exit': '0xf005',
+               'expect': 'st_rounds:14,st_ready:3,st_done:3,st_word:8191,started:0,stage:0,lines_seen:0'}
+    return check_icount(tree, compiler, qemu, row, options, row[0])
+
+
+def check_icount(tree, compiler, qemu, row, options, label):
+    with tempfile.TemporaryDirectory(prefix='kwplant-') as out:
         image = run_qemu_smp.Image(planted.plant(tree, compiler, row, False, out))
         stub = run_qemu_smp.make_stub(out)
         for shift in (0, 3, 4):
@@ -46,7 +62,7 @@ def deadline(tree, compiler, qemu):
                 result = run_qemu_smp.machine_run(argv, place, image.facts['KW_DT_DATA_RAM_BASE'],
                                                   image.facts['KW_DT_DATA_RAM_SIZE'], options)
             wrong, seen = run_qemu_smp.judge(image, options, *result)
-            print(f'planted pressure bug, shift {shift}: {seen}')
+            print(f'planted {label}, shift {shift}: {seen}')
             if wrong:
                 print(*wrong, sep='\\n', file=sys.stderr)
                 return 1
@@ -54,14 +70,15 @@ def deadline(tree, compiler, qemu):
 
 
 def main(args):
-    if len(args) != 2 and not (len(args) == 3 and args[2] == 'deadline'):
+    cases = {'deadline': deadline, 'atomic': atomic}
+    if len(args) != 2 and not (len(args) == 3 and args[2] in cases):
         print(__doc__)
         return 2
     tree, compiler = os.path.abspath(args[0]), shutil.which(args[1])
     qemu = run_qemu_smp.find_qemu()
     os.environ['KW_ARM_GCC'] = compiler
     if len(args) == 3:
-        return deadline(tree, compiler, qemu)
+        return cases[args[2]](tree, compiler, qemu)
     missed, options = 0, {'limit': '20'}
     for row in DEFECTS:
         with tempfile.TemporaryDirectory(prefix='kwplant-') as out:

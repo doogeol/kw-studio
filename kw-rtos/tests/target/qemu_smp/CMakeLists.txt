@@ -145,9 +145,11 @@ smp_image(smp_deadline deadline.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(deadline smp_deadline mode=icount shift=0,3,4 repeat=3 limit=20
          "expect=before[*]:0,expired[*]:0,delivered:22,stale:0,submitted:22,mask_us[*]:<100,age_us[*]:<400")
 
-add_test(NAME qemu.smp_planted_deadline
-  COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/qemu/planted_smp.py ${CMAKE_BINARY_DIR} ${CMAKE_C_COMPILER} deadline)
-set_tests_properties(qemu.smp_planted_deadline PROPERTIES LABELS qemu TIMEOUT 1800 RUN_SERIAL ON RESOURCE_LOCK kw_qemu)
+foreach(fault deadline atomic)
+  add_test(NAME qemu.smp_planted_${fault}
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/qemu/planted_smp.py ${CMAKE_BINARY_DIR} ${CMAKE_C_COMPILER} ${fault})
+  set_tests_properties(qemu.smp_planted_${fault} PROPERTIES LABELS qemu TIMEOUT 1800 RUN_SERIAL ON RESOURCE_LOCK kw_qemu)
+endforeach()
 
 smp_image(smp_pressure pressure.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(pressure_icount smp_pressure mode=icount shift=0,3 limit=20 expect=progress:8,accepted:>127,stale:>127,full:>0)
@@ -197,9 +199,18 @@ foreach(backend SWLOCK SYNCLOCK NATIVE)
   smp_test(stress_${lower}_mt smp_stress_${lower} mode=mt repeat=3 limit=300)
   smp_image(smp_stress_short_${lower} stress.c ROUNDS=600u CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})
   smp_test(stress_${lower}_icount smp_stress_short_${lower} mode=icount shift=0,1,2,3 limit=300)
-  smp_image(smp_app_${lower} ${kernel_tests}/app.c TEST_SELF_PEND TEST_NO_BUS_ERRORS CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})
-  smp_test(app_${lower}_icount smp_app_${lower} mode=icount shift=2,3 limit=30 expect=started:0xffff,stage:3,lines_seen:48)
-  smp_test(app_${lower}_mt smp_app_${lower} mode=mt repeat=2 limit=30 expect=started:0xffff,stage:3,lines_seen:48)
+  set(app_result "expect=started:0xffff,stage:3,lines_seen:48")
+  set(selftest)
+  if(backend STREQUAL "NATIVE")
+    # Each secondary must complete the global exclusive-monitor test.
+    # 보조 코어 15개가 모두 전역 배타 모니터 검사를 마쳐야 한다.
+    set(selftest KW_CFG_ATOMIC_SELFTEST=1)
+    string(APPEND app_result ",st_rounds:15,st_word:0,st_ready:0,st_done:0")
+  endif()
+  smp_image(smp_app_${lower} ${kernel_tests}/app.c TEST_SELF_PEND TEST_NO_BUS_ERRORS
+            CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend} ${selftest})
+  smp_test(app_${lower}_icount smp_app_${lower} mode=icount shift=2,3 limit=30 "${app_result}")
+  smp_test(app_${lower}_mt smp_app_${lower} mode=mt repeat=2 limit=30 "${app_result}")
 endforeach()
 # The same with a chip that keeps the request until its handler takes it back.
 # 핸들러가 거둘 때까지 칩이 요청을 유지하는 경우다.

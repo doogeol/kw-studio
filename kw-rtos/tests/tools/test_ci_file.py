@@ -172,7 +172,8 @@ class Workflow(unittest.TestCase):
         for path in ('build/qemu-host.txt', 'scripts/kwqemu_build.py', 'third_party/qemu-kw-emu-m3/**'):
             self.assertIn('kw-rtos/' + path, text)
         self.assertNotIn('PIN-ME', text + read('toolchain.sh'))
-        for case in ('planted_deadline', 'urgent_icount', 'urgent_mt', 'urgent_stall', 'urgent_noslice'):
+        for case in ('planted_deadline', 'urgent_icount', 'urgent_mt', 'urgent_stall', 'urgent_noslice',
+                     'app_native_mt', 'stress_native_mt', 'planted_atomic'):
             self.assertIn(case, read('qemu16.sh'))
         self.assertIn('--no-tests=error', read('qemu16.sh'))
         subprocess.run(['bash', '-n', os.path.join(ROOT, QEMU)], check=True)
