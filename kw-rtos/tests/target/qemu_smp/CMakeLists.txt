@@ -68,14 +68,20 @@ endif()
 
 if(TARGET vblank AND TARGET vblank_cpu)
   set(vsync_dir ${KW_ROOT}/samples/vsync)
-  kw_add_image(smp_vblank_stream COMPONENTS ${components} trig fmt SOURCES ${vsync_dir}/vblank.c
-    CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_TRIG=1 KW_CFG_HANDLER_STACK_SIZE=1024
-    DT_OVERLAYS ${vsync_dir}/frames.overlay.dts ${vsync_dir}/vblank.overlay.dts)
-  get_property(stream_targets GLOBAL PROPERTY KW_SET_smp_vblank_stream_TARGETS)
-  foreach(t ${stream_targets})
-    target_compile_definitions(${t} PRIVATE VBLANK_QUEUE=2)
+  foreach(image smp_vblank_stream smp_vblank_recover)
+    kw_add_image(${image} COMPONENTS ${components} trig fmt SOURCES ${vsync_dir}/vblank.c
+      CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_TRIG=1 KW_CFG_HANDLER_STACK_SIZE=1024
+      DT_OVERLAYS ${vsync_dir}/frames.overlay.dts ${vsync_dir}/vblank.overlay.dts)
+    get_property(stream_targets GLOBAL PROPERTY KW_SET_${image}_TARGETS)
+    foreach(t ${stream_targets})
+      target_compile_definitions(${t} PRIVATE VBLANK_QUEUE=2)
+      if(image STREQUAL "smp_vblank_recover")
+        target_compile_definitions(${t} PRIVATE VBLANK_RECOVERY=1)
+      endif()
+    endforeach()
+    set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES ${image})
   endforeach()
-  set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES vblank vblank_cpu smp_vblank_stream)
+  set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES vblank vblank_cpu)
   # 120/240 Hz at 5% and 10%, then three rejected transactions at 240 Hz, 5%.
   # 마지막 240 Hz, 5% 시험에서는 세 설정을 고의로 실패시켜 기존 화면 유지를 검사한다.
   string(CONCAT windows "expect=profiles_done:5,budget_ns[0]:416666,budget_ns[1]:833333,"
@@ -87,6 +93,16 @@ if(TARGET vblank AND TARGET vblank_cpu)
   smp_test(vblank vblank mode=icount shift=3,4,6 limit=120 "${queued}")
   smp_test(vblank_mt vblank mode=mt repeat=5 limit=60 "${queued}")
   smp_test(vblank_stream smp_vblank_stream mode=icount shift=3,4,6 limit=120 "${queued},streamed[*]:22")
+  # Five masked edges, two preloaded commands. Reject a late retry, skip
+  # the other two expired commands and refill across multiple ring wraps.
+  # 다섯 번째 경계까지 IRQ를 막는다. 늦은 재시도 한 번을 거부하고 나머지 두 건을 건너뛴다.
+  string(CONCAT recovery "expect=profiles_done:4,budget_ns[0]:416666,budget_ns[1]:833333,"
+    "budget_ns[2]:208333,budget_ns[3]:416666,inspected[*]:>0,invalid[*]:0,max_ns[*]:8000,"
+    "captures[0]:200,captures[1]:200,captures[2]:100,captures[3]:100")
+  smp_test(vblank_recover smp_vblank_recover mode=icount shift=3,4,6 limit=120
+    "${recovery},applied[*]:93,held[*]:3,late[*]:1,skipped[*]:2,streamed[*]:92")
+  smp_test(vblank_recover_mt smp_vblank_recover mode=mt repeat=3 limit=60
+    "${recovery},applied[*]:>1,held[*]:>2,late[*]:>0,skipped[*]:>1,streamed[*]:>0")
   smp_test(vblank_cpu vblank_cpu mode=icount shift=3,4,6 limit=120 "${ontime},coalesced[*]:0")
   # Host scheduling can exceed the shortest window. Record every miss, and check
   # that even a late IRQ cannot expose a partial bank or change the next frame.

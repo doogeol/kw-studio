@@ -52,11 +52,17 @@ KW_QEMU_SMP=$(python3 -B scripts/kwqemu_build.py --jobs "${CMAKE_BUILD_PARALLEL_
 export KW_QEMU_SMP
 "$KW_QEMU_SMP" --version
 python3 -B scripts/kw doctor --require qemu_m3_c16
-ctest --test-dir "$board" -L '^qemu$' --no-tests=error --output-on-failure -V 2>&1 | tee build/qemu16.log
+# Publish the first failing case before the runner can time out on later stress cases.
+# 이후 스트레스 시험에서 CI 제한 시간을 넘기기 전에 첫 실패 기록을 남긴다.
+flags=(--output-on-failure -V -j1)
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    flags+=(--stop-on-failure)
+fi
+ctest --test-dir "$board" -L '^qemu$' --no-tests=error "${flags[@]}" 2>&1 | tee build/qemu16.log
 # A removed test must not turn a regression into a green build.
 # 핵심 시험이 삭제된 경우에도 성공으로 표시하지 않는다.
 for name in deadline planted_deadline pressure_icount policy_icount urgent_icount vsync vsync_late \
-            vblank vblank_mt vblank_cpu vblank_stream routes_icount irq_shell fan cost; do
+            vblank vblank_mt vblank_cpu vblank_stream vblank_recover vblank_recover_mt routes_icount irq_shell fan cost; do
     grep -E "qemu[.]smp_$name +[.]+ +Passed" build/qemu16.log
 done
 grep -F '100% tests passed' build/qemu16.log

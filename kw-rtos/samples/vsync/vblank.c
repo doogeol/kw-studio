@@ -8,12 +8,16 @@
 #include <kw/fmt.h>
 #include "frame.h"
 
-#define FRAMES 24u
+#ifndef VBLANK_RECOVERY
+#define VBLANK_RECOVERY 0
+#endif
+#define FRAMES (VBLANK_RECOVERY ? 96u : 24u)
 #ifndef VBLANK_QUEUE
 #define VBLANK_QUEUE FRAMES
 #endif
 _Static_assert(!VBLANK_QUEUE || (VBLANK_QUEUE >= 2u && VBLANK_QUEUE <= FRAMES), "queue lookahead");
-#define PROFILES 5u
+#define PROFILES (VBLANK_RECOVERY ? 4u : 5u)
+_Static_assert(!VBLANK_RECOVERY || VBLANK_QUEUE == 2u, "two queued frames for recovery");
 #define FAULTS 4u
 #define WORDS 8u
 #define CHECK(c) do { if (!(c)) stop(__LINE__); } while (0)
@@ -40,7 +44,7 @@ KW_USED uint32_t max_ns[PROFILES], begin_ns[PROFILES], budget_ns[PROFILES], marg
 KW_USED uint32_t got[PROFILES], coalesced[PROFILES], captures[PROFILES], profiles_done;
 static uint32_t masked[PROFILES], submitted;
 KW_USED uint32_t irq_us[PROFILES], streamed[PROFILES];
-KW_USED uint32_t inspected[PROFILES];
+KW_USED uint32_t inspected[PROFILES], skipped[PROFILES];
 
 static void __attribute__((noreturn)) stop(uint32_t code)
 {
@@ -92,7 +96,7 @@ static void arm_through(unsigned target)
     if (target <= VBLANK_QUEUE)
         CHECK(!blank->applied && !display->front);
     else
-        streamed[profile] = submitted - VBLANK_QUEUE;
+        streamed[profile] = submitted - VBLANK_QUEUE - skipped[profile];
 }
 
 /* A live update can race this read. Only compare one stable sequence.
@@ -123,8 +127,16 @@ static void program(const kw_trig_ctx_t *ctx, void *arg)
     (void)arg;
     if (VBLANK_QUEUE) {
         inspect();
-        if (VBLANK_QUEUE < FRAMES)
+        if (VBLANK_QUEUE < FRAMES) {
+            /* Bound the IRQ work by the lookahead even if a long blackout
+             * spans many frames. The hardware also checks races at ENQUEUE.
+             * 여러 프레임을 놓쳐도 지난 명령은 건너뛰고 선행 예약 수만큼만 쓴다. */
+            if (seq > submitted) {
+                skipped[profile] += seq - submitted;
+                submitted = seq;
+            }
             arm_through(seq + VBLANK_QUEUE);
+        }
         return;
     }
     blank->begin = seq;
@@ -195,9 +207,17 @@ static void report(unsigned i)
     begin_ns[i] = blank->worst_start_ns;
     budget_ns[i] = blank->window_ns;
     CHECK(applied[i] + held[i] == FRAMES);
-    CHECK(streamed[i] == (VBLANK_QUEUE ? FRAMES - VBLANK_QUEUE : 0u));
-    CHECK(applied[i] + late[i] + invalid[i] == (VBLANK_QUEUE ? FRAMES : got[i]));
-    if (VBLANK_QUEUE) {
+    CHECK(streamed[i] + skipped[i] == (VBLANK_QUEUE ? FRAMES - VBLANK_QUEUE : 0u));
+    CHECK(applied[i] + late[i] + invalid[i] + skipped[i] == (VBLANK_QUEUE ? FRAMES : got[i]));
+    if (VBLANK_RECOVERY) {
+        /* A late retry and at least two missed edges. In MT more can be late.
+         * 늦은 재시도 한 건과 건너뛴 두 건 이상이다. MT에서는 더 늦어질 수 있다. */
+        CHECK(late[i] >= 1u && skipped[i] >= 2u && !invalid[i]);
+        CHECK(masked[i] == 2u && held[i] == skipped[i] + late[i]);
+        CHECK(blank->commit == 2u || blank->commit > 5u);
+        CHECK(max_ns[i] == 8000u);
+        inspect();
+    } else if (VBLANK_QUEUE) {
         unsigned test = i == FAULTS;
         CHECK(applied[i] == FRAMES - 3u * test && masked[i] >= 2u);
         CHECK(late[i] == 2u * test && invalid[i] == test);
@@ -254,6 +274,18 @@ static void run(void *arg)
                 kw_arch_cpu_relax();
             CHECK(!got[profile] && blank->commit >= 2u);
             masked[profile] = blank->applied;
+            if (VBLANK_RECOVERY) {
+                /* The queue drained at frame 2. Retry frame 3 after frame 5
+                 * and verify it cannot leak into the displayed bank.
+                 * 두 번째 설정 후 큐가 비었다. 다섯 번째 경계 뒤에 세 번째를 다시
+                 * 보내도 표시 중인 설정에 섞이면 안 된다. */
+                while (display->generated < 5u)
+                    kw_arch_cpu_relax();
+                CHECK(blank->commit == 2u && !blank->enqueue);
+                arm_through(3u);
+                CHECK(blank->late == 1u && blank->commit == 2u && !blank->enqueue);
+                inspect();
+            }
             CHECK(kw_arch_irq_enable(KW_DT_VSYNC_IRQ, KW_DT_VSYNC_IRQ_PRIO) == KW_OK);
         }
         while (!kw_arch_load(&done[0]) || !kw_arch_load(&done[1]))

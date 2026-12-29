@@ -6,7 +6,7 @@ permissions: {contents: read}
 concurrency: {group: 'kw-rtos-${{ github.ref }}', cancel-in-progress: true}
 defaults: {run: {working-directory: kw-rtos}}
 env:
-  CMAKE_BUILD_PARALLEL_LEVEL: 4
+  CMAKE_BUILD_PARALLEL_LEVEL: 2
   BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
 jobs:
   qemu16:
