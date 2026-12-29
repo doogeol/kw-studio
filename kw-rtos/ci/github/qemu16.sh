@@ -43,6 +43,11 @@ for test in ci_file kwqemu_build kw_doctor kwdt_model kwdt_golden device_types q
     python3 -B "tests/tools/test_$test.py"
 done
 
+# The console image does not link the flash and DMA drivers. Check their size and cycle budgets separately.
+# 셸 이미지에 포함되지 않는 플래시와 DMA 드라이버의 코드 크기와 사이클 한도를 별도로 확인한다.
+python3 -B tests/tools/test_zero_cost.py DmaGuardMake EmmcGuardMake SpiGuardMake
+python3 -B tests/emu/test_dma_pl330_m0.py
+
 # Only CI reuses the binary cache. Local runs must pick up edits through Ninja.
 # 로컬 실행에서는 Ninja가 소스 변경을 반영하도록 한다. 바이너리 캐시는 CI에서만 쓴다.
 binary="$PWD/build/kwqemu/build/qemu-system-arm"

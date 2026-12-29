@@ -281,7 +281,7 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
  * \~english @brief Start one transfer on a claimed, idle channel.
  *           For a peripheral transfer, start the channel first and switch the peripheral's DMA request on afterwards. Returns
  *             KW_OK       the hardware runs; exactly one of done() and kw_dma_stop() will end the transfer;
- *             KW_EINVAL   channel not claimed; dir unknown; len 0; len, src or dst not a multiple of width; width not 1, 2, 4, 8
+ *             KW_EINVAL   x is NULL, unclaimed channel, unknown dir, zero len, misaligned len, src or dst, width outside 1, 2, 4, 8
  *                         or wider than the controller's bus; req out of the controller's range; a peripheral transfer whose
  *                         burst is not a value of kw_dma_burst(); a ring that the controller cannot run as one command (DMA-250
  *                         above 65,280 units); a memory address that advances beyond 0xFFFFFFFF;
@@ -305,7 +305,7 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
  *           controller.
  * \~korean  @brief 확보한 유휴 채널에서 전송 한 건을 시작한다.
  *           주변 장치 전송이면 채널을 먼저 시작하고 주변 장치의 DMA 요청을 켠다. KW_OK면 하드웨어가 실행 중이며 done()과
- *           kw_dma_stop() 중 정확히 하나가 전송을 끝낸다. 다음 경우에는 KW_EINVAL이다. 확보하지 않은 채널, 알 수 없는 dir, 길이
+ *           kw_dma_stop() 중 정확히 하나가 전송을 끝낸다. KW_EINVAL이 되는 경우는 x가 NULL, 확보하지 않은 채널, 알 수 없는 dir, 길이
  *           len이 0, len이나 src 또는 dst가 width의 배수가 아닌 경우, width가 1, 2, 4, 8 이외의 값이거나 컨트롤러 버스보다 넓은
  *           경우, req가 컨트롤러 범위를 벗어난 경우, 주변 장치의 burst가 kw_dma_burst()에서 나올 수 없는 값인 경우, 명령 하나로
  *           실행할 수 없는 링(DMA-250은 65,280단위 초과), 메모리 주소가 증가해 0xFFFFFFFF를 넘는 경우다. KW_EGUARD면 메모리 쪽이

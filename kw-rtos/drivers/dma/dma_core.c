@@ -55,10 +55,8 @@ _Static_assert(sizeof(struct kw_dma_ops) <= KW_API_NONE_OPS * sizeof(void *),
 
 /* The slot of a channel that the caller owns, or NULL: out of range, free, or lost. Lock held.
  * 호출자가 소유한 채널의 slot. 범위 밖이거나 비어 있거나 잃어버린 채널이면 NULL이다. 락을 잡은 상태다. */
-static struct kw_dma_chan *dma_chan(const struct kw_device *dev, uint32_t chan)
+static struct kw_dma_chan *dma_chan(struct kw_dma_ctlr *c, uint32_t chan)
 {
-    struct kw_dma_ctlr *c = dev->data;
-
     if (chan >= c->nchan || (uint32_t)c->ch[chan].state - KW_DMA_CH_IDLE > KW_DMA_CH_BUSY - KW_DMA_CH_IDLE)
         return NULL;
     return &c->ch[chan];
@@ -95,6 +93,7 @@ static int dma_end(const struct kw_device *dev, uint32_t chan, struct kw_dma_cha
     struct kw_dma_ctlr *c = dev->data;
     int r;
 
+    *left = 0u;
     if (ch->state < KW_DMA_CH_BUSY)
         return ch->result;                      /* how the last transfer ended; nothing is left
                                                  * 마지막 전송의 결과다. 남은 양은 없다. */
@@ -113,29 +112,13 @@ static int dma_end(const struct kw_device *dev, uint32_t chan, struct kw_dma_cha
     return r;
 }
 
-/* Ends the transfer and frees the slot in one lock section, so that no start of another thread comes between them. Lock
- * held. KW_OK: the caller gives the reference of the channel back when it has released the lock.
- * 락을 한 번 잡은 동안 전송을 끝내고 slot을 해제해 다른 스레드가 그사이에 시작하지 못하게 한다. 락을 잡은 상태다. KW_OK이면
- * 호출자가 락을 놓은 뒤 채널 참조를 반납한다. */
-static int dma_free(const struct kw_device *dev, uint32_t chan, struct kw_dma_chan *ch)
-{
-    uint32_t left;
-
-    if (dma_end(dev, chan, ch, &left) == KW_ETIMEOUT)
-        return KW_ETIMEOUT;                     /* the hardware still runs: the slot does not get free
-                                                 * 하드웨어가 아직 동작 중이므로 slot을 해제하지 않는다. */
-    ch->state = KW_DMA_CH_FREE;
-    return KW_OK;                               /* also after KW_EIO: that was the last transfer
-                                                 * KW_EIO여도 같다. 마지막 전송의 오류이기 때문이다. */
-}
-
 int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
                    void (*done)(void *arg, int status), void *arg)
 {
     KW_DEVICE_REQUIRE(DMA, dev);
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
-    uint32_t key;
+    uint32_t key, left;
     int r, lost = 0;
 
     r = kw_dev_get(dev);                        /* KW_ENODEV unless ready; the controller keeps its driver
@@ -147,20 +130,22 @@ int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
         r = KW_EINVAL;
     } else {
         ch = &c->ch[chan];
-        lost = ch->state == KW_DMA_CH_LOST;
-        if (lost)
-            (void)dma_free(dev, chan, ch);      /* has it stopped at last? The reference of its old owner is still held
-                                                 * 이제 멈췄는지 확인한다. 이전 소유자의 참조가 아직 남아 있다. */
         if (ch->state != KW_DMA_CH_FREE) {
-            r = KW_EBUSY;
-        } else {
-            ch->done = done;
-            ch->arg = arg;
-            ch->req = (uint8_t)req;
-            ch->result = KW_OK;
-            ch->state = KW_DMA_CH_IDLE;
+            /* A lost channel still holds its old reference. Reuse it only once the hardware has stopped.
+             * 잃어버린 채널에는 이전 참조가 남아 있다. 하드웨어가 정지한 뒤에만 다시 할당한다. */
+            if (ch->state != KW_DMA_CH_LOST || dma_end(dev, chan, ch, &left) == KW_ETIMEOUT) {
+                r = KW_EBUSY;
+                goto out;
+            }
+            lost = 1;
         }
+        ch->done = done;
+        ch->arg = arg;
+        ch->req = (uint8_t)req;
+        ch->result = KW_OK;
+        ch->state = KW_DMA_CH_IDLE;
     }
+out:
     kw_drv_spin_unlock(&c->lock, key);
     if (r != KW_OK || lost)
         kw_dev_put(dev);                        /* one reference per claimed channel, never two
@@ -168,27 +153,62 @@ int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
     return r;
 }
 
-int kw_dma_release(const struct kw_device *dev, uint32_t chan)
+/* Lock held. KW_EIO describes the last transfer. Only a timeout leaves the hardware running.
+ * 락을 잡은 상태다. KW_EIO는 마지막 전송의 오류다. 시간 초과일 때만 하드웨어가 여전히 동작할 수 있다. */
+static inline int dma_free_stopped(struct kw_dma_chan *ch, int result)
+{
+    if (result == KW_ETIMEOUT)
+        return KW_ETIMEOUT;
+    ch->state = KW_DMA_CH_FREE;
+    return KW_OK;
+}
+
+/* Stop and optional release share one critical section. Give back the channel reference outside the lock.
+ * 정지와 선택적 해제를 같은 임계 구역에서 처리한 뒤 락 밖에서 채널 참조를 반납한다. */
+static __attribute__((noinline)) int dma_finish(const struct kw_device *dev, uint32_t chan, uint32_t *left, int release)
 {
     KW_DEVICE_REQUIRE(DMA, dev);
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
-    uint32_t key;
+    uint32_t key, n;
     int r;
 
     key = kw_drv_spin_lock(&c->lock);
-    ch = dma_chan(dev, chan);
-    r = ch == NULL ? KW_EINVAL : dma_is_foreign(dev, chan, ch) ? KW_EPERM : dma_free(dev, chan, ch);
-    if (r == KW_ETIMEOUT)
-        ch->state = KW_DMA_CH_LOST;             /* the handlers serve busy slots only: no callback from here on
-                                                 * 핸들러는 사용 중인 slot만 처리하므로 이제부터 콜백은 없다. */
+    ch = dma_chan(c, chan);
+    if (ch == NULL) {
+        r = KW_EINVAL;
+    } else if (dma_is_foreign(dev, chan, ch)) {
+        r = KW_EPERM;
+    } else {
+        r = dma_end(dev, chan, ch, &n);
+        if (release) {
+            r = dma_free_stopped(ch, r);
+            if (r == KW_ETIMEOUT)
+                ch->state = KW_DMA_CH_LOST;     /* retain the slot and reference, suppress callbacks
+                                                 * 슬롯과 참조를 보존하고 콜백을 막는다. */
+        }
+    }
     kw_drv_spin_unlock(&c->lock, key);
-    if (r == KW_OK)
-        kw_dev_put(dev);
+    if (r == KW_OK) {
+        if (release)
+            kw_dev_put(dev);
+        else if (left != NULL)
+            *left = n;
+    }
     return r;
 }
 
-uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want)
+int kw_dma_release(const struct kw_device *dev, uint32_t chan)
+{
+    return dma_finish(dev, chan, NULL, 1);
+}
+
+int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
+{
+    return dma_finish(dev, chan, left, 0);
+}
+
+__attribute__((noinline)) uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want)
 {
     if (!KW_DEVICE_IS(DMA, dev))
         return 0u;
@@ -233,11 +253,11 @@ static inline uint32_t dma_reg(const struct kw_dma_xfer *x) { return x->dir == K
 
 /* The entry check, with the constants in the code: does the device side that the caller names lie in a closed block?
  * 함수 진입 시 코드의 상수로 호출자가 지정한 장치 쪽 주소가 차단 블록에 속하는지 확인한다. */
-static inline int dma_is_closed(const struct kw_dma_xfer *x)
+static inline uint32_t dma_is_closed(const struct kw_dma_xfer *x)
 {
     const uint32_t reg = dma_reg(x);
 
-    return x->dir != KW_DMA_MEM_TO_MEM && kw_dt_dma_closed(reg, reg + x->width - 1u);
+    return x->dir != KW_DMA_MEM_TO_MEM && kw_dt_dma_closed(reg, reg + x->width - 1u) ? DMA_CLOSED : 0u;
 }
 
 #if KW_DT_DMA_GRANTS > 0
@@ -348,25 +368,14 @@ int kw_dma_life(const struct kw_device *dev, uint32_t what)
 
 /* ---- start -------------------------------------------------------------------------------------------
  * 시작 */
-#if KW_DT_DMA_GRANTS > 0
-#define DMA_RUN_INLINE __attribute__((noinline))        /* two callers / 두 곳에서 호출한다. */
-#else
-#define DMA_RUN_INLINE inline __attribute__((always_inline))
-#endif
-/* how: 0, DMA_CLOSED: the device side is closed to DMA, or KW_DMA_PASS_OWNER: it is, and the caller has come through the door.
- * how는 0, DMA_CLOSED(장치 쪽이 DMA에 닫힘) 또는 KW_DMA_PASS_OWNER(닫혀 있지만 지정한 진입점을 거침)다. */
-static DMA_RUN_INLINE int dma_run(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t how)
+/* Return log2(width) or a negative error. Including width in the alignment check rejects non-powers of two.
+ * log2(width) 또는 음수인 오류 코드를 반환한다. 정렬 검사에 width를 포함해 2의 거듭제곱만 허용한다. */
+static __attribute__((noinline)) int dma_shape(const struct kw_device *dev, const struct kw_dma_xfer *x)
 {
-    struct kw_dma_ctlr *c = dev->data;
-    struct kw_dma_chan *ch;
-    uint32_t key, wl = 0u, at = 0u, len = 0u;
-    int r, good;
+    uint32_t wl;
 
-    while ((1u << wl) != x->width) {            /* 1, 2, 4, 8 -> 0..3 / 1, 2, 4, 8을 0..3으로 변환 */
-        if (++wl > 3u)
-            return KW_EINVAL;
-    }
-    if (x->dir > KW_DMA_DEV_TO_MEM || x->len == 0u || ((x->src | x->dst | x->len) & (x->width - 1u)) != 0u)
+    if ((uint32_t)x->width - 1u > 7u || x->dir > KW_DMA_DEV_TO_MEM || x->len == 0u ||
+        ((x->src | x->dst | x->len | x->width) & (x->width - 1u)) != 0u)
         return KW_EINVAL;
     /* Only advancing memory addresses have to cover the whole transfer on the 32-bit bus. The comparison, which is almost
      * never true, comes first: this function has a limit of cycles (tests/emu/test_dma_pl330_m0.py).
@@ -379,13 +388,37 @@ static DMA_RUN_INLINE int dma_run(const struct kw_device *dev, uint32_t chan, co
         return KW_ENOTSUP;
     /* A peripheral and its controller must mean the same burst: never round.
      * 주변 장치와 컨트롤러의 버스트 크기가 같아야 하므로 반올림하지 않는다. */
-    if (x->dir != KW_DMA_MEM_TO_MEM && kw_dma_burst(dev, x->width, x->burst) != (x->burst != 0u ? x->burst : 1u))
+    if (x->dir != KW_DMA_MEM_TO_MEM && x->burst != 0u && kw_dma_burst(dev, x->width, x->burst) != x->burst)
         return KW_EINVAL;
+    /* Valid widths 1, 2, 4, 8 map to 0, 1, 2, 3. The last shift subtracts one only for 8, without a CLZ helper on M0.
+     * 허용한 폭 1, 2, 4, 8은 각각 0, 1, 2, 3이다. 8일 때만 1을 빼므로 M0에서도 CLZ 보조 함수 호출이 없다. */
+    wl = (x->width >> 1u) - (x->width >> 3u);
+    return (int)wl;
+}
+
+#if KW_DT_DMA_GRANTS > 0
+#define DMA_RUN_INLINE __attribute__((noinline))        /* two callers / 두 곳에서 호출한다. */
+#else
+#define DMA_RUN_INLINE inline __attribute__((always_inline))
+#endif
+/* how: 0, DMA_CLOSED: the device side is closed to DMA, or KW_DMA_PASS_OWNER: it is, and the caller has come through the door.
+ * how는 0, DMA_CLOSED(장치 쪽이 DMA에 닫힘) 또는 KW_DMA_PASS_OWNER(닫혀 있지만 지정한 진입점을 거침)다. */
+static DMA_RUN_INLINE int dma_run(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t how)
+{
+    struct kw_dma_ctlr *c = dev->data;
+    struct kw_dma_chan *ch;
+    uint32_t key, wl, at = 0u, len = 0u;
+    int r, good;
+
+    r = dma_shape(dev, x);
+    if (r < 0)
+        return r;
+    wl = (uint32_t)r;
     good = dma_memory(x, &at, &len);            /* not under the lock: it masks interrupts
                                                  * 락은 인터럽트를 마스킹하므로 잡기 전에 처리한다. */
 
     key = kw_drv_spin_lock(&c->lock);
-    ch = dma_chan(dev, chan);
+    ch = dma_chan(c, chan);
     if (ch == NULL) {
         r = KW_EINVAL;
     } else if (!kw_dev_is_ready(dev)) {
@@ -420,7 +453,8 @@ static DMA_RUN_INLINE int dma_run(const struct kw_device *dev, uint32_t chan, co
 
 int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
 {
-    KW_DEVICE_REQUIRE(DMA, dev);
+    if (!KW_DEVICE_IS(DMA, dev) || x == NULL)
+        return KW_EINVAL;
 #if KW_DT_DMA_CLOSED > 0
     /* The driver reads the addresses again behind every check, also behind its own. They are ours from here on: a handler or another
      * core that changes *x meanwhile changes nothing.
@@ -430,7 +464,7 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
 
     x = &own;
 #endif
-    return dma_run(dev, chan, x, dma_is_closed(x) ? DMA_CLOSED : 0u);
+    return dma_run(dev, chan, x, dma_is_closed(x));
 }
 
 #if KW_DT_DMA_GRANTS > 0
@@ -440,6 +474,8 @@ int kw_dma_start_owner(const struct kw_device *dev, uint32_t chan, const struct 
 {
     const struct kw_dma_grant *g;
 
+    if (x == NULL)
+        return KW_EINVAL;
     if (!dma_is_closed(x))
         return kw_dma_start(dev, chan, x);
     g = x->width <= 4u ? dma_grant(dev, chan, x->dir, dma_reg(x)) : NULL;
@@ -451,23 +487,6 @@ int kw_dma_start_owner(const struct kw_device *dev, uint32_t chan, const struct 
 }
 #endif
 
-int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
-{
-    KW_DEVICE_REQUIRE(DMA, dev);
-    struct kw_dma_ctlr *c = dev->data;
-    struct kw_dma_chan *ch;
-    uint32_t key, n = 0u;
-    int r;
-
-    key = kw_drv_spin_lock(&c->lock);
-    ch = dma_chan(dev, chan);
-    r = ch == NULL ? KW_EINVAL : dma_is_foreign(dev, chan, ch) ? KW_EPERM : dma_end(dev, chan, ch, &n);
-    kw_drv_spin_unlock(&c->lock, key);
-    if (r == KW_OK && left != NULL)
-        *left = n;
-    return r;
-}
-
 int kw_dma_status(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
     KW_DEVICE_REQUIRE(DMA, dev);
@@ -477,7 +496,7 @@ int kw_dma_status(const struct kw_device *dev, uint32_t chan, uint32_t *left)
     int r;
 
     key = kw_drv_spin_lock(&c->lock);
-    ch = dma_chan(dev, chan);
+    ch = dma_chan(c, chan);
     if (ch == NULL) {
         r = KW_EINVAL;
     } else if (ch->state == KW_DMA_CH_BUSY) {
@@ -557,10 +576,11 @@ void kw_dma_complete(struct kw_dma_ctlr *c, uint32_t chan, int status)
 
 int kw_dma_busy(const struct kw_dma_ctlr *c)
 {
-    uint32_t i;
+    const struct kw_dma_chan *ch = c->ch;
+    uint32_t n = c->nchan;
 
-    for (i = 0u; i < c->nchan; i++)
-        if (c->ch[i].state >= KW_DMA_CH_BUSY)
+    while (n-- != 0u)
+        if ((ch++)->state >= KW_DMA_CH_BUSY)
             return 1;
     return 0;
 }
@@ -569,8 +589,12 @@ uint32_t kw_dma_id4(uintptr_t addr)
 {
     uint32_t id = 0u, i;
 
-    for (i = 0u; i < 4u; i++)
-        id |= (kw_reg_read32(addr + 4u * i) & 0xFFu) << (8u * i);
+    /* Each register supplies the low byte. Keep the read order and put the first byte in bits 7..0.
+     * 각 레지스터의 하위 바이트만 쓴다. 읽는 순서를 유지하고 첫 바이트를 비트 7..0에 둔다. */
+    for (i = 0u; i < 4u; i++) {
+        id = (id >> 8) | (kw_reg_read32(addr) << 24);
+        addr += 4u;
+    }
     return id;
 }
 
@@ -606,7 +630,8 @@ uint32_t kw_dma_purge(uintptr_t lo, uintptr_t hi)
              * 있기 때문이다. */
             int mine = ch->state != KW_DMA_CH_FREE &&
                        ((uintptr_t)ch->done - lo < hi - lo || (uintptr_t)ch->arg - lo < hi - lo);
-            int r = mine ? dma_free(dev, chan, ch) : KW_EINVAL;
+            uint32_t left;
+            int r = mine ? dma_free_stopped(ch, dma_end(dev, chan, ch, &left)) : KW_EINVAL;
 
             kw_drv_spin_unlock(&c->lock, key);
             if (r == KW_OK)
