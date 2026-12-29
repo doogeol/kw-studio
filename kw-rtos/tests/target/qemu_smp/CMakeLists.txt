@@ -93,6 +93,10 @@ smp_image(smp_deadline deadline.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(deadline smp_deadline mode=icount shift=0,3,4 repeat=3 limit=20
          "expect=before[*]:0,expired[*]:0,delivered:22,stale:0,submitted:22,mask_us[*]:<100,age_us[*]:<400")
 
+add_test(NAME qemu.smp_planted_deadline
+  COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/qemu/planted_smp.py ${CMAKE_BINARY_DIR} ${CMAKE_C_COMPILER} deadline)
+set_tests_properties(qemu.smp_planted_deadline PROPERTIES LABELS qemu TIMEOUT 1800 RUN_SERIAL ON RESOURCE_LOCK kw_qemu)
+
 smp_image(smp_pressure pressure.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(pressure_icount smp_pressure mode=icount shift=0,3 limit=20 expect=progress:8,accepted:>127,stale:>127,full:>0)
 smp_test(pressure_mt smp_pressure mode=mt repeat=3 limit=20 expect=progress:8,accepted:>127,stale:>127)

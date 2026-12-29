@@ -2,7 +2,10 @@
 """Do the 16 cores of QEMU find what a lock between cores must not lack? Each row plants one defect in arch/common, links
 smp_stress_swlock again with it and runs that in mode=mt: it has to fail, by a wrong total, a fatal error or by standing still.
 
-  planted_smp.py BUILD-TREE COMPILER
+  planted_smp.py BUILD-TREE COMPILER [deadline]
+
+With deadline, relink a temporary copy with the former empty-FIFO counting bug.
+Check the exact expired request and the totals. A setup failure is never a successful detection.
 
 A run is not like another, so a defect may hide in one: a row gets up to ten runs. Nothing in the build tree changes.
 Exit status: 0 every defect was noticed, 1 one was not, 2 a row does not fit the source any more."""
@@ -29,13 +32,36 @@ DEFECTS = [
 ]
 
 
+def deadline(tree, compiler, qemu):
+    row = ('an empty queue retains the batch count', 'smp_deadline', 'kernel/kw_smp.c',
+           'if (i < WAKE_BATCH || !(kw_ipi_hw_status() & KW_IPI_HAS_WAKE))', 'if (i < WAKE_BATCH)', None)
+    options = {'mode': 'icount', 'limit': '20',
+               'expect': 'before[4]:3,expired[4]:1,submitted:22,delivered:21,stale:1'}
+    with tempfile.TemporaryDirectory(prefix='kwdeadline-') as out:
+        image = run_qemu_smp.Image(planted.plant(tree, compiler, row, False, out))
+        stub = run_qemu_smp.make_stub(out)
+        for shift in (0, 3, 4):
+            argv = run_qemu_smp.command(qemu, image, stub, options, shift)
+            with tempfile.TemporaryDirectory(dir=out) as place:
+                result = run_qemu_smp.machine_run(argv, place, image.facts['KW_DT_DATA_RAM_BASE'],
+                                                  image.facts['KW_DT_DATA_RAM_SIZE'], options)
+            wrong, seen = run_qemu_smp.judge(image, options, *result)
+            print(f'planted pressure bug, shift {shift}: {seen}')
+            if wrong:
+                print(*wrong, sep='\\n', file=sys.stderr)
+                return 1
+    return 0
+
+
 def main(args):
-    if len(args) != 2:
+    if len(args) != 2 and not (len(args) == 3 and args[2] == 'deadline'):
         print(__doc__)
         return 2
     tree, compiler = os.path.abspath(args[0]), shutil.which(args[1])
     qemu = run_qemu_smp.find_qemu()
     os.environ['KW_ARM_GCC'] = compiler
+    if len(args) == 3:
+        return deadline(tree, compiler, qemu)
     missed, options = 0, {'limit': '20'}
     for row in DEFECTS:
         with tempfile.TemporaryDirectory(prefix='kwplant-') as out:

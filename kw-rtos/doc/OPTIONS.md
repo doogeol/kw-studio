@@ -4,10 +4,11 @@
 | Option | Type | Values | Default | Meaning |
 |---|---|---|---|---|
 | `KW_CFG_NUM_CORES` | int | 1..32 | 16 | CPU cores the kernel is built for. Every core costs RAM (192 + 8 x KW_CFG_PRIO_LEVELS bytes, its idle stack and its handler stack), whether the chip has it or not: each board sets its number. |
+| `KW_CFG_SMP_AUTO_MIGRATE` | bool | 0 or 1 | 0 | Let idle or less busy cores pull runnable threads within their affinity mask. By default, choose a least-loaded allowed core at creation or explicit reassignment and stay on it. |
 | `KW_CFG_PRIO_LEVELS` | int | 4..32 | 32 | Thread priority levels, 0 = most urgent. 8 bytes of RAM per level and core. |
 | `KW_CFG_TICK_HZ` | int | 1..100000 | 1000 | Kernel tick frequency, a divisor of 1000000. KW_MS() compiles it into modules. Cortex-M: KW_CFG_CPU_HZ / KW_CFG_TICK_HZ must be 2..16777216, the periods that SysTick can count. |
 | `KW_CFG_TICK_CORE` | int | 0..31 | 0 | Core whose tick interrupt advances kernel time and runs timeouts and timers. |
-| `KW_CFG_TIME_SLICE_TICKS` | int | 0..65535 | 10 | Round-robin time slice, in ticks, of threads of equal priority. 0: no time slicing, and no code for it. |
+| `KW_CFG_TIME_SLICE_TICKS` | int | 0..65535 | 1 | Round-robin time slice, in ticks, of threads of equal priority. 0: no time slicing, and no code for it. |
 | `KW_CFG_TICKLESS` | bool | 0 or 1 | 0 | Idle cores stop their tick; time comes from a clock that all cores share, and a one-shot alarm wakes the system for the next timeout. On Arm the SoC must have such a clock (KW_SOC_HAS_SHARED_COUNTER). |
 | `KW_CFG_LOCK_STATS` | bool | 0 or 1 | 0 | Count kernel lock acquisitions in kw_lock_stat (tests, tuning). |
 | `KW_CFG_WORKQ` | bool | 0 or 1 | 1 | Work queues (component work). |
