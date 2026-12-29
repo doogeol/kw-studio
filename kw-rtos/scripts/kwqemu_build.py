@@ -122,16 +122,23 @@ def check_machine(executable, *, packet=True, frame=False):
 
 def configure(out, source, prefix):
     """Keep the full configure output, including the failing mkvenv subprocess and its stderr."""
-    python = os.environ.get('PYTHON') or sys.executable
-    python = shutil.which(python) or python
+    # kw itself runs on 3.11. QEMU 11.2 needs >= 3.12 and searches versioned
+    # interpreters too. Never force a 3.11 kw launcher on its configure script.
+    # kw는 3.11에서도 동작한다. QEMU는 3.12 이상이 필요하므로 이때는 자체 검색을 허용한다.
+    python = os.environ.get('PYTHON') or (sys.executable if sys.version_info >= (3, 12) else None)
     log = out / 'kw-configure.log'
-    cmd = [source / 'configure', f'--prefix={prefix}', f'--python={python}', *OPTIONS]
+    cmd = [source / 'configure', f'--prefix={prefix}', *OPTIONS]
+    if python:
+        python = shutil.which(python) or python
+        cmd.append(f'--python={python}')
     with log.open('wb') as f:
         result = subprocess.run(cmd, cwd=out, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
     details = log.read_text(errors='replace')
     print(details, file=sys.stderr, end='')
     if result.returncode:
         if 'venv creation' in details.lower() or 'ensurepip' in details.lower() or "No module named 'venv'" in details:
+            selected = re.search(r"^python determined to be '(.+)'$", details, re.M)
+            python = selected[1] if selected else python or 'python3.12'
             probe = shlex.join([python, '-B', str(source / 'python/scripts/mkvenv.py'), 'create'])
             print(f'kwqemu: Python {python}. Test venv creation in a fresh directory with:\n'
                   f'  {probe} "$(mktemp -d)/pyvenv"\n'

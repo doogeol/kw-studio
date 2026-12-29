@@ -94,6 +94,17 @@ class QemuBuild(ToolTest):
             check(packet, frame=True)
         check(packet + '  frame-irq=<bool>\n', frame=True)
 
+    def test_older_launcher_leaves_interpreter_discovery_to_qemu(self):
+        source = self.top / 'source'
+        script = Path(self.write('source/configure', '#!/bin/sh\nfor arg do echo "$arg"; done\n'))
+        script.chmod(0o755)
+        with mock.patch.dict(os.environ, PYTHON=''), mock.patch.object(qemu.sys, 'version_info', (3, 11)):
+            qemu.configure(self.top, source, self.top / 'install')
+        self.assertNotIn('--python=', (self.top / 'kw-configure.log').read_text())
+        with mock.patch.dict(os.environ, PYTHON='/opt/custom/python3'), mock.patch.object(qemu.sys, 'version_info', (3, 11)):
+            qemu.configure(self.top, source, self.top / 'install')
+        self.assertIn('--python=/opt/custom/python3', (self.top / 'kw-configure.log').read_text())
+
     def test_venv_failure_keeps_the_subprocess_detail(self):
         source = self.top / 'source'
         script = Path(self.write('source/configure', '#!/bin/sh\necho "ensurepip failed" >&2\necho "VENV creation subprocess failed." >&2\nexit 1\n'))
