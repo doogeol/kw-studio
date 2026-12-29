@@ -261,8 +261,8 @@ static __attribute__((noinline)) void resched_core(uint32_t core)      /* many c
  * 건드리지 않는다. */
 static int core_can_take(const struct kw_cpu *cpu, uint32_t prio)
 {
-    return cpu->online && !cpu->resched && !kw_cpu_current(cpu)->sched_lock &&
-           kw_cpu_current(cpu)->prio > prio;
+    return cpu->online && !cpu->resched && !cpu->urgent_left &&
+           !kw_cpu_current(cpu)->sched_lock && kw_cpu_current(cpu)->prio > prio;
 }
 
 /* A core that can run `t` now: the one it last ran on if possible, else an
@@ -547,8 +547,11 @@ static void enqueue_ready(kw_thread_t *t, int at_head)
 {
     struct kw_cpu *cpu = kw_cpu_ptr(t->rq);
     rq_add(t->rq, t, at_head);
-    if (cpu->online && !cpu->resched && !kw_cpu_current(cpu)->sched_lock &&
-        t->prio < kw_cpu_current(cpu)->prio)
+    /* Requeuing the displaced thread must not immediately pend a second
+     * switch before its urgent replacement executes.
+     * 선점된 스레드를 다시 넣을 때 긴급 실행 직전 전환을 또 요청하지 않는다. */
+    if (cpu->online && !cpu->resched && !cpu->urgent_left &&
+        !kw_cpu_current(cpu)->sched_lock && t->prio < kw_cpu_current(cpu)->prio)
         resched_core(t->rq);
 }
 #endif
@@ -880,9 +883,6 @@ KW_USED void *kw_sched_swap(void *sp)
     } else if (cpu->urgent) {
         next = cpu->urgent;             /* ready_remove consumes it / ready_remove에서 예약을 소비한다 */
         cpu->urgent_left = KW_CFG_TICK_HZ / 500u;
-#ifdef kw_board_time_us32
-        cpu->urgent_start = kw_board_time_us32();
-#endif
     } else {
         kw_thread_t *own = rq_best(cpu), *pulled;
 
@@ -946,6 +946,13 @@ KW_USED void *kw_sched_swap(void *sp)
     cur->yield_req = 0;
     push_waiting(core);
     ret = next->sp;
+#ifdef kw_board_time_us32
+    /* Start once, after the queue work. A later PendSV that keeps the same
+     * thread may check the deadline but cannot reset it.
+     * 큐 정리를 마치고 한 번만 시작한다. 같은 스레드를 유지할 때 연장하지 않는다. */
+    if (next != cur && cpu->urgent_left)
+        cpu->urgent_start = kw_board_time_us32();
+#endif
 #ifdef KW_ARCH_TICK_PENDING
     if (next != cur)
         cpu->tick_before_dispatch = KW_ARCH_TICK_PENDING();
@@ -1150,6 +1157,24 @@ static void count_tick(kw_tick_t *n)
     }
 }
 
+/* Charge only ticks since dispatch. Even a stale interrupt must check the
+ * deadline if a stalled CPU can read an independent clock.
+ * 전환 뒤의 틱만 차감한다. 별도 시계가 있으면 밀린 틱에서도 만료를 확인한다. */
+static void urgent_tick(struct kw_cpu *cpu, uint32_t core, int charge)
+{
+    kw_key_t key = kw_lock();
+    if ((charge && !--cpu->urgent_left)
+#ifdef kw_board_time_us32
+        || kw_board_time_us32() - cpu->urgent_start >= 2000u
+#endif
+    ) {
+        cpu->urgent_left = 0;
+        kw_cpu_current(cpu)->yield_req = 1;
+        resched_core(core);
+    }
+    kw_unlock(key);
+}
+
 /* Periodic tick, on every core that is running a thread. Written to stay
  * off the kernel lock: per-core counters are touched only by this core
  * (the scheduler cannot run on it while this handler does), and the lock is
@@ -1193,8 +1218,11 @@ static inline void tick_periods(uint32_t elapsed)
      * 전환 전에 발생한 틱은 새 스레드의 몫에서 빼지 않는다. 타임아웃과 IPI 제한은 처리한다. */
     if (cpu->tick_before_dispatch) {
         cpu->tick_before_dispatch = 0;
-        if (!cpu->urgent_left)
-            return;
+#ifdef kw_board_time_us32
+        if (cpu->urgent_left)
+            urgent_tick(cpu, core, 0);
+#endif
+        return;
     }
 #endif
     cur = kw_cpu_current(cpu);
@@ -1203,20 +1231,7 @@ static inline void tick_periods(uint32_t elapsed)
         return;
     count_tick(&cpu->busy_ticks);
     if (cpu->urgent_left) {
-        /* RR must not end a grant at its first tick. A late local timer may
-         * represent several periods on a descheduled virtual CPU.
-         * 첫 RR 틱이 긴급 실행을 끝내지 않도록 한다. 가상 코어에서는 틱이 밀릴 수 있다. */
-        key = kw_lock();
-        if (!--cpu->urgent_left
-#ifdef kw_board_time_us32
-            || kw_board_time_us32() - cpu->urgent_start >= 2000u
-#endif
-        ) {
-            cpu->urgent_left = 0;
-            cur->yield_req = 1;
-            resched_core(core);
-        }
-        kw_unlock(key);
+        urgent_tick(cpu, core, 1);
         return;
     }
 #if KW_CFG_TIME_SLICE_TICKS > 0

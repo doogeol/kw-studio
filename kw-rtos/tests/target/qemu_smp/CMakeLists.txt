@@ -113,11 +113,16 @@ endif()
 
 smp_image(smp_urgent urgent.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(urgent_icount smp_urgent mode=icount shift=0,3,4 repeat=3 limit=20
-         expect=phase:5,irq:1,remote:1,ticks:2,elapsed_us:<2001)
-smp_test(urgent_mt smp_urgent mode=mt repeat=8 limit=20 expect=phase:5,irq:1,remote:1)
+         expect=phase:5,irq:1,remote:1,ticks:2,elapsed_us:<2001,grants:5,missed:0)
+smp_test(urgent_mt smp_urgent mode=mt repeat=8 limit=20
+         expect=phase:5,irq:1,remote:1,grants:<7,missed:<6,missed_us:>-1,missed_ticks:<3)
+smp_image(smp_urgent_stall urgent.c STALL_DISPATCH=1 CONFIG KW_CFG_DRIVER_MODEL=0)
+target_link_options(smp_urgent_stall.elf PRIVATE "LINKER:--wrap=kw_sched_swap")
+smp_test(urgent_stall smp_urgent_stall mode=icount shift=0,3,4 limit=20
+         expect=phase:5,irq:1,remote:1,grants:6,missed:3,missed_us:>2149,missed_ticks:0,ticks:2,elapsed_us:<2001)
 smp_image(smp_urgent_noslice urgent.c CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_SMP_AUTO_MIGRATE=1 KW_CFG_TIME_SLICE_TICKS=0 KW_CFG_TICK_HZ=2000)
 smp_test(urgent_noslice smp_urgent_noslice mode=icount shift=0,3 limit=20
-         expect=phase:5,irq:1,remote:1,ticks:4,elapsed_us:<2001)
+         expect=phase:5,irq:1,remote:1,ticks:4,elapsed_us:<2001,grants:5,missed:0)
 
 smp_image(smp_policy policy.c CONFIG KW_CFG_DRIVER_MODEL=0)
 # High shifts force ticks to become pending during PendSV with all 16 CPUs busy.

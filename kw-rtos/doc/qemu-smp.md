@@ -174,7 +174,7 @@ ctest --test-dir build/qemu_m3_c16 -R 'smp_(routes|mailbox|irq|wake|slots|pressu
 | `smp_deadline`, `smp_planted_deadline` | 빈 FIFO에서 연속 처리 이력이 사라지는지 확인하고, 기존 결함을 다시 넣었을 때 한 건의 만료를 검출한다 |
 | `smp_cost*`, `smp_fan*` | 유효한 수면 토큰으로 한 건과 15개 목적지의 지연 분포, 만료와 실패 건수를 확인한다 |
 | `smp_policy_*`, `smp_migrate_*` | 32개 스레드의 1ms 할당량과 고정 배치, 명시적 이동과 선택적 자동 이동을 시험한다 |
-| `smp_urgent*` | 한 번만 우선순위를 뛰어넘는 실행과 2ms 상한, 양보·대기·취소·원격 요청을 확인한다 |
+| `smp_urgent*` | 2ms 이내의 긴급 선점과 양보·대기·취소·원격 요청을 확인한다. 전환 전 대기하던 틱과 2,150µs 코어 정지를 따로 시험한다 |
 | `smp_vsync*`, `smp_vblank*` | 60Hz 버퍼 교체와 120·240Hz의 5%·10% 블랭킹에서 설정 반영과 기한 초과 처리를 확인한다 |
 | `smp_irq_shell` | 실제 셸 프롬프트에서 `irqs`를 보내 배정표와 다음 프롬프트를 확인한다 |
 | `smp_irq_mt`, `smp_irq_icount` | IRQ 0~223을 소프트웨어로 요청한다. IRQ 224~239와 범위 밖 240을 일반 IRQ로 쓸 수 없는지도 확인한다. 부팅 중 대기, 정상 처리, 비활성화와 동기화 후 재활성화에서 각 라인이 지정한 코어에서 한 번씩 실행되는지 확인한다 |
