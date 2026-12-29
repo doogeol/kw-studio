@@ -4,7 +4,10 @@
  * kernel, so it includes the internal header.
  * kw-rtos 코어별 실행 큐의 스케줄러 테스트다. 전체 우선순위 보장, 쉬던 스레드의 코어 유지(지역성), 서로 다른 코어에서 같은
  * 우선순위인 스레드 간 공정한 시간 배분을 확인한다. 커널 내부를 살펴보므로 내부 헤더를 포함한다. */
+#include <kw/cpu_kind.h>
+#if KW_CPU_KIND == KW_CPU_KIND_HOST
 #include <unistd.h>
+#endif
 #include "kw_test.h"
 #include "kw_internal.h"
 #include <kw/kw_fault.h>
@@ -946,7 +949,9 @@ static void hold_core(void *arg)
      * 모의 틱 발생 스레드의 실행까지 막지 않게 한다. */
     while (!stop) {
         (void)kw_tick_get();
+#if KW_CPU_KIND == KW_CPU_KIND_HOST
         usleep(20);
+#endif
     }
 }
 

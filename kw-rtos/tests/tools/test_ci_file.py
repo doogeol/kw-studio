@@ -180,6 +180,17 @@ class Workflow(unittest.TestCase):
 
 
 class Verification(unittest.TestCase):
+    def test_host_scheduler_suite_is_also_cross_built(self):
+        script = read('qemu16.sh')
+        binary = script.index('export KW_QEMU_SMP')
+        config = script.index('-DKW_BOARD=qemu_m3\n')
+        build = script.index('--target kern_suite_sched')
+        execute = script.index("-R '^qemu[.]kern_suite_sched$'")
+        self.assertLess(binary, config)
+        self.assertLess(config, build)
+        self.assertLess(build, execute)
+        self.assertIn('qemu[.]kern_suite_sched +[.]+ +Passed', script[execute:])
+
     def test_current_firmware_is_built_first(self):
         script = read('qemu16.sh')
         build = script.index('cmake --build "$board"')
