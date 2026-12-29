@@ -51,6 +51,7 @@ fi
 KW_QEMU_SMP=$(python3 -B scripts/kwqemu_build.py --jobs "${CMAKE_BUILD_PARALLEL_LEVEL:-4}" --vblank)
 export KW_QEMU_SMP
 "$KW_QEMU_SMP" --version
+"$KW_QEMU_SMP" -machine kw-emu-m3,help | grep -F "mt-yield="
 python3 -B scripts/kw doctor --require qemu_m3_c16
 # Publish the first failing case before the runner can time out on later stress cases.
 # 이후 스트레스 시험에서 CI 제한 시간을 넘기기 전에 첫 실패 기록을 남긴다.

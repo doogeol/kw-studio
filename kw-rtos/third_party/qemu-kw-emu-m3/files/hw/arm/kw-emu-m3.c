@@ -64,7 +64,7 @@
 #include "system/reset.h"
 #include "system/runstate.h"
 #include "system/system.h"
-#include "target/arm/cpu-qom.h"
+#include "target/arm/cpu.h"
 
 #define KW_MAX_CORES 16
 #define KW_NUM_IRQ   32
@@ -162,6 +162,7 @@ struct KwEmuM3State {
 
     uint32_t cpu_hz, code_ram_size, data_ram_size, ipi_irq;
     bool ipi_ack, ipi_packet, frame_irq, vblank;
+    bool mt_yield;
     MemoryRegion blank_mmio;
     MemoryRegion frame_mmio[2];
     KwFrame frame[2];
@@ -1004,6 +1005,7 @@ static void kw_emu_m3_init(MachineState *machine)
         object_property_set_link(OBJECT(dev), "memory", OBJECT(view),
                                  &error_abort);
         sysbus_realize(SYS_BUS_DEVICE(dev), &error_fatal);
+        s->armv7m[i].cpu->mt_yield = s->mt_yield;
     }
 
     if (s->frame_irq) {
@@ -1036,6 +1038,16 @@ static void kw_emu_m3_init(MachineState *machine)
                            i ? NULL : machine->kernel_filename,
                            KW_ROM_BASE, KW_ROM_SIZE);
     }
+}
+
+static bool kw_get_mt_yield(Object *obj, Error **errp)
+{
+    return KW_EMU_M3_MACHINE(obj)->mt_yield;
+}
+
+static void kw_set_mt_yield(Object *obj, bool value, Error **errp)
+{
+    KW_EMU_M3_MACHINE(obj)->mt_yield = value;
 }
 
 static bool kw_get_ipi_ack(Object *obj, Error **errp)
@@ -1083,6 +1095,7 @@ static void kw_emu_m3_instance_init(Object *obj)
     KwEmuM3State *s = KW_EMU_M3_MACHINE(obj);
 
     s->cpu_hz = 150000000;
+    s->mt_yield = true;
     s->code_ram_size = 128 * KiB;
     s->data_ram_size = 64 * KiB;
     s->ipi_irq = 31;
@@ -1114,6 +1127,10 @@ static void kw_emu_m3_class_init(ObjectClass *oc, const void *data)
     mc->no_floppy = 1;
     mc->no_cdrom = 1;
     mc->no_parallel = 1;
+    object_class_property_add_bool(oc, "mt-yield", kw_get_mt_yield,
+                                   kw_set_mt_yield);
+    object_class_property_set_description(oc, "mt-yield",
+        "Honor guest YIELD hints by yielding the host thread in MTTCG");
     object_class_property_add_bool(oc, "vblank", kw_get_vblank, kw_set_vblank);
     object_class_property_set_description(oc, "vblank",
         "Timed display shadow registers at 0x40010080");

@@ -51,3 +51,79 @@ diff --git a/hw/intc/armv7m_nvic.c b/hw/intc/armv7m_nvic.c
      case 0xc: /* CPPWR */
          if (!arm_feature(&cpu->env, ARM_FEATURE_V8)) {
              goto bad_offset;
+--- a/target/arm/cpu.h
++++ b/target/arm/cpu.h
+@@ -1018,6 +1018,8 @@
+     /* Current power state, access guarded by BQL */
+     ARMPSCIState power_state;
+
++    /* Opt-in host scheduling hint for a board with oversubscribed vCPUs. */
++    bool mt_yield;
+     /* CPU has virtualization extension */
+     bool has_el2;
+     /* CPU has security extension */
+--- a/target/arm/tcg/translate.h
++++ b/target/arm/tcg/translate.h
+@@ -111,6 +111,7 @@
+     int current_el;
+     GHashTable *cp_regs;
+     uint64_t features; /* CPU features bits */
++    bool mt_yield;
+     bool aarch64;
+     bool thumb;
+     bool lse2;
+--- a/target/arm/tcg/helper-defs.h
++++ b/target/arm/tcg/helper-defs.h
+@@ -57,6 +57,7 @@
+ DEF_HELPER_2(wfit, void, env, i32)
+ DEF_HELPER_2(wfet, void, env, i32)
+ DEF_HELPER_1(yield, void, env)
++DEF_HELPER_FLAGS_0(mt_yield, TCG_CALL_NO_RWG, void)
+ DEF_HELPER_1(pre_hvc, void, env)
+ DEF_HELPER_2(pre_smc, void, env, i32)
+ DEF_HELPER_1(vesb, void, env)
+--- a/target/arm/tcg/op_helper.c
++++ b/target/arm/tcg/op_helper.c
+@@ -733,6 +733,12 @@
+     cs->halted = 1;
+     cpu_loop_exit(cs);
+ #endif
++}
++
++void HELPER(mt_yield)(void)
++{
++    /* Only yield the host thread. No guest exception, wait or clock advance. */
++    g_thread_yield();
+ }
+
+ void HELPER(yield)(CPUARMState *env)
+--- a/target/arm/tcg/translate.c
++++ b/target/arm/tcg/translate.c
+@@ -3261,8 +3261,8 @@
+     /*
+      * When running single-threaded TCG code, use the helper to ensure that
+      * the next round-robin scheduled vCPU gets a crack.  When running in
+-     * MTTCG we don't generate jumps to the helper as it won't affect the
+-     * scheduling of other vCPUs.
++     * MTTCG an opt-in machine yields the host thread instead. This lets
++     * a descheduled lock owner run even with more vCPUs than host CPUs.
+      * This is a NOP hint on older architectures.
+      */
+     if (arm_dc_feature(s, ARM_FEATURE_M) ||
+@@ -3270,6 +3270,8 @@
+         if (!(tb_cflags(s->base.tb) & CF_PARALLEL)) {
+             gen_update_pc(s, curr_insn_len(s));
+             s->base.is_jmp = DISAS_YIELD;
++        } else if (s->mt_yield) {
++            gen_helper_mt_yield();
+         }
+     }
+     return true;
+@@ -6480,6 +6482,7 @@
+     dc->lse2 = false; /* applies only to aarch64 */
+     dc->cp_regs = cpu->cp_regs;
+     dc->features = env->features;
++    dc->mt_yield = cpu->mt_yield;
+
+     /* Single step state. The code-generation logic here is:
+      *  SS_ACTIVE == 0:

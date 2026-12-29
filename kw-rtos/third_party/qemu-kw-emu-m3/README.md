@@ -11,6 +11,8 @@
 | 더하는 파일 | `hw/arm/kw-emu-m3.c`(머신), `configs/devices/arm-softmmu/kw.mak`(빌드할 머신 목록) |
 | 고치는 파일 | `hw/arm/Kconfig`, `hw/arm/meson.build`에 머신을 등록한다. `hw/intc/armv7m_nvic.c`에서 ICTR을 계산할 때 마지막 32개 미만의 라인도 한 그룹으로 센다. 외부 라인 240개면 8그룹이다 |
 
+`target/arm/cpu.h`와 `target/arm/tcg/`의 패치는 `kw-emu-m3`가 요청한 CPU에서만 멀티스레드 `YIELD`를 호스트 스레드 양보로 변환한다. `mt-yield=off`로 끌 수 있다. 단일 스레드 실행과 다른 보드는 기존 경로를 따른다.
+
 ## 수정과 추가
 
 1. [머신 코드](files/hw/arm/kw-emu-m3.c)와 [빌드할 기계 목록](files/configs/devices/arm-softmmu/kw.mak)을 직접 편집한다.
