@@ -418,7 +418,6 @@ static int nor_enter(nor_dev_t dev, uint32_t *held)
 static int nor_sr_once(nor_dev_t dev, uint8_t s[3])
 {
     const struct spi_nor_family *f = nor_data(dev)->fam;
-    uint8_t cr[2];
     int r = nor_get(dev, NOR_OP_RDSR, &s[0], 1u);
 
     if (r != KW_OK)
@@ -429,10 +428,11 @@ static int nor_sr_once(nor_dev_t dev, uint8_t s[3])
         return KW_OK;                                   /* nothing is known about another register
                                                          * 다른 레지스터에 대해서는 알려진 것이 없다. */
     if (nor_is_mx(f)) {
-        r = nor_get(dev, NOR_OP_RDSR3, cr, 2u);
-        s[1] = cr[0];
-        if ((f->sr & NOR_R3_MASK) == NOR_R3_CR2)
-            s[2] = cr[1];
+        /* Use the two remaining bytes directly. Some parts return padding instead of CR2.
+         * 남은 두 바이트에 직접 읽는다. CR2가 없는 부품은 두 번째 바이트를 쓰지 않는다. */
+        r = nor_get(dev, NOR_OP_RDSR3, &s[1], 2u);
+        if ((f->sr & NOR_R3_MASK) != NOR_R3_CR2)
+            s[2] = 0u;
         return r;
     }
     r = nor_get(dev, NOR_OP_RDSR2, &s[1], 1u);
@@ -449,11 +449,15 @@ static int nor_sr_once(nor_dev_t dev, uint8_t s[3])
 static int nor_sr_read(nor_dev_t dev, uint8_t s[3])
 {
     uint8_t again[3];
-    int r = nor_sr_once(dev, s);
+    uint32_t i;
 
-    if (r == KW_OK)
-        r = nor_sr_once(dev, again);
-    return r == KW_OK && memcmp(again, s, 3u) != 0 ? KW_EIO : r;
+    for (i = 0u; i < 2u; i++) {
+        int r = nor_sr_once(dev, i == 0u ? s : again);
+
+        if (r != KW_OK)
+            return r;
+    }
+    return memcmp(again, s, 3u) == 0 ? KW_OK : KW_EIO;
 }
 
 #if !KW_CFG_SPI_NOR_READ_ONLY

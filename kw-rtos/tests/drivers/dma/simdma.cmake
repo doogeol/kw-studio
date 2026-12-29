@@ -21,7 +21,7 @@ kw_add_host_test(dma_class_mod VARIANTS c01 SOURCES test_dma_module.c simdma.c $
 # 시작하는 동안 락을 놓아 slot이 사용 중이 되기 전에 핸들러가 들어오는 경우, 요청으로 속도를 조절하지 않는 전송을 드라이버가
 # 시작하는 경우, 정지 확인 없이 반납한 채널이 이전 소유자에게 계속 콜백을 보내는 경우다.
 set(core ${KW_ROOT}/drivers/dma/dma_core.c)
-kw_dma_control(dma_class_burst_control ${core} "(x->burst != 0u ? x->burst : 1u))" "0u && 0)" ${simdma})
+kw_dma_control(dma_class_burst_control ${core} "x->burst != 0u && kw_dma_burst(" "0 && kw_dma_burst(" ${simdma})
 kw_dma_control(dma_class_lock_control ${core} "r = DMA_OP(dev, start)(dev, chan, x, wl);"
                "kw_drv_spin_unlock(&c->lock, key); r = DMA_OP(dev, start)(dev, chan, x, wl); key = kw_drv_spin_lock(&c->lock);"
                ${simdma})

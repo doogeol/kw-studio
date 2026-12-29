@@ -88,9 +88,10 @@ static int dma_is_foreign(const struct kw_device *dev, uint32_t chan, const stru
  * results of kw_dma_stop().
  * 확보했거나 잃어버린 채널의 전송을 끝내 유휴 상태로 만든다. *left는 쓰지 못한 바이트 수다. 락을 잡은 상태이며 결과는
  * kw_dma_stop()과 같다. */
-static int dma_end(const struct kw_device *dev, uint32_t chan, struct kw_dma_chan *ch, uint32_t *left)
+static int dma_end(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
     struct kw_dma_ctlr *c = dev->data;
+    struct kw_dma_chan *ch = &c->ch[chan];
     int r;
 
     *left = 0u;
@@ -133,7 +134,7 @@ int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
         if (ch->state != KW_DMA_CH_FREE) {
             /* A lost channel still holds its old reference. Reuse it only once the hardware has stopped.
              * 잃어버린 채널에는 이전 참조가 남아 있다. 하드웨어가 정지한 뒤에만 다시 할당한다. */
-            if (ch->state != KW_DMA_CH_LOST || dma_end(dev, chan, ch, &left) == KW_ETIMEOUT) {
+            if (ch->state != KW_DMA_CH_LOST || dma_end(dev, chan, &left) == KW_ETIMEOUT) {
                 r = KW_EBUSY;
                 goto out;
             }
@@ -163,14 +164,16 @@ static inline int dma_free_stopped(struct kw_dma_chan *ch, int result)
     return KW_OK;
 }
 
-/* Stop and optional release share one critical section. Give back the channel reference outside the lock.
- * 정지와 선택적 해제를 같은 임계 구역에서 처리한 뒤 락 밖에서 채널 참조를 반납한다. */
+/* Both callers supply private storage for the residue, even on error. Only a successful stop publishes it.
+ * Release the channel under the same lock, then put its reference outside the lock.
+ * 남은 바이트 수는 두 호출자 모두 지역 변수로 받는다. 정지에 성공한 경우에만 사용자에게 전달한다.
+ * 채널 반납은 정지와 같은 락 구간에서 처리하고 참조는 락 밖에서 내려놓는다. */
 static __attribute__((noinline)) int dma_finish(const struct kw_device *dev, uint32_t chan, uint32_t *left, int release)
 {
     KW_DEVICE_REQUIRE(DMA, dev);
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
-    uint32_t key, n;
+    uint32_t key;
     int r;
 
     key = kw_drv_spin_lock(&c->lock);
@@ -180,7 +183,7 @@ static __attribute__((noinline)) int dma_finish(const struct kw_device *dev, uin
     } else if (dma_is_foreign(dev, chan, ch)) {
         r = KW_EPERM;
     } else {
-        r = dma_end(dev, chan, ch, &n);
+        r = dma_end(dev, chan, left);
         if (release) {
             r = dma_free_stopped(ch, r);
             if (r == KW_ETIMEOUT)
@@ -189,23 +192,26 @@ static __attribute__((noinline)) int dma_finish(const struct kw_device *dev, uin
         }
     }
     kw_drv_spin_unlock(&c->lock, key);
-    if (r == KW_OK) {
-        if (release)
-            kw_dev_put(dev);
-        else if (left != NULL)
-            *left = n;
-    }
+    if (r == KW_OK && release)
+        kw_dev_put(dev);
     return r;
 }
 
 int kw_dma_release(const struct kw_device *dev, uint32_t chan)
 {
-    return dma_finish(dev, chan, NULL, 1);
+    uint32_t ignored;
+
+    return dma_finish(dev, chan, &ignored, 1);
 }
 
 int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
-    return dma_finish(dev, chan, left, 0);
+    uint32_t n;
+    int r = dma_finish(dev, chan, &n, 0);
+
+    if (r == KW_OK && left != NULL)
+        *left = n;
+    return r;
 }
 
 __attribute__((noinline)) uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want)
@@ -631,7 +637,7 @@ uint32_t kw_dma_purge(uintptr_t lo, uintptr_t hi)
             int mine = ch->state != KW_DMA_CH_FREE &&
                        ((uintptr_t)ch->done - lo < hi - lo || (uintptr_t)ch->arg - lo < hi - lo);
             uint32_t left;
-            int r = mine ? dma_free_stopped(ch, dma_end(dev, chan, ch, &left)) : KW_EINVAL;
+            int r = mine ? dma_free_stopped(ch, dma_end(dev, chan, &left)) : KW_EINVAL;
 
             kw_drv_spin_unlock(&c->lock, key);
             if (r == KW_OK)
