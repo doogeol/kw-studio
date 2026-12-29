@@ -855,8 +855,14 @@ KW_USED void *kw_sched_swap(void *sp)
     /* May the current thread keep this core? Not if it stopped running or
      * was migrated away from this core.
      * 현재 스레드가 이 코어를 계속 쓸 수 있는지 확인한다. 실행을 멈췄거나 다른 코어로 이동했으면 불가능하다. */
-    cur_ok = cur->state == KW_ST_RUNNING &&
-             (cur == idle || (kw_thread_get_affinity(cur) & KW_CORE(core)));
+    cur_ok = cur->state == KW_ST_RUNNING;
+#if KW_CFG_NUM_CORES > 1
+#if KW_CFG_SMP_AUTO_MIGRATE
+    cur_ok = cur_ok && (cur->affinity & KW_CORE(core));
+#else
+    cur_ok = cur_ok && cur->rq == core;
+#endif
+#endif
     if (!cur_ok || cur->yield_req)
         cpu->urgent_left = 0;
 #ifdef kw_board_time_us32
@@ -913,11 +919,11 @@ KW_USED void *kw_sched_swap(void *sp)
         next->state = KW_ST_RUNNING;
         next->cpu = (uint8_t)core;
         next->switches++;
-        if (next->last_cpu != core) {
-            if (next->last_cpu != KW_CPU_NONE)
-                next->migrations++;
-            next->last_cpu = (uint8_t)core;
-        }
+#if KW_CFG_NUM_CORES > 1
+        if (next->last_cpu != core && next->last_cpu != KW_CPU_NONE)
+            next->migrations++;
+#endif
+        next->last_cpu = (uint8_t)core;
         kw_cpu_current(cpu) = next;
         cpu->switches++;
 #ifdef KW_ARCH_SWITCH_HOOK
