@@ -91,18 +91,16 @@ KW_USED void SysTick_Handler(void)
      * once for all missed periods. Service the local scheduler only for the current interrupt.
      * vCPU가 실행되지 않는 동안 여러 틱이 밀릴 수 있다. 남은 시간은 보존하고 밀린 틱은 한꺼번에
      * 반영한다. 로컬 스케줄러는 현재 인터럽트에 대해서만 실행한다. */
+    uint32_t elapsed = 1u;
     if (kw_arch_core_id() == KW_CFG_TICK_CORE) {
         uint32_t period = 1000000u / KW_CFG_TICK_HZ;
-        uint32_t elapsed = (kw_board_time_us32() - tick_base_us) / period;
-
-        if (!elapsed)
-            return;
+        elapsed = (kw_board_time_us32() - tick_base_us) / period;
         tick_base_us += elapsed * period;
-        if (elapsed > 1u)
-            kw_tick_advance(elapsed - 1u);
     }
-#endif
+    kw_tick_catch_up(elapsed);
+#else
     kw_tick_isr();
+#endif
 }
 #endif
 

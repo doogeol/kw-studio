@@ -53,6 +53,9 @@ struct kw_cpu {
     uint32_t urgent_start;
 #endif
     uint8_t urgent_left;
+#ifdef KW_ARCH_TICK_PENDING
+    uint8_t tick_before_dispatch;
+#endif
     uint8_t online;
     uint8_t resched;
 #if KW_IPI_PACKETS
@@ -61,6 +64,10 @@ struct kw_cpu {
 };
 
 extern struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
+
+#if defined(kw_board_time_us32) && !KW_CFG_TICKLESS
+void kw_tick_catch_up(uint32_t elapsed);
+#endif
 
 /* One bit per core. Written as a right shift because 1u << 32 is undefined with 32 cores.
  * 코어마다 한 비트씩 쓴다. 코어 32개일 때 1u << 32의 동작이 정의되지 않으므로 오른쪽 시프트로 표현한다. */

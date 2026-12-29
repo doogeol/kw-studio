@@ -475,12 +475,16 @@ static int equal_waiter_elsewhere(uint32_t core, uint32_t prio)
  * wait for a notification) do not all land on the first idle CPU.
  * 생성 직후 대기하는 스레드도 첫 유휴 코어에 몰리지 않도록 동률이면 순서대로 배치한다. */
 #if KW_CFG_NUM_CORES > 1
-static uint32_t place_next;
+static uint32_t place_next, place_boot;
 
 static uint8_t place(uint32_t allowed)
 {
     uint32_t i, c = place_next, best = 0, min = UINT32_MAX;
 
+    /* Firmware may create threads after discovering which CPUs started.
+     * 응답한 코어를 확인한 뒤에도 스케줄러 시작 전까지 새 스레드를 만들 수 있다. */
+    if (!kw_cpus[0].online && (allowed & place_boot))
+        allowed &= place_boot;
     if (!(allowed & (allowed - 1u)))
         return (uint8_t)__builtin_ctz(allowed);
     for (i = 0; i < KW_CFG_NUM_CORES; ++i) {
@@ -499,14 +503,23 @@ static uint8_t place(uint32_t allowed)
         if (++c == KW_CFG_NUM_CORES)
             c = 0;
     }
-    place_next = best + 1u == KW_CFG_NUM_CORES ? 0 : best + 1u;
     return (uint8_t)best;
+}
+
+/* Commit a successful choice only. A failed self-move leaves the cursor alone.
+ * 배정이 성공한 뒤에만 다음 배정 순서를 바꾼다. */
+static void pin(kw_thread_t *t, uint8_t home)
+{
+    t->rq = home;
+    if (t->affinity & (t->affinity - 1u))
+        place_next = home + 1u == KW_CFG_NUM_CORES ? 0 : home + 1u;
 }
 
 void kw_sched_boot_mask(uint32_t started)
 {
     kw_node_t *n;
 
+    place_boot = started;
     /* Before CPU 0 goes online the other cores are waiting at the boot gate.
      * 코어 0이 가동되기 전으로, 다른 코어는 아직 부팅 게이트에서 기다린다. */
     for (n = kw_all_threads.next; n != &kw_all_threads; n = n->next) {
@@ -516,13 +529,14 @@ void kw_sched_boot_mask(uint32_t started)
             continue;
         if (t->state == KW_ST_READY)
             ready_remove(t);
-        t->rq = place(allowed);
+        pin(t, place(allowed));
         if (t->state == KW_ST_READY)
             rq_add(t->rq, t, 0);
     }
 }
 #else
 #define place(allowed) 0u
+#define pin(t, home) ((t)->rq = (home))
 #endif
 
 static void enqueue_ready(kw_thread_t *t, int at_head)
@@ -922,6 +936,10 @@ KW_USED void *kw_sched_swap(void *sp)
     cur->yield_req = 0;
     push_waiting(core);
     ret = next->sp;
+#ifdef KW_ARCH_TICK_PENDING
+    if (next != cur)
+        cpu->tick_before_dispatch = KW_ARCH_TICK_PENDING();
+#endif
     kw_unlock(key);
     return ret;
 }
@@ -1128,7 +1146,7 @@ static void count_tick(kw_tick_t *n)
  * taken only when a timeout is due or a time slice has ended.
  * 스레드를 실행하는 모든 코어의 주기적 tick이다. 커널 잠금을 되도록 피한다. 코어별 카운터는 이 코어만 접근하며 핸들러가
  * 실행되는 동안 이 코어에서는 스케줄러가 동작할 수 없다. 타임아웃 기한이 되거나 시간 할당량이 끝날 때만 잠금을 잡는다. */
-void kw_tick_isr(void)
+static inline void tick_periods(uint32_t elapsed)
 {
     uint32_t core = kw_arch_core_id();
     struct kw_cpu *cpu = kw_cpu_ptr(core);
@@ -1136,6 +1154,7 @@ void kw_tick_isr(void)
     kw_key_t key;
 
 #if KW_CFG_TICKLESS
+    (void)elapsed;
     if ((int32_t)((uint32_t)kw_arch_clock_ticks() -
                   kw_atomic_get_relaxed(&expire_hint)) >= 0) {
         key = kw_lock();
@@ -1143,9 +1162,9 @@ void kw_tick_isr(void)
         kw_unlock(key);
     }
 #else
-    if (core == KW_CFG_TICK_CORE) {
+    if (core == KW_CFG_TICK_CORE && elapsed) {
         key = kw_lock();
-        key = advance_locked(key, 1);
+        key = advance_locked(key, elapsed);
         kw_unlock(key);
     }
 #endif
@@ -1157,6 +1176,16 @@ void kw_tick_isr(void)
 #if KW_IPI_PACKETS && KW_IPI_LOCAL_TICK
     if (cpu->ipi_throttled && !--cpu->ipi_throttled)
         kw_ipi_hw_mask(0);
+#endif
+#ifdef KW_ARCH_TICK_PENDING
+    /* A tick that predates dispatch cannot consume the new thread's slice.
+     * Timeouts and IPI throttling above still advance, even under overload.
+     * 전환 전에 발생한 틱은 새 스레드의 몫에서 빼지 않는다. 타임아웃과 IPI 제한은 처리한다. */
+    if (cpu->tick_before_dispatch) {
+        cpu->tick_before_dispatch = 0;
+        if (!cpu->urgent_left)
+            return;
+    }
 #endif
     cur = kw_cpu_current(cpu);
     count_tick(&cur->run_ticks);
@@ -1199,6 +1228,21 @@ void kw_tick_isr(void)
 #endif
 }
 
+void kw_tick_isr(void)
+{
+    tick_periods(1);
+}
+
+#if defined(kw_board_time_us32) && !KW_CFG_TICKLESS
+/* One local interrupt, possibly several periods of global time. Acquire the
+ * timekeeper's lock once, and never charge the missed periods to one thread.
+ * 로컬 인터럽트 한 번에 밀린 전역 틱을 한 번의 잠금으로 처리한다. */
+void kw_tick_catch_up(uint32_t elapsed)
+{
+    tick_periods(elapsed);
+}
+#endif
+
 /* Lock-free: safe from any context, on any core.
  * 잠금이 없어 모든 코어의 모든 환경에서 안전하다. */
 kw_tick_t kw_tick_get(void)
@@ -1240,6 +1284,7 @@ void kw_kernel_init(void)
     kw_list_init(&kw_all_threads);
 #if KW_CFG_NUM_CORES > 1 && !KW_CFG_SMP_AUTO_MIGRATE
     place_next = 0;
+    place_boot = KW_CORE_MASK_ALL;
 #endif
     kw_smp_init();
     for (i = 0; i < KW_CFG_NUM_CORES; i++) {
@@ -1257,6 +1302,9 @@ void kw_kernel_init(void)
         idle->notify_wait = 0;
         cpu->urgent = NULL;
         cpu->urgent_left = 0;
+#ifdef KW_ARCH_TICK_PENDING
+        cpu->tick_before_dispatch = 0;
+#endif
         cpu->online = 0;
         cpu->resched = 0;
         cpu->switches = 0;
@@ -1404,7 +1452,7 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
 
     key = kw_lock();
 #if !KW_CFG_SMP_AUTO_MIGRATE
-    t->rq = place(affinity);
+    pin(t, place(affinity));
 #endif
     kw_list_insert_before(&kw_all_threads, &t->all_node);
     make_ready(t);
@@ -1797,7 +1845,7 @@ int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity)
         ready_remove(t);
     t->affinity = affinity;
 #if !KW_CFG_SMP_AUTO_MIGRATE
-    t->rq = home;
+    pin(t, home);
 #endif
     if (t->state == KW_ST_READY)
         enqueue_ready(t, 0);

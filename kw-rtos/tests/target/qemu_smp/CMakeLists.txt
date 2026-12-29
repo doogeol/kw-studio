@@ -75,7 +75,9 @@ smp_test(urgent_noslice smp_urgent_noslice mode=icount shift=0,3 limit=20
          expect=phase:5,irq:1,remote:1,ticks:4,elapsed_us:<2001)
 
 smp_image(smp_policy policy.c CONFIG KW_CFG_DRIVER_MODEL=0)
-smp_test(policy_icount smp_policy mode=icount shift=0,3,4 repeat=2 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
+# High shifts force ticks to become pending during PendSV with all 16 CPUs busy.
+# shift가 높으면 16개 코어가 함께 실행되면서 PendSV 도중에 틱이 대기한다.
+smp_test(policy_icount smp_policy mode=icount shift=0,3,4,6,7 repeat=2 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
 smp_test(policy_mt smp_policy mode=mt repeat=5 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
 
 # Four sample blocks in A-B-B-A order. Limit p99 in virtual time only.

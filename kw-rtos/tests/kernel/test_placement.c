@@ -27,7 +27,11 @@ void kw_test_boot(void)
 #if NCORES > 1
     kw_sched_boot_mask(1);
 #endif
-    for (i = 0; i < NCORES; i++)
+    /* The boot thread can still create work between probing the CPUs and starting the scheduler.
+     * 코어 기동 확인 후 스케줄러 시작 전에도 부트 코드가 스레드를 만들 수 있다. */
+    CHECK(kw_thread_create(&threads[NCORES], "later", boot_worker, NULL, stacks[NCORES],
+                           sizeof stacks[NCORES], 15, KW_AFFINITY_ANY) == KW_OK);
+    for (i = 0; i <= NCORES; i++)
         CHECK(kw_thread_get_affinity(&threads[i]) == 1);
 }
 
@@ -35,12 +39,23 @@ static void test_assignment(void)
 {
     kw_thread_info_t info;
     uint32_t i;
-    for (i = 0; i < NCORES; ++i)
+    for (i = 0; i <= NCORES; ++i)
         CHECK(kw_thread_join(&threads[i], KW_FOREVER) == KW_OK);
     CHECK(KW_CFG_TIME_SLICE_TICKS == 1 && KW_CFG_SMP_AUTO_MIGRATE == 0);
     CHECK(kw_thread_get_affinity(NULL) == 0);
     CHECK(kw_thread_set_affinity(NULL, 0) == KW_EINVAL);
     CHECK(kw_thread_set_affinity(NULL, KW_CORE(0)) == KW_OK);
+#if NCORES > 2
+    /* A rejected move must not consume the next turn among equally idle CPUs.
+     * 거절한 이동은 부하가 같은 코어들의 배정 순서에 영향을 주지 않는다. */
+    kw_key_t key = kw_arch_irq_save();
+    int rc = kw_thread_set_affinity(NULL, KW_CORE(1) | KW_CORE(2));
+    kw_arch_irq_restore(key);
+    CHECK(rc == KW_EISR && kw_core_id() == 0);
+    CHECK(kw_thread_set_affinity(NULL, KW_CORE(1) | KW_CORE(2)) == KW_OK);
+    CHECK(kw_core_id() == 1);
+    CHECK(kw_thread_set_affinity(NULL, KW_CORE(0)) == KW_OK);
+#endif
     CHECK(kw_thread_set_affinity(NULL, KW_CORE(0) | KW_CORE(NCORES - 1u)) == KW_OK);
     CHECK(kw_core_id() == NCORES - 1u);
     CHECK(kw_thread_get_info(kw_thread_self(), &info) == KW_OK);
