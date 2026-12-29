@@ -66,6 +66,35 @@ if(TARGET vsync)
            "expect=edges[0]:12,edges[1]:50,merged[1]:>1,latched:1,swaps:>0")
 endif()
 
+if(TARGET vblank AND TARGET vblank_cpu)
+  set(vsync_dir ${KW_ROOT}/samples/vsync)
+  kw_add_image(smp_vblank_stream COMPONENTS ${components} trig fmt SOURCES ${vsync_dir}/vblank.c
+    CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_TRIG=1 KW_CFG_HANDLER_STACK_SIZE=1024
+    DT_OVERLAYS ${vsync_dir}/frames.overlay.dts ${vsync_dir}/vblank.overlay.dts)
+  get_property(stream_targets GLOBAL PROPERTY KW_SET_smp_vblank_stream_TARGETS)
+  foreach(t ${stream_targets})
+    target_compile_definitions(${t} PRIVATE VBLANK_QUEUE=2)
+  endforeach()
+  set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES vblank vblank_cpu smp_vblank_stream)
+  # 120/240 Hz at 5% and 10%, then three rejected transactions at 240 Hz, 5%.
+  # 마지막 240 Hz, 5% 시험에서는 세 설정을 고의로 실패시켜 기존 화면 유지를 검사한다.
+  string(CONCAT windows "expect=profiles_done:5,budget_ns[0]:416666,budget_ns[1]:833333,"
+    "budget_ns[2]:208333,budget_ns[3]:416666,budget_ns[4]:208333,inspected[*]:>0,"
+    "captures[0]:50,captures[1]:50,captures[2]:25,captures[3]:25,captures[4]:25")
+  string(CONCAT ontime "${windows},applied[0]:24,applied[1]:24,applied[2]:24,applied[3]:24,"
+    "applied[4]:21,held[4]:3,late[4]:2,invalid[4]:1,max_ns[*]:<208333,margin_ns[*]:>0")
+  set(queued "${ontime},margin_ns[4]:5,coalesced[*]:>0,irq_us[*]:>4000")
+  smp_test(vblank vblank mode=icount shift=3,4,6 limit=120 "${queued}")
+  smp_test(vblank_mt vblank mode=mt repeat=5 limit=60 "${queued}")
+  smp_test(vblank_stream smp_vblank_stream mode=icount shift=3,4,6 limit=120 "${queued},streamed[*]:22")
+  smp_test(vblank_cpu vblank_cpu mode=icount shift=3,4,6 limit=120 "${ontime},coalesced[*]:0")
+  # Host scheduling can exceed the shortest window. Record every miss, and check
+  # that even a late IRQ cannot expose a partial bank or change the next frame.
+  # 호스트 지연이 짧은 구간을 넘을 수 있다. 미반영 횟수와 부분 반영 방지를 확인한다.
+  smp_test(vblank_cpu_mt vblank_cpu mode=mt repeat=5 limit=60
+    "${windows},applied[*]:>-1,held[*]:>-1,late[*]:>-1,coalesced[*]:>-1,irq_us[*]:>-1,max_ns[*]:<833333")
+endif()
+
 smp_image(smp_urgent urgent.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(urgent_icount smp_urgent mode=icount shift=0,3,4 repeat=3 limit=20
          expect=phase:5,irq:1,remote:1,ticks:2,elapsed_us:<2001)

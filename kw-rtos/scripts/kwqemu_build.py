@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare kw-emu-m3 for kw run and check-qemu. The first build fetches a pinned QEMU from Git.
 
-  kwqemu_build.py [--jobs N] [--dir DIR] [--tarball FILE] [--legacy | --frame-irq]
+  kwqemu_build.py [--jobs N] [--dir DIR] [--tarball FILE] [--legacy | --frame-irq | --vblank]
 
 The default tree is build/kwqemu. With --dir, also install under DIR/install for standalone use.
 --tarball accepts the original QEMU release archive for an offline source tree. See doc/qemu-smp.md.
@@ -103,17 +103,19 @@ def customize(source):
                 raise ValueError(f'{dest}: unexpected link to {dest.resolve()}')
 
 
-def check_machine(executable, *, packet=True, frame=False):
+def check_machine(executable, *, packet=True, frame=False, vblank=False):
     machines = subprocess.check_output([executable, '-M', 'help'], text=True, timeout=60)
     if not re.search(rf'^{MACHINE}\s', machines, re.M):
         raise ValueError(f'{executable} does not support {MACHINE}')
     props = subprocess.check_output([executable, '-M', f'{MACHINE},help'], text=True, timeout=60)
     supported = set(re.findall(r'^\s*([\w-]+)=<bool>(?=\s|$)', props, re.M))
     required = ['ipi-ack']
-    if packet or frame:
+    if packet or frame or vblank:
         required.append('ipi-packet')
-    if frame:
+    if frame or vblank:
         required.append('frame-irq')
+    if vblank:
+        required.append('vblank')
     for name in required:
         if name not in supported:
             raise ValueError(f'{executable}: {MACHINE} lacks {name}. Unset KW_QEMU_SMP to build the in-tree machine')
@@ -148,7 +150,7 @@ def configure(out, source, prefix):
         raise ValueError(f'configure exited with {result.returncode}. See {log}')
 
 
-def build(top, jobs, archive=None, install=False, *, packet=True, frame=False):
+def build(top, jobs, archive=None, install=False, *, packet=True, frame=False, vblank=False):
     top.mkdir(parents=True, exist_ok=True)
     with (top / 'build.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -159,10 +161,10 @@ def build(top, jobs, archive=None, install=False, *, packet=True, frame=False):
         if not (out / 'build.ninja').exists():
             configure(out, source, prefix)
         run(out, 'ninja', '--quiet', f'-j{jobs}', 'install' if install else 'qemu-system-arm')
-        return check_machine((prefix / 'bin' if install else out) / 'qemu-system-arm', packet=packet, frame=frame)
+        return check_machine((prefix / 'bin' if install else out) / 'qemu-system-arm', packet=packet, frame=frame, vblank=vblank)
 
 
-def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True, packet=True, frame=False):
+def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True, packet=True, frame=False, vblank=False):
     try:
         if not smp and not (top / 'build' / 'qemu-system-arm').exists():
             system = shutil.which('qemu-system-arm')
@@ -170,8 +172,8 @@ def resolve(top=DEFAULT, jobs=JOBS, archive=None, install=False, *, smp=True, pa
                 return system
         override = os.environ.get('KW_QEMU_SMP') if smp else None
         if override and not install and not archive:
-            return check_machine(override, packet=packet, frame=frame)
-        return build(top, jobs, archive, install, packet=packet, frame=frame)
+            return check_machine(override, packet=packet, frame=frame, vblank=vblank)
+        return build(top, jobs, archive, install, packet=packet, frame=frame, vblank=vblank)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'kwqemu: {error} (see doc/qemu-smp.md)', file=sys.stderr)
         sys.exit(1)
@@ -185,6 +187,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--legacy', action='store_true', help='require only the original 32-line interrupt interface')
     mode.add_argument('--frame-irq', action='store_true', help='also require the frame timers and VSYNC latch')
+    mode.add_argument('--vblank', action='store_true', help='also require the timed display register bank')
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error('--jobs must be positive')
@@ -194,7 +197,7 @@ def main():
     if args.dir and not archive and cached.exists():
         archive = cached
     print(resolve(top, args.jobs, archive.resolve() if archive else None, bool(args.dir),
-                  packet=not args.legacy, frame=args.frame_irq))
+                  packet=not args.legacy, frame=args.frame_irq, vblank=args.vblank))
 
 
 if __name__ == '__main__':

@@ -45,7 +45,7 @@ binary="$PWD/build/kwqemu/build/qemu-system-arm"
 if [ "${GITHUB_ACTIONS:-}" = true ] && [ -x "$binary" ]; then
     export KW_QEMU_SMP="$binary"
 fi
-KW_QEMU_SMP=$(python3 -B scripts/kwqemu_build.py --jobs "${CMAKE_BUILD_PARALLEL_LEVEL:-4}" --frame-irq)
+KW_QEMU_SMP=$(python3 -B scripts/kwqemu_build.py --jobs "${CMAKE_BUILD_PARALLEL_LEVEL:-4}" --vblank)
 export KW_QEMU_SMP
 "$KW_QEMU_SMP" --version
 python3 -B scripts/kw doctor --require qemu_m3_c16
@@ -56,7 +56,7 @@ fi
 # A removed test must not turn a regression into a green build.
 # 핵심 시험이 삭제된 경우에도 성공으로 표시하지 않는다.
 for name in deadline planted_deadline pressure_icount policy_icount urgent_icount vsync vsync_late \
-            routes_icount irq_shell fan cost; do
+            vblank vblank_mt vblank_cpu vblank_stream routes_icount irq_shell fan cost; do
     grep -E "qemu[.]smp_$name +[.]+ +Passed" build/qemu16.log
 done
-grep -E 'median=|planted pressure bug|tests passed' build/qemu16.log
+grep -E 'median=|ok +vblank|planted pressure bug|tests passed' build/qemu16.log

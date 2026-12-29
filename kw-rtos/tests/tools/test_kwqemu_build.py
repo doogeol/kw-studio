@@ -92,7 +92,11 @@ class QemuBuild(ToolTest):
         check(packet)
         with self.assertRaisesRegex(ValueError, 'frame-irq'):
             check(packet, frame=True)
-        check(packet + '  frame-irq=<bool>\n', frame=True)
+        frame = packet + '  frame-irq=<bool>\n'
+        check(frame, frame=True)
+        with self.assertRaisesRegex(ValueError, 'vblank'):
+            check(frame, vblank=True)
+        check(frame + '  vblank=<bool>\n', vblank=True)
 
     def test_older_launcher_leaves_interpreter_discovery_to_qemu(self):
         source = self.top / 'source'

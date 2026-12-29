@@ -34,6 +34,28 @@ class SmpRunner(ToolTest):
         with self.assertRaisesRegex(ValueError, 'IRQ 0 on CPU 1'):
             runner.check_wiring(self.image)
 
+    def test_display_registers_and_wiring(self):
+        image = self.image
+        image.facts.update(KW_DT_IPI_IRQ_COUNT=16, KW_DT_IPI_IRQ=224, KW_DT_VSYNC_IRQ=3,
+                           KW_DT_VSYNC_REG_BASE=0x40010000, KW_DT_VSYNC_REG_SIZE=64,
+                           KW_DT_CAPTURE_REG_BASE=0x40010040, KW_DT_CAPTURE_REG_SIZE=64, KW_DT_CAPTURE_IRQ=11,
+                           KW_DT_DATA_RAM_SIZE=65536, KW_DT_CODE_RAM_SIZE=131072)
+        image.options['CPU_HZ'] = 100000000
+        runner.check_wiring(image)
+        self.assertNotIn('vblank=', runner.command('qemu', image, 'stub', {}, 0)[2])
+        image.facts.update(KW_DT_VBLANK_REG_BASE=0x40010080, KW_DT_VBLANK_REG_SIZE=128)
+        runner.check_wiring(image)
+        self.assertIn('frame-irq=on,vblank=on', runner.command('qemu', image, 'stub', {}, 0)[2])
+        for field in ('VBLANK_REG_BASE', 'VBLANK_REG_SIZE', 'CAPTURE_IRQ', 'VSYNC_IRQ'):
+            key = 'KW_DT_' + field
+            image.facts[key] += 1
+            with self.assertRaisesRegex(ValueError, field.split('_')[0]):
+                runner.check_wiring(image)
+            image.facts[key] -= 1
+        del image.facts['KW_DT_VSYNC_IRQ'], image.facts['KW_DT_CAPTURE_IRQ']
+        with self.assertRaisesRegex(ValueError, 'VSYNC'):
+            runner.check_wiring(image)
+
     def test_groups_and_budget(self):
         ram = struct.pack('<8I', 1, 8, 4, 5, 6, 7, 2, 3)
         wrong, seen = runner.judge(self.image, {'abba': 'times:sem:ipi:8'}, 0, '', ram)

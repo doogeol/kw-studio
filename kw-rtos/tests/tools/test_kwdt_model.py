@@ -771,6 +771,25 @@ class Boards(unittest.TestCase):
         alias = emit(packet('alias: ' + node), 'packet.dts')['devicetree_facts.h']
         self.assertRegex(alias, r'KW_DT_IPI_IRQ +224\b')
 
+    def test_frame_wiring(self):
+        display = ('vsync: display@40010000 { compatible = "kw,qemu-frame"; '
+                   'reg = <0x40010000 0x40>; interrupts = <3 1>; };')
+        capture = ('capture: capture@40010040 { compatible = "kw,qemu-frame"; '
+                   'reg = <0x40010040 0x40>; interrupts = <11 2>; };')
+        blank = ('vblank: config@40010080 { compatible = "kw,qemu-vblank"; '
+                 'reg = <0x40010080 0x80>; };')
+
+        def run(node):
+            return generate(('', '', node))
+
+        run(display + capture)
+        run(display + capture + blank)
+        for bad in (display, capture, blank, display.replace('<3 1>', '<6 1>') + capture,
+                    display + capture.replace('40010040', '40010140'),
+                    display + capture + blank.replace('0x80>', '0x40>')):
+            with self.subTest(node=bad), self.assertRaisesRegex(DtError, 'kw,qemu-(frame|vblank)'):
+                run(bad)
+
     def test_qemu_console_wiring(self):
         console = ('emu_console: serial@40000000 { compatible = "kw,qemu-console"; '
                    'reg = <0x40000000 0x14>; interrupts = <0 3>; };')

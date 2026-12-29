@@ -1,0 +1,5 @@
+{
+  "doc": "kw-emu-m3 display shadow registers and the vertical blanking deadline for a complete update",
+  "compatible": "kw,qemu-vblank",
+  "driver": null
+}
