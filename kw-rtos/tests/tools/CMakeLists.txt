@@ -2,9 +2,21 @@
 # is none; a file that can do nothing without it ends with exit status 77.
 # scripts/의 단위 테스트와 빌드 시스템 사례다. tool 레이블과 check-tools 대상을 쓴다. arm-none-eabi-gcc가 없으면 필요한 사례를
 # 건너뛰고, 그 컴파일러 없이는 할 일이 없는 파일은 상태 77로 종료한다.
+# Each generator runs the entire build-system suite. Give each a separate CTest result and the usual time limit.
+# 생성기마다 빌드 시스템 시험 전체를 실행한다. CTest가 결과와 제한 시간을 생성기별로 관리하도록 나눈다.
+find_program(kw_test_make make PATHS ENV PATH NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE)
+find_program(kw_test_ninja ninja PATHS ENV PATH NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE)
+set(kw_system_tests tool.build_system)
 file(GLOB kw_files RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_*.py)
 foreach(file ${kw_files})
   string(REGEX REPLACE "^test_(.*)[.]py$" "\\1" name ${file})
+  if(name STREQUAL "build_system" AND kw_test_make AND kw_test_ninja)
+    set(kw_system_tests tool.build_system.make tool.build_system.ninja)
+    add_test(NAME tool.build_system.make COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/${file} -k "*Make.*")
+    add_test(NAME tool.build_system.ninja COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/${file} -k "*Ninja.*")
+    set_tests_properties(${kw_system_tests} PROPERTIES LABELS tool SKIP_RETURN_CODE 77)
+    continue()
+  endif()
   add_test(NAME tool.${name} COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/${file})
   set_tests_properties(tool.${name} PROPERTIES LABELS tool TIMEOUT 600 SKIP_RETURN_CODE 77)
 endforeach()
@@ -12,7 +24,7 @@ endforeach()
 # more than an hour on one that is busy or pauses them: the limit is for a case that hangs.
 # 생성기마다 트리 사본을 두 작업으로 구성하고 빌드한다. 한가한 머신에서는 각각 몇 분이지만 바쁘거나 일시 정지되면 한 시간 넘게
 # 걸린다. 제한 시간은 멈춰 버린 사례에 대비한 것이다.
-set_tests_properties(tool.build_system tool.build_devicetree tool.build_derived tool.build_image_file tool.build_exports
+set_tests_properties(${kw_system_tests} tool.build_devicetree tool.build_derived tool.build_image_file tool.build_exports
                      tool.kw_boards tool.kw_cli tool.heap_boards
                      tool.map tool.docs tool.app_outside tool.incremental tool.zero_cost tool.new tool.port_boards
                      PROPERTIES TIMEOUT 7200 PROCESSORS 2)
