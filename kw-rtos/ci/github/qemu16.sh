@@ -54,6 +54,22 @@ export KW_QEMU_SMP
 "$KW_QEMU_SMP" --version
 "$KW_QEMU_SMP" -machine kw-emu-m3,help | grep -F "mt-yield="
 python3 -B scripts/kw doctor --require qemu_m3_c16
+# The shared scheduler suite also runs as freestanding firmware. Exercise
+# it with the same QEMU binary, without installing a second emulator.
+# 호스트와 공유하는 스케줄러 시험을 ARM 펌웨어로도 빌드한다.
+# 16코어용으로 빌드한 QEMU에서 단일 코어 MPS2 보드를 함께 실행한다.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    (
+        export PATH="$(dirname "$KW_QEMU_SMP"):$PATH"
+        suite=build/qemu16-sched
+        cmake -S . -B "$suite" -G Ninja -DKW_BOARD=qemu_m3
+        cmake --build "$suite" --target kern_suite_sched --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+        ctest --test-dir "$suite" -R '^qemu[.]kern_suite_sched$' --no-tests=error -V -j1 \
+            2>&1 | tee build/qemu16-sched.log
+        grep -E 'qemu[.]kern_suite_sched +[.]+ +Passed' build/qemu16-sched.log
+    )
+fi
+
 # Publish the first failing case before the runner can time out on later stress cases.
 # 이후 스트레스 시험에서 CI 제한 시간을 넘기기 전에 첫 실패 기록을 남긴다.
 flags=(--output-on-failure -V -j1)
