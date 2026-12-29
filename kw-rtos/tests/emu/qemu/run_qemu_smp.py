@@ -17,6 +17,8 @@
                     every element that the array has; + means "not 0", <n and >n a comparison
     text=<text>[|<text>...]  what the console must show, in this order
     command=<line>  send one shell command after the first prompt
+    abba=<array>:<A>:<B>[:<limit>]  summarize four blocks of latency samples in A-B-B-A order (us).
+                    Fail if either p99 is greater than the optional limit.
     limit=<s>       seconds that a run may take, default 120
     ack=yes         the SMP block keeps a request until its core takes it back (KW_SOC_EMU_IPI_ACK)
 
@@ -31,6 +33,8 @@ import os
 import re
 import signal
 import socket
+import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -44,7 +48,7 @@ from run_qemu import Image, compare                                             
 from kwqemu_build import MACHINE, resolve as find_qemu                           # noqa: E402
 
 STUB = os.path.join(ROOT, 'tests', 'target', 'kernel', 'stub.S')
-NAMES = ('mode', 'shift', 'repeat', 'seconds', 'exit', 'expect', 'text', 'limit', 'ack', 'command')
+NAMES = ('mode', 'shift', 'repeat', 'seconds', 'exit', 'expect', 'text', 'limit', 'ack', 'command', 'abba')
 
 
 def make_stub(folder):
@@ -196,6 +200,30 @@ def find_all(text, parts):
     return None
 
 
+def latency(image, spec, ram, wrong, seen):
+    """Merge the outer and inner blocks separately. Percentiles use nearest rank."""
+    match = re.fullmatch(r'(\w+):(\w+):(\w+)(?::(\d+))?', spec)
+    if not match:
+        wrong.append(f'invalid abba={spec}')
+        return
+    name, a, b, limit = match.groups()
+    at, size = image.elf.symbol(name), image.elf.sizes.get(name, 0)
+    base = image.facts['KW_DT_DATA_RAM_BASE']
+    if at is None or not size or size % 16 or not ram or at < base or at + size > base + len(ram):
+        wrong.append(f'{name}: need four complete blocks of 32-bit samples')
+        return
+    values = struct.unpack_from(f'<{size // 4}I', ram, at - base)
+    block = size // 16
+    for label, samples in ((a, values[:block] + values[-block:]), (b, values[block:-block])):
+        data = sorted(samples)
+        n = len(data)
+        p95, p99 = (data[(p * n + 99) // 100 - 1] for p in (95, 99))
+        seen.append(f'{label} n={n} median={statistics.median(data):g} p95={p95} p99={p99} '
+                    f'max={data[-1]} us over_1ms={sum(x > 1000 for x in data)}')
+        if limit and p99 > int(limit):
+            wrong.append(f'{label} p99 {p99} us exceeds {limit} us')
+
+
 def judge(image, options, why, text, ram):
     """(what is wrong, what was seen)"""
     base, wrong, seen = image.facts['KW_DT_DATA_RAM_BASE'], [], []
@@ -211,6 +239,8 @@ def judge(image, options, why, text, ram):
     missing = find_all(text, [p for p in options.get('text', '').replace('\\n', '\n').split('|') if p])
     if missing is not None:
         wrong.append(f'{missing!r} is not in the output')
+    if 'abba' in options:
+        latency(image, options['abba'], ram, wrong, seen)
     for item in filter(None, options.get('expect', '').split(',')):
         name, index, value = re.fullmatch(r'(\w+)(?:\[(\d+|\*)\])?:(\+|[<>]?-?\w+)', item).groups()
         at = image.elf.symbol(name)

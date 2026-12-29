@@ -78,6 +78,17 @@ smp_image(smp_policy policy.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(policy_icount smp_policy mode=icount shift=0,3,4 repeat=2 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
 smp_test(policy_mt smp_policy mode=mt repeat=5 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
 
+# Four sample blocks in A-B-B-A order. Limit p99 in virtual time only.
+# A-B-B-A 네 구간으로 측정한다. p99 상한은 명령 수 기반 가상 시간에서만 적용한다.
+smp_image(smp_cost cost.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_image(smp_fan fan.c CONFIG KW_CFG_DRIVER_MODEL=0)
+set(cost_counts "expect=count:1024,delivered:512,stale:0,full:0,expired:0")
+set(fan_counts "expect=total:3840,unblocked[*]:960,full:0,stale:0,expired:0,signals[*]:+")
+smp_test(cost smp_cost mode=icount shift=3 limit=40 abba=samples:sem:packet:100 ${cost_counts})
+smp_test(fan smp_fan mode=icount shift=3 limit=40 abba=times:central:direct:1000 ${fan_counts})
+smp_test(cost_mt smp_cost mode=mt repeat=3 limit=40 abba=samples:sem:packet ${cost_counts})
+smp_test(fan_mt smp_fan mode=mt repeat=3 limit=40 abba=times:central:direct ${fan_counts})
+
 smp_image(smp_deadline deadline.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(deadline smp_deadline mode=icount shift=0,3,4 repeat=3 limit=20
          "expect=before[*]:0,expired[*]:0,delivered:22,stale:0,submitted:22,mask_us[*]:<100,age_us[*]:<400")
