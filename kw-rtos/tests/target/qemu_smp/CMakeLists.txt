@@ -51,7 +51,11 @@ if(TARGET vsync)
   set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES vsync)
   smp_test(vsync vsync mode=icount shift=3,4 limit=30
            "expect=edges[0]:12,edges[1]:50,handled[0]:12,handled[1]:50,merged[*]:0,repeated:0,swaps:12,grants:11,max_us[*]:<500")
-  smp_test(vsync_mt vsync mode=mt repeat=3 limit=30 "expect=edges[0]:12,edges[1]:50,swaps:>0")
+  # Parallel hosts can miss a frame. Keep the swap and repeat counts together with the IRQ accounting.
+  # 병렬 실행에서 이전 화면을 다시 표시한 횟수와 교체 횟수를 IRQ 집계와 함께 남긴다.
+  string(CONCAT frame_counts "expect=edges[0]:12,edges[1]:50,handled[*]:>0,merged[0]:<12,"
+    "swaps:>0,repeated:<12,grants:<12,max_us[*]:>-1")
+  smp_test(vsync_mt vsync mode=mt repeat=3 limit=30 "${frame_counts},merged[1]:<50")
   set(vsync_dir ${KW_ROOT}/samples/vsync)
   kw_add_image(smp_vsync_late COMPONENTS ${components} fmt SOURCES ${vsync_dir}/main.c
     CONFIG KW_CFG_DRIVER_MODEL=0 DT_OVERLAYS ${vsync_dir}/frames.overlay.dts)
@@ -63,7 +67,7 @@ if(TARGET vsync)
   smp_test(vsync_late smp_vsync_late mode=icount shift=3,4 limit=30
            "expect=edges[0]:12,edges[1]:50,handled[0]:12,merged[0]:0,merged[1]:>1,repeated:1,swaps:11,grants:10,latched:1,max_us[1]:>8000")
   smp_test(vsync_late_mt smp_vsync_late mode=mt repeat=3 limit=30
-           "expect=edges[0]:12,edges[1]:50,merged[1]:>1,latched:1,swaps:>0")
+           "${frame_counts},merged[1]:>1,latched:1")
 endif()
 
 if(TARGET vblank AND TARGET vblank_cpu)

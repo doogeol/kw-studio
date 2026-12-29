@@ -147,30 +147,33 @@ def execute(exe, lock, limit, hard_limit):
     clock = cpu_clock(child.pid)
     try:
         while True:
-            pid, status, usage = os.wait4(child.pid, os.WNOHANG | os.WUNTRACED | os.WCONTINUED)
-            if pid and (os.WIFSTOPPED(status) or os.WIFCONTINUED(status)):
-                stopped = os.WIFSTOPPED(status)
-                continue
-            if pid:
-                child.returncode, cpu = os.waitstatus_to_exitcode(status), usage.ru_utime + usage.ru_stime
-                ended = time.monotonic()
+            # Exit and EOF can arrive in either order. After wait4 has reaped the child, only drain its output.
+            # 종료 상태와 출력의 끝은 어느 쪽이든 먼저 도착할 수 있다. 자식을 회수한 뒤에는 남은 출력만 읽는다.
+            if ended is None:
+                pid, status, usage = os.wait4(child.pid, os.WNOHANG | os.WUNTRACED | os.WCONTINUED)
+                if pid and (os.WIFSTOPPED(status) or os.WIFCONTINUED(status)):
+                    stopped = os.WIFSTOPPED(status)
+                    continue
+                if pid:
+                    child.returncode, cpu = os.waitstatus_to_exitcode(status), usage.ru_utime + usage.ru_stime
+                    ended = time.monotonic()
             # the end of the test closes the pipe, which ends the waiting step at once
             # 테스트가 끝나면 파이프가 닫혀 대기도 즉시 끝난다.
-            wait = 0.05 if ended or not reading else STEP
-            if not reading and not ended:
+            wait = 0.05 if ended is not None or not reading else STEP
+            if not reading and ended is None:
                 time.sleep(wait)
             elif reading and select.select([pipe], [], [], wait)[0]:
                 data = os.read(pipe, 65536)
                 output.append(data)
                 reading = bool(data)
-            elif ended:                                 # a process that the test left behind holds the pipe
+            elif ended is not None:                     # a process that the test left behind holds the pipe
                                                         # 테스트가 남긴 프로세스가 파이프를 열어 두고 있다.
                 kill_group(child.pid)
                 reading = False
-            if ended and not reading:
+            if ended is not None and not reading:
                 return child.returncode, b''.join(output).decode('utf-8', 'replace'), cpu, killed
             now = time.monotonic()
-            if ended or killed or now - before < STEP:          # output ends a waiting step early: not a step yet
+            if ended is not None or killed or now - before < STEP:          # output ends a waiting step early: not a step yet
                                                                 # 출력이 들어오면 대기가 일찍 끝난다. 아직 한 단계로 세지 않는다.
                 continue
             last, clock, step, before = clock, cpu_clock(child.pid), min(now - before, STEP_LIMIT), now
