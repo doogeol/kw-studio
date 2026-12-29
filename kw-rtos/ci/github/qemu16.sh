@@ -1,7 +1,7 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Run from kw-rtos. Use verify after the full qemu_m3_c16 build, in CI or locally.
 # kw-rtos에서 실행한다. CI와 로컬 모두 qemu_m3_c16 전체 빌드 후 verify를 사용한다.
-set -eu
+set -euo pipefail
 
 case ${1:-} in
 prepare)
@@ -25,6 +25,9 @@ verify)
 esac
 
 board=build/qemu_m3_c16
+# CTest alone would reuse the previous ELF after a source edit.
+# CTest가 수정 전 이미지를 실행하지 않도록 먼저 증분 빌드한다.
+cmake --build "$board" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 baseline=doc/SIZES.md
 if [ -n "${BASE_COMMIT:-}" ] && git show "$BASE_COMMIT:kw-rtos/doc/SIZES.md" >build/base-sizes.md; then
     baseline=build/base-sizes.md
@@ -49,14 +52,11 @@ KW_QEMU_SMP=$(python3 -B scripts/kwqemu_build.py --jobs "${CMAKE_BUILD_PARALLEL_
 export KW_QEMU_SMP
 "$KW_QEMU_SMP" --version
 python3 -B scripts/kw doctor --require qemu_m3_c16
-if ! ctest --test-dir "$board" -L '^qemu$' --no-tests=error --output-on-failure -V >build/qemu16.log 2>&1; then
-    cat build/qemu16.log
-    exit 1
-fi
+ctest --test-dir "$board" -L '^qemu$' --no-tests=error --output-on-failure -V 2>&1 | tee build/qemu16.log
 # A removed test must not turn a regression into a green build.
 # 핵심 시험이 삭제된 경우에도 성공으로 표시하지 않는다.
 for name in deadline planted_deadline pressure_icount policy_icount urgent_icount vsync vsync_late \
             vblank vblank_mt vblank_cpu vblank_stream routes_icount irq_shell fan cost; do
     grep -E "qemu[.]smp_$name +[.]+ +Passed" build/qemu16.log
 done
-grep -E 'median=|ok +vblank|planted pressure bug|tests passed' build/qemu16.log
+grep -F '100% tests passed' build/qemu16.log

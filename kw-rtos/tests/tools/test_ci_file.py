@@ -118,6 +118,11 @@ def command_problems(command, tree):
     return [f'no board "{b}"' for b in named if b and b not in known]
 
 
+# kw-rtos itself is also distributed without the containing kw-studio repository.
+# kw-rtos 단독 배포에는 상위 kw-studio의 워크플로가 없다.
+@unittest.skipUnless(os.path.isfile(WORKFLOW) or
+                     any(os.path.isdir(os.path.join(os.path.dirname(ROOT), d)) for d in ('kw-rom', 'kw-bl1')),
+                     'the workflow belongs to the parent kw-studio repository')
 class Workflow(unittest.TestCase):
     def test_it_is_correct(self):
         found, steps, paths = problems(read('kw-rtos.yml'))
@@ -133,9 +138,11 @@ class Workflow(unittest.TestCase):
         outputs = [w[w.index('-o') + 1] for w in map(shlex.split, steps) if '-o' in w]
         self.assertEqual(outputs, ['build/SIZES.md'])
         self.assertIn('kw-rtos/build/summary.json', paths)
+        self.assertIn('>build/headroom.md', read('qemu16.sh'))
+        self.assertIn('| tee build/qemu16.log', read('qemu16.sh'))
+        self.assertIn('set -euo pipefail', read('qemu16.sh'))
         for name in ('headroom.md', 'qemu16.log'):
             self.assertIn('kw-rtos/build/' + name, paths)
-            self.assertIn('>build/' + name, read('qemu16.sh'))
 
     def test_mistakes_are_found(self):
         text = read('kw-rtos.yml')
@@ -167,7 +174,15 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('PIN-ME', text + read('toolchain.sh'))
         self.assertIn('planted_deadline', read('qemu16.sh'))
         self.assertIn('--no-tests=error', read('qemu16.sh'))
-        subprocess.run(['sh', '-n', os.path.join(ROOT, QEMU)], check=True)
+        subprocess.run(['bash', '-n', os.path.join(ROOT, QEMU)], check=True)
+
+
+class Verification(unittest.TestCase):
+    def test_current_firmware_is_built_first(self):
+        script = read('qemu16.sh')
+        build = script.index('cmake --build "$board"')
+        self.assertLess(build, script.index('scripts/kwsize.py headroom'))
+        self.assertLess(build, script.index('ctest --test-dir'))
 
 
 class Toolchain(ToolTest):
