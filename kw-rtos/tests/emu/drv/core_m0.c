@@ -328,12 +328,21 @@ int test_main(void)
     MUST(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && kw_drv_irq_missed == 1u);
     kw_dev_put(&kw_dev_rt0);
     MUST(kw_dev_rt0.state->refs == 0);
-    MUST(path_direct(&nothing_dev) == KW_OK && path_class_call(&nothing_dev) == KW_OK && path_get(&nothing_dev) == KW_OK);
-    path_put(&nothing_dev);
-    MUST(nothing_state.refs == 0);
-    MUST(path_module_get(&nothing_dev) == KW_OK && nothing_state.refs == 1);
-    path_module_put(&nothing_dev);
-    MUST(nothing_state.refs == 0 && kw_dev_purge((uintptr_t)module_start, (uintptr_t)module_end) == 0u);
+    /* Only the direct and class dispatch measurements need the no-op driver.
+     * References must reject it, even from a module. Measure those on the registered device.
+     * 직접 호출과 클래스 호출만 빈 드라이버로 측정한다. 모듈을 포함해 미등록 장치의
+     * 참조는 거부해야 한다. 참조 비용은 실제 등록 장치에서 측정한다. */
+    MUST(path_direct(&nothing_dev) == KW_OK && path_class_call(&nothing_dev) == KW_OK);
+    MUST(kw_dev_get(&nothing_dev) == KW_EINVAL && module_get(&nothing_dev) == KW_EINVAL);
+    nothing_state.refs = 1;
+    kw_dev_put(&nothing_dev);
+    MUST(nothing_state.refs == 1);
+    MUST(path_get(&kw_dev_rt0) == KW_OK && kw_dev_rt0.state->refs == 1);
+    path_put(&kw_dev_rt0);
+    MUST(kw_dev_rt0.state->refs == 0);
+    MUST(path_module_get(&kw_dev_rt0) == KW_OK && kw_dev_rt0.state->refs == 1);
+    path_module_put(&kw_dev_rt0);
+    MUST(kw_dev_rt0.state->refs == 0 && kw_dev_purge((uintptr_t)module_start, (uintptr_t)module_end) == 0u);
 
     /* an interrupt that nobody handles: counted, its line off
      * 아무도 처리하지 않는 인터럽트는 횟수를 세고 라인을 끈다. */

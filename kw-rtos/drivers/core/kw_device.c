@@ -133,8 +133,6 @@ int kw_dev_hold_mark(const struct kw_device *dev, const void *caller)
 #define hold_drop(dev, base) 1
 #endif
 
-/* base: the module that takes or gives back the reference; 0: the firmware, whose references are only counted.
- * base는 참조를 얻거나 돌려주는 모듈이다. 0은 펌웨어이며 참조 수만 센다. */
 static uint32_t dev_index(const struct kw_device *dev)
 {
     uint32_t i;
@@ -144,12 +142,26 @@ static uint32_t dev_index(const struct kw_device *dev)
     return i;
 }
 
+/* On a single core the IRQ mask is the entire lock (kw_spin_acquire is a no-op).
+ * Keep the full spinlock path for SMP and lock diagnostics.
+ * 단일 코어에서는 인터럽트 마스크만으로 잠긴다(kw_spin_acquire는 빈 연산).
+ * 여러 코어와 잠금 진단 빌드에서는 공용 스핀락을 사용한다. */
+#if KW_CFG_NUM_CORES == 1 && !KW_CFG_LOCK_DEBUG
+#define ref_lock()      kw_irq_lock()
+#define ref_unlock(key) kw_irq_unlock(key)
+#else
+#define ref_lock()      kw_spin_lock(&kw_core_lock)
+#define ref_unlock(key) kw_spin_unlock(&kw_core_lock, key)
+#endif
+
+/* base: the module that takes or gives back the reference; 0: the firmware, whose references are only counted.
+ * base는 참조를 얻거나 돌려주는 모듈이다. 0은 펌웨어이며 참조 수만 센다. */
 static inline __attribute__((always_inline)) int ref_get(const struct kw_device *dev, uintptr_t base)
 {
     if (dev_index(dev) == KW_DT_NUM_DEVICES)
         return KW_EINVAL;
     struct kw_devstate *st = dev->state;
-    uint32_t key = kw_spin_lock(&kw_core_lock);
+    uint32_t key = ref_lock();
     int r = KW_OK;
 
     if (st->state != KW_DEV_READY)
@@ -160,7 +172,7 @@ static inline __attribute__((always_inline)) int ref_get(const struct kw_device 
         r = KW_ENOMEM;
     else
         st->refs++;
-    kw_spin_unlock(&kw_core_lock, key);
+    ref_unlock(key);
     return r;
 }
 
@@ -169,11 +181,11 @@ static inline __attribute__((always_inline)) void ref_put(const struct kw_device
     if (dev_index(dev) == KW_DT_NUM_DEVICES)
         return;
     struct kw_devstate *st = dev->state;
-    uint32_t key = kw_spin_lock(&kw_core_lock);
+    uint32_t key = ref_lock();
 
     if (st->refs != 0u && (base == 0u || hold_drop(dev, base)))
         st->refs--;
-    kw_spin_unlock(&kw_core_lock, key);
+    ref_unlock(key);
 }
 
 int kw_dev_get(const struct kw_device *dev) { return ref_get(dev, 0u); }
