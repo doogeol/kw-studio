@@ -208,7 +208,7 @@ KW_ARM_INLINE int kw_arch_in_isr(void)
     __asm volatile("mrs %0, ipsr" : "=r"(ipsr));
     return ipsr != 0;
 }
-#if KW_ARM_SYSTICK && KW_CFG_TIME_SLICE_TICKS > 0
+#if !defined(KW_MODULE_BUILD) && KW_ARM_SYSTICK && KW_CFG_TIME_SLICE_TICKS > 0
 /* SysTick and PendSV have equal priority. A tick pending at exception return
  * will run before the first instruction of the new thread.
  * SysTick과 PendSV의 우선순위가 같다. 복귀 시 대기 중인 틱은 새 스레드보다 먼저 실행된다. */
