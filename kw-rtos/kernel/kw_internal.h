@@ -46,6 +46,13 @@ struct kw_cpu {
     kw_tick_t busy_ticks;       /* ticks seen running a thread (not idle)
                                  * 유휴 스레드 이외의 스레드가 실행 중일 때 관측한 tick 수 */
     uint32_t stamp;             /* port cycle counter at the last accounting / 마지막 집계 시점의 포트 사이클 카운터 */
+    /* One reservation, consumed on dispatch. Only this CPU writes the active budget.
+     * 실행 시 예약을 소비한다. 실행 중 남은 시간은 해당 코어만 바꾼다. */
+    kw_thread_t *urgent;
+#ifdef kw_board_time_us32
+    uint32_t urgent_start;
+#endif
+    uint8_t urgent_left;
     uint8_t online;
     uint8_t resched;
 #if KW_IPI_PACKETS

@@ -206,6 +206,8 @@ static void ready_remove(kw_thread_t *t)
 {
     struct kw_cpu *cpu = kw_cpu_ptr(t->rq);
 
+    if (cpu->urgent == t)
+        cpu->urgent = NULL;
     kw_list_remove(&t->node);
     if (kw_list_empty(&cpu->ready_q[t->prio]))
         cpu->ready_map &= ~(1u << t->prio);
@@ -273,6 +275,8 @@ static int find_target(const kw_thread_t *t, uint32_t exclude)
     uint32_t best_prio = t->prio, c;
     int best = -1;
 
+    if (exclude != KW_CPU_NONE && kw_cpus[exclude].urgent == t)
+        return -1;
     c = t->last_cpu;
     if (c != KW_CPU_NONE && c != exclude && (t->affinity & (1u << c)) &&
         core_can_take(kw_cpu_ptr(c), t->prio))
@@ -386,7 +390,7 @@ static kw_thread_t *steal(uint32_t core, uint32_t limit, int equal_ok)
                 break;
             for (n = cpu->ready_q[p].next; n != &cpu->ready_q[p]; n = n->next) {
                 kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, node);
-                if (!(t->affinity & (1u << core)))
+                if (cpu->urgent == t || !(t->affinity & (1u << core)))
                     continue;
                 /* Its own core was already told to run it: leave it.
                  * 소속 코어에 이미 실행 요청을 보냈으므로 그대로 둔다. */
@@ -653,6 +657,9 @@ void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
                                          * IPI 도착 여부와 관계없이 잠금을 풀 때 코어를 떠난다 */
         return;
     }
+    /* A wake may win the race with the switch. End the grant here either way.
+     * 문맥을 바꾸기 전에 다시 깨어나더라도 대기 시점에 긴급 실행을 끝낸다. */
+    kw_cpu_ptr(cur->cpu)->urgent_left = 0;
     cur->state = KW_ST_BLOCKED;
     cur->waitq = q;
     if (q) {
@@ -836,8 +843,22 @@ KW_USED void *kw_sched_swap(void *sp)
      * 현재 스레드가 이 코어를 계속 쓸 수 있는지 확인한다. 실행을 멈췄거나 다른 코어로 이동했으면 불가능하다. */
     cur_ok = cur->state == KW_ST_RUNNING &&
              (cur == idle || (kw_thread_get_affinity(cur) & KW_CORE(core)));
-    if (cur_ok && cur != idle && cur->sched_lock) {
+    if (!cur_ok || cur->yield_req)
+        cpu->urgent_left = 0;
+#ifdef kw_board_time_us32
+    if (cpu->urgent_left && kw_board_time_us32() - cpu->urgent_start >= 2000u) {
+        cpu->urgent_left = 0;
+        cur->yield_req = 1;
+    }
+#endif
+    if ((cur_ok && cur != idle && cur->sched_lock) || cpu->urgent_left) {
         next = cur;                     /* preemption is locked out / 선점이 금지된 상태다 */
+    } else if (cpu->urgent) {
+        next = cpu->urgent;             /* ready_remove consumes it / ready_remove에서 예약을 소비한다 */
+        cpu->urgent_left = KW_CFG_TICK_HZ / 500u;
+#ifdef kw_board_time_us32
+        cpu->urgent_start = kw_board_time_us32();
+#endif
     } else {
         kw_thread_t *own = rq_best(cpu), *pulled;
 
@@ -1142,6 +1163,23 @@ void kw_tick_isr(void)
     if (cur == &cpu->idle)
         return;
     count_tick(&cpu->busy_ticks);
+    if (cpu->urgent_left) {
+        /* RR must not end a grant at its first tick. A late local timer may
+         * represent several periods on a descheduled virtual CPU.
+         * 첫 RR 틱이 긴급 실행을 끝내지 않도록 한다. 가상 코어에서는 틱이 밀릴 수 있다. */
+        key = kw_lock();
+        if (!--cpu->urgent_left
+#ifdef kw_board_time_us32
+            || kw_board_time_us32() - cpu->urgent_start >= 2000u
+#endif
+        ) {
+            cpu->urgent_left = 0;
+            cur->yield_req = 1;
+            resched_core(core);
+        }
+        kw_unlock(key);
+        return;
+    }
 #if KW_CFG_TIME_SLICE_TICKS > 0
     if (cur->slice_left)
         cur->slice_left--;
@@ -1217,6 +1255,8 @@ void kw_kernel_init(void)
         idle->run_cycles = 0;
         idle->wait_counter = NULL;
         idle->notify_wait = 0;
+        cpu->urgent = NULL;
+        cpu->urgent_left = 0;
         cpu->online = 0;
         cpu->resched = 0;
         cpu->switches = 0;
@@ -1394,6 +1434,35 @@ uint32_t kw_core_id(void)
 #endif
 }
 
+int kw_thread_preempt_once(kw_thread_t *t)
+{
+#if KW_CFG_TICK_HZ < 500
+    (void)t;
+    return KW_ENOTSUP;
+#else
+    kw_key_t key = kw_lock();
+    int rc;
+    if (!t || t->state == KW_THREAD_INACTIVE || t->state == KW_ST_DEAD || t->prio == KW_PRIO_IDLE) {
+        rc = KW_EINVAL;
+    } else if (t->state != KW_ST_READY) {
+        rc = t->state == KW_ST_RUNNING && kw_cpu_ptr(t->cpu)->urgent_left ? KW_EBUSY : KW_EAGAIN;
+    } else {
+        struct kw_cpu *cpu = kw_cpu_ptr(t->rq);
+        if (!cpu->online)
+            rc = KW_ENODEV;
+        else if (cpu->urgent || cpu->urgent_left)
+            rc = KW_EBUSY;
+        else {
+            cpu->urgent = t;
+            resched_core(t->rq);
+            rc = KW_OK;
+        }
+    }
+    kw_unlock(key);
+    return rc;
+#endif
+}
+
 void kw_thread_yield(void)
 {
     kw_key_t key;
@@ -1485,6 +1554,8 @@ int kw_thread_suspend(kw_thread_t *t)
         ready_remove(t);
         t->state = KW_ST_SUSPENDED;
     } else if (t->state == KW_ST_RUNNING) {
+        if (kw_cpu_ptr(t->cpu)->urgent_left)
+            t->yield_req = 1;   /* even if resumed before the switch / 전환 전에 재개해도 해제한다 */
         t->state = KW_ST_SUSPENDED;
         resched_core(t->cpu);   /* its core switches it out (IPI if remote)
                                  * 소속 코어에서 다른 스레드로 전환한다. 원격 코어면 IPI를 보낸다. */

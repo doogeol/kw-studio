@@ -47,6 +47,14 @@ smp_test(bench smp_bench mode=icount shift=3 limit=30
 smp_test(bench_legacy smp_bench_legacy mode=icount shift=3 limit=30
          expect=call_ipis:256,call_swaps:>0,work_ipis:256,work_swaps:>0,wake_ipis:256,wake_cycles:>0,total_cycles:>0)
 
+smp_image(smp_urgent urgent.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(urgent_icount smp_urgent mode=icount shift=0,3,4 repeat=3 limit=20
+         expect=phase:5,irq:1,remote:1,ticks:2,elapsed_us:<2001)
+smp_test(urgent_mt smp_urgent mode=mt repeat=8 limit=20 expect=phase:5,irq:1,remote:1)
+smp_image(smp_urgent_noslice urgent.c CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_SMP_AUTO_MIGRATE=1 KW_CFG_TIME_SLICE_TICKS=0 KW_CFG_TICK_HZ=2000)
+smp_test(urgent_noslice smp_urgent_noslice mode=icount shift=0,3 limit=20
+         expect=phase:5,irq:1,remote:1,ticks:4,elapsed_us:<2001)
+
 smp_image(smp_policy policy.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(policy_icount smp_policy mode=icount shift=0,3,4 repeat=2 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
 smp_test(policy_mt smp_policy mode=mt repeat=5 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
