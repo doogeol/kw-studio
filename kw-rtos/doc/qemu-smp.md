@@ -184,7 +184,7 @@ python3 -B tests/emu/qemu/check_smp_vectors.py build/qemu_m3_c16/images
 | `smp_bench*` | 기존 모드와 패킷 모드에서 IPI·PendSV 진입 수, 원격 깨우기 지연과 처리량을 비교한다 |
 | `smp_deadline`, `smp_planted_deadline` | 빈 FIFO에서 연속 처리 이력이 사라지는지 확인하고, 기존 결함을 다시 넣었을 때 한 건의 만료를 검출한다 |
 | `smp_cost*`, `smp_fan*` | 유효한 수면 토큰으로 한 건과 15개 목적지의 지연 분포, 만료와 실패 건수를 확인한다 |
-| `smp_policy_*`, `smp_migrate_*` | 32개 스레드의 1ms 할당량과 고정 배치, 명시적 이동과 선택적 자동 이동을 시험한다 |
+| `smp_policy_*`, `smp_migrate_*` | 32개 스레드의 1ms 할당량과 고정 배치, 명시적 이동과 선택적 자동 이동을 시험한다. `smp_policy`는 마지막에 SysTick과 PendSV를 함께 대기시켜 새 스레드가 차감된 틱 없이 첫 전환에 실행됐는지 확인한다(`first_turn=1`) |
 | `smp_urgent*` | 2ms 이내의 긴급 선점과 양보·대기·취소·원격 요청을 확인한다. 전환 전 대기하던 틱과 2,150µs 코어 정지를 따로 시험한다 |
 | `smp_vsync*`, `smp_vblank*` | 60Hz 버퍼 교체와 120·240Hz의 5%·10% 블랭킹에서 설정 반영과 기한 초과 처리를 확인한다 |
 | `smp_irq_shell` | 실제 셸 프롬프트에서 `irqs`를 보내 배정표와 다음 프롬프트를 확인한다 |
