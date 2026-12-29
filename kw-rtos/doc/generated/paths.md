@@ -29,23 +29,23 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_sem_take | 37 | 183 | 50 | 248 |
 | kw_mutex_lock+unlock | 114 | 421 | 140 | 561 |
 | kw_msgq_send+recv 16 B | 289 | 568 | 319 | 697 |
-| wake and back | 1190 | 3227 | 1666 | 4461 |
+| wake and back | 1188 | 2793 | 1648 | 3829 |
 | one-jump class call | 21 | 21 | 21 | 21 |
 | line to handler | 38 | 38 | 62 | 62 |
 | kw_clkdev_enable+disable | 513 | 792 | 611 | 978 |
 | kw_serial_write 1 B | 116 | 266 | 137 | 330 |
 | kw_serial_write 16 B | 356 | 506 | 377 | 570 |
 | kw_serial_write_atomic 16 B | 578 | 1251 | 657 | 1552 |
-| byte to its reader and back | 1882 | 4327 | 2520 | 5906 |
+| byte to its reader and back | 1880 | 3893 | 2502 | 5274 |
 | kw_spi_transfer 4 B | 728 | 1085 | 919 | 1398 |
 | kw_spi_transfer_held 4 B | 583 | 667 | 738 | 836 |
 | kw_flash_read 16 B | 1878 | 2331 | 2356 | 2957 |
 | kw_flash_read 256 B | 6918 | 7371 | 8492 | 9093 |
 | kw_flash_read 256 B, quad | 3580 | 4039 | 4423 | 5020 |
 | kw_part_read 16 B | 1988 | 2442 | 2475 | 3080 |
-| kw_emmc_read 1 block | 1508 | 2237 | 1772 | 2706 |
-| kw_emmc_write 1 block | 1807 | 2542 | 2244 | 3202 |
-| kw_emmc_read 64 blocks | 1940 | 2771 | 2278 | 3326 |
+| kw_emmc_read 1 block | 1506 | 2235 | 1780 | 2714 |
+| kw_emmc_write 1 block | 1800 | 2535 | 2248 | 3206 |
+| kw_emmc_read 64 blocks | 1936 | 2767 | 2286 | 3334 |
 | kw_wdt_feed | 40 | 190 | 42 | 242 |
 | kw_hwtimer_read | 21 | 21 | 21 | 21 |
 | kw_dma_start 64 B | 880 | 1153 | 1160 | 1496 |
@@ -77,23 +77,23 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_sem_take | 37 | 14 | 76 | 0 | 1 | 0 |
 | kw_mutex_lock+unlock | 114 | 31 | 252 | 0 | 2 | 0 |
 | kw_msgq_send+recv 16 B | 289 | 107 | 624 | 0 | 2 | 0 |
-| wake and back | 1190 | 293 | 1434 | 0 | 7 | 0 |
+| wake and back | 1188 | 293 | 1430 | 0 | 7 | 0 |
 | one-jump class call | 21 | 0 | 28 | 1 | 0 | 0 |
 | line to handler | 38 | 0 | 104 | 2 | 0 | 0 |
 | kw_clkdev_enable+disable | 513 | 114 | 520 | 2 | 2 | 2 |
 | kw_serial_write 1 B | 116 | 54 | 172 | 1 | 1 | 1 |
 | kw_serial_write 16 B | 356 | 294 | 172 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 578 | 294 | 568 | 1 | 4 | 1 |
-| byte to its reader and back | 1882 | 293 | 2494 | 3 | 10 | 2 |
+| byte to its reader and back | 1880 | 293 | 2490 | 3 | 10 | 2 |
 | kw_spi_transfer 4 B | 728 | 31 | 1068 | 1 | 2 | 2 |
 | kw_spi_transfer_held 4 B | 583 | 0 | 798 | 1 | 0 | 0 |
 | kw_flash_read 16 B | 1878 | 31 | 4736 | 2 | 2 | 4 |
 | kw_flash_read 256 B | 6918 | 31 | 4740 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 3580 | 31 | 4398 | 2 | 2 | 4 |
 | kw_part_read 16 B | 1988 | 31 | 4924 | 2 | 2 | 4 |
-| kw_emmc_read 1 block | 1508 | 39 | 2652 | 2 | 3 | 2 |
-| kw_emmc_write 1 block | 1807 | 39 | 2884 | 3 | 3 | 2 |
-| kw_emmc_read 64 blocks | 1940 | 39 | 2652 | 3 | 3 | 2 |
+| kw_emmc_read 1 block | 1506 | 39 | 2674 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 1800 | 39 | 2906 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 1936 | 39 | 2674 | 3 | 3 | 2 |
 | kw_wdt_feed | 40 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 880 | 314 | 1472 | 3 | 2 | 1 |
@@ -125,32 +125,32 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_sem_take | 183 | 141 | 346 | 0 | 1 | 0 |
 | kw_mutex_lock+unlock | 421 | 171 | 516 | 0 | 2 | 0 |
 | kw_msgq_send+recv 16 B | 568 | 236 | 886 | 0 | 2 | 0 |
-| wake and back | 3227 | 857 | 2752 | 0 | 4 | 0 |
+| wake and back | 2793 | 536 | 2136 | 0 | 4 | 0 |
 | one-jump class call | 21 | 0 | 28 | 1 | 0 | 0 |
 | line to handler | 38 | 0 | 104 | 2 | 0 | 0 |
 | kw_clkdev_enable+disable | 792 | 247 | 788 | 2 | 2 | 2 |
 | kw_serial_write 1 B | 266 | 185 | 446 | 1 | 1 | 1 |
 | kw_serial_write 16 B | 506 | 425 | 446 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 1251 | 425 | 1056 | 1 | 4 | 1 |
-| byte to its reader and back | 4327 | 857 | 3858 | 3 | 7 | 2 |
+| byte to its reader and back | 3893 | 530 | 3242 | 3 | 7 | 2 |
 | kw_spi_transfer 4 B | 1085 | 171 | 1380 | 1 | 2 | 2 |
 | kw_spi_transfer_held 4 B | 667 | 18 | 846 | 1 | 0 | 0 |
 | kw_flash_read 16 B | 2331 | 171 | 5094 | 2 | 2 | 4 |
 | kw_flash_read 256 B | 7371 | 171 | 5098 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 4039 | 171 | 4772 | 2 | 2 | 4 |
 | kw_part_read 16 B | 2442 | 171 | 5286 | 2 | 2 | 4 |
-| kw_emmc_read 1 block | 2237 | 251 | 3150 | 2 | 3 | 2 |
-| kw_emmc_write 1 block | 2542 | 251 | 3394 | 3 | 3 | 2 |
-| kw_emmc_read 64 blocks | 2771 | 251 | 3150 | 3 | 3 | 2 |
+| kw_emmc_read 1 block | 2235 | 251 | 3172 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 2535 | 251 | 3416 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 2767 | 251 | 3172 | 3 | 3 | 2 |
 | kw_wdt_feed | 190 | 145 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1153 | 439 | 1750 | 3 | 2 | 1 |
-| kw_trig_post, last | 443 | 318 | 986 | 0 | 1 | 0 |
-| kw_trig_post, last but one of 64 | 1946 | 1821 | 986 | 0 | 1 | 0 |
-| kw_trig_post, last but one of 255 | 6530 | 6405 | 986 | 0 | 1 | 0 |
+| kw_trig_post, last | 443 | 318 | 748 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 64 | 1946 | 1821 | 748 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 255 | 6530 | 6405 | 748 | 0 | 1 | 0 |
 | kw_trig_cancel | 447 | 387 | 716 | 0 | 1 | 0 |
 | frame, nothing due | 605 | 178 | 954 | 2 | 2 | 0 |
-| frame, 3 ISR and 10 jobs | 5580 | 739 | 1678 | 15 | 14 | 0 |
+| frame, 3 ISR and 10 jobs | 5580 | 739 | 1440 | 15 | 14 | 0 |
 | kw_spin_lock+unlock, module | 152 | 131 | 290 | 2 | 1 | 0 |
 | kw_sem_give, module | 183 | 144 | 342 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 425 | 171 | 524 | 2 | 2 | 0 |
@@ -173,23 +173,23 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_sem_take | 50 | 18 | 80 | 0 | 1 | 0 |
 | kw_mutex_lock+unlock | 140 | 37 | 256 | 0 | 2 | 0 |
 | kw_msgq_send+recv 16 B | 319 | 118 | 644 | 0 | 2 | 0 |
-| wake and back | 1666 | 433 | 1580 | 2 | 7 | 0 |
+| wake and back | 1648 | 416 | 1576 | 2 | 7 | 0 |
 | one-jump class call | 21 | 0 | 28 | 1 | 0 | 0 |
 | line to handler | 62 | 0 | 104 | 3 | 0 | 0 |
 | kw_clkdev_enable+disable | 611 | 139 | 522 | 2 | 2 | 2 |
 | kw_serial_write 1 B | 137 | 67 | 178 | 1 | 1 | 1 |
 | kw_serial_write 16 B | 377 | 307 | 178 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 657 | 307 | 580 | 1 | 4 | 1 |
-| byte to its reader and back | 2520 | 433 | 2648 | 6 | 10 | 2 |
+| byte to its reader and back | 2502 | 416 | 2644 | 6 | 10 | 2 |
 | kw_spi_transfer 4 B | 919 | 37 | 1090 | 1 | 2 | 2 |
 | kw_spi_transfer_held 4 B | 738 | 0 | 818 | 1 | 0 | 0 |
 | kw_flash_read 16 B | 2356 | 37 | 4928 | 2 | 2 | 4 |
 | kw_flash_read 256 B | 8492 | 37 | 4932 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 4423 | 37 | 4614 | 2 | 2 | 4 |
 | kw_part_read 16 B | 2475 | 37 | 5124 | 2 | 2 | 4 |
-| kw_emmc_read 1 block | 1772 | 54 | 2624 | 2 | 3 | 2 |
-| kw_emmc_write 1 block | 2244 | 54 | 3156 | 3 | 3 | 2 |
-| kw_emmc_read 64 blocks | 2278 | 54 | 2624 | 3 | 3 | 2 |
+| kw_emmc_read 1 block | 1780 | 54 | 2656 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 2248 | 54 | 3188 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 2286 | 54 | 2656 | 3 | 3 | 2 |
 | kw_wdt_feed | 42 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1160 | 428 | 1500 | 4 | 2 | 1 |
@@ -221,32 +221,32 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_sem_take | 248 | 192 | 350 | 0 | 1 | 0 |
 | kw_mutex_lock+unlock | 561 | 228 | 534 | 0 | 2 | 0 |
 | kw_msgq_send+recv 16 B | 697 | 296 | 904 | 0 | 2 | 0 |
-| wake and back | 4461 | 1238 | 2978 | 2 | 4 | 0 |
+| wake and back | 3829 | 752 | 2302 | 2 | 4 | 0 |
 | one-jump class call | 21 | 0 | 28 | 1 | 0 | 0 |
 | line to handler | 62 | 0 | 104 | 3 | 0 | 0 |
 | kw_clkdev_enable+disable | 978 | 316 | 780 | 2 | 2 | 2 |
 | kw_serial_write 1 B | 330 | 247 | 452 | 1 | 1 | 1 |
 | kw_serial_write 16 B | 570 | 487 | 452 | 1 | 1 | 1 |
-| kw_serial_write_atomic 16 B | 1552 | 487 | 1082 | 1 | 4 | 1 |
-| byte to its reader and back | 5906 | 1238 | 4078 | 6 | 7 | 2 |
+| kw_serial_write_atomic 16 B | 1552 | 487 | 1086 | 1 | 4 | 1 |
+| byte to its reader and back | 5274 | 752 | 3402 | 6 | 7 | 2 |
 | kw_spi_transfer 4 B | 1398 | 228 | 1410 | 1 | 2 | 2 |
 | kw_spi_transfer_held 4 B | 836 | 22 | 854 | 1 | 0 | 0 |
 | kw_flash_read 16 B | 2957 | 228 | 5300 | 2 | 2 | 4 |
 | kw_flash_read 256 B | 9093 | 228 | 5304 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 5020 | 228 | 4974 | 2 | 2 | 4 |
 | kw_part_read 16 B | 3080 | 228 | 5500 | 2 | 2 | 4 |
-| kw_emmc_read 1 block | 2706 | 333 | 3136 | 2 | 3 | 2 |
-| kw_emmc_write 1 block | 3202 | 333 | 3680 | 3 | 3 | 2 |
-| kw_emmc_read 64 blocks | 3326 | 333 | 3136 | 3 | 3 | 2 |
+| kw_emmc_read 1 block | 2714 | 333 | 3172 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 3206 | 333 | 3716 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 3334 | 333 | 3172 | 3 | 3 | 2 |
 | kw_wdt_feed | 242 | 193 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1496 | 602 | 1762 | 4 | 2 | 1 |
-| kw_trig_post, last | 569 | 438 | 1040 | 0 | 1 | 0 |
-| kw_trig_post, last but one of 64 | 2504 | 2373 | 1040 | 0 | 1 | 0 |
-| kw_trig_post, last but one of 255 | 8425 | 8294 | 1040 | 0 | 1 | 0 |
+| kw_trig_post, last | 569 | 438 | 766 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 64 | 2504 | 2373 | 766 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 255 | 8425 | 8294 | 766 | 0 | 1 | 0 |
 | kw_trig_cancel | 586 | 520 | 714 | 0 | 1 | 0 |
 | frame, nothing due | 750 | 239 | 956 | 3 | 2 | 0 |
-| frame, 3 ISR and 10 jobs | 7135 | 966 | 1722 | 16 | 14 | 0 |
+| frame, 3 ISR and 10 jobs | 7135 | 966 | 1448 | 16 | 14 | 0 |
 | kw_spin_lock+unlock, module | 203 | 180 | 290 | 2 | 1 | 0 |
 | kw_sem_give, module | 241 | 194 | 344 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 563 | 228 | 542 | 2 | 2 | 0 |
