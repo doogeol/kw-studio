@@ -243,12 +243,27 @@ static struct program {
     uint32_t stack[2][4096];
 } program __attribute__((aligned(16)));
 
+static kw_sem_t mid_line, continue_line;
+static uint32_t lines_before, split;
+
 static void talk(void *arg)
 {
     uint32_t i;
+    int held;
 
-    for (i = 0;; i++)
+    for (i = 0; i < lines_before; i++)
         (void)kw_serial_printf(UART1, FRONT "%s%06lu\n", (const char *)arg, (unsigned long)i);
+    /* Exercise an actual owner and an actual waiter at unload, even when
+     * a delayed host tick would otherwise overflow the simulated UART.
+     * 호스트 틱이 늦어져도 UART가 넘치지 않도록 줄 중간에서 멈춰 소유자와 대기자를 함께 검사한다. */
+    held = kw_serial_line_lock();
+    CHECK(held == 1);
+    CHECK(kw_serial_write_text(UART1, FRONT, split) == (int)split);
+    CHECK(kw_sem_give(&mid_line) == KW_OK);
+    CHECK(kw_sem_take(&continue_line, KW_FOREVER) == KW_OK);
+    (void)kw_serial_printf(UART1, "%s%s%06lu\n", &FRONT[split], (const char *)arg, (unsigned long)i);
+    kw_serial_line_unlock(held);
+    CHECK(0);                           /* the pending abort must take effect at unlock / 잠금을 풀 때 종료해야 한다. */
 }
 
 static void firmware_line(void *arg)
@@ -290,12 +305,20 @@ static void test_unload(void)
         uint32_t left = 20000;
 
         n = 0;
+        lines_before = 1u + round;
+        split = 1u + round * (sizeof FRONT - 2u) / (ROUNDS - 1u);
+        kw_sem_init(&mid_line, 0, 1);
+        kw_sem_init(&continue_line, 0, 1);
         set(&finished, 0);
         spawn("far end", collect, &n, 5, KW_AFFINITY_ANY);
         for (i = 0; i < 2u; i++)
             CHECK(kw_thread_create(&program.t[i], "talker", talk, (void *)(uintptr_t)(i == 0u ? "A" : "B"), program.stack[i],
                                    sizeof program.stack[i], 12, KW_AFFINITY_ANY) == KW_OK);
-        (void)kw_thread_sleep(2u + round % 5u);
+        CHECK(kw_sem_take(&mid_line, 20000) == KW_OK);
+        UNTIL(kw_thread_state(&program.t[0]) == KW_THREAD_BLOCKED && kw_thread_state(&program.t[1]) == KW_THREAD_BLOCKED);
+        CHECK(kw_thread_scan_range(lo, hi, 1u) == 2u);
+        CHECK(kw_thread_scan_range(lo, hi, 0u) == 1u);
+        CHECK(kw_sem_give(&continue_line) == KW_OK);
         while (left != 0u && kw_thread_scan_range(lo, hi, 1u) != 0u) {
             (void)kw_thread_sleep(1);
             left--;
