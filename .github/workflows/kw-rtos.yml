@@ -1,0 +1,39 @@
+name: kw-rtos
+on:
+  push: {branches: [main], paths: ['kw-rtos/**', '.github/workflows/kw-rtos.yml']}
+  pull_request: {paths: ['kw-rtos/**', '.github/workflows/kw-rtos.yml']}
+permissions: {contents: read}
+concurrency: {group: 'kw-rtos-${{ github.ref }}', cancel-in-progress: true}
+defaults: {run: {working-directory: kw-rtos}}
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+  BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+jobs:
+  qemu16:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: ./ci/github/toolchain.sh
+      - run: ./ci/github/qemu16.sh prepare
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: kw-rtos/build/kwqemu/build/qemu-system-arm
+          key: qemu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kw-rtos/build/qemu-host.txt', 'kw-rtos/scripts/kwqemu_build.py', 'kw-rtos/third_party/qemu-kw-emu-m3/**', 'kw-rtos/ci/github/qemu16.sh') }}
+      - run: python3 scripts/kw doctor --require qemu_m3_c16
+      - run: python3 scripts/kw build qemu_m3_c16
+      - run: python3 scripts/kw size qemu_m3_c16 --md -o build/SIZES.md
+      - run: python3 scripts/kw doc --check
+      - run: ./ci/github/qemu16.sh verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: kw-rtos-qemu16
+          if-no-files-found: error
+          path: |
+            kw-rtos/build/SIZES.md
+            kw-rtos/build/summary.json
+            kw-rtos/build/headroom.md
+            kw-rtos/build/qemu16.log
+            kw-rtos/build/kwqemu/build/kw-configure.log

@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""The workflow of continuous integration (ci/github/kw-rtos.yml): written, not enabled. Its shape, by a reader of lines (there is
-no YAML library here); every step is a command that scripts/kw knows; ci/github/toolchain.sh against a stand-in for curl.
-Prints what is to do before the file may be enabled."""
+"""Validate the active workflow, CLI arguments, immutable action pins and verified Arm archive."""
 import hashlib
 import os
 import re
 import shlex
 import subprocess
-import sys
 import tarfile
 import unittest
 from unittest import mock
@@ -17,14 +14,17 @@ from tooltest import ROOT, ToolTest
 from kwcli import boards, commands, run  # noqa: E402  (tooltest puts scripts/ on the path)
 
 FOLDER = os.path.join(ROOT, 'ci', 'github')
-SCRIPT = './ci/github/toolchain.sh'                 # the one step that is no command of the table
-                                                    # 테이블의 명령에 해당하지 않는 유일한 단계
+WORKFLOW = os.path.join(os.path.dirname(ROOT), '.github', 'workflows', 'kw-rtos.yml')
+SCRIPT = './ci/github/toolchain.sh'
+QEMU = './ci/github/qemu16.sh'
+BINARY = 'kw-rtos/build/kwqemu/build/qemu-system-arm'
 KEY = re.compile(r'( *)(- )?([\w-]+):(?: +(.*))?$')
-UPLOADED = ['kw-rtos/build/SIZES.md', 'kw-rtos/build/summary.json', 'kw-rtos/build/release']
+UPLOADED = ['kw-rtos/build/SIZES.md', 'kw-rtos/build/summary.json', 'kw-rtos/build/headroom.md',
+            'kw-rtos/build/qemu16.log', 'kw-rtos/build/kwqemu/build/kw-configure.log']
 
 
 def read(name):
-    with open(os.path.join(FOLDER, name), encoding='utf-8') as f:
+    with open(WORKFLOW if name == 'kw-rtos.yml' else os.path.join(FOLDER, name), encoding='utf-8') as f:
         return f.read()
 
 
@@ -81,11 +81,11 @@ def problems(text, tree=ROOT):
             found.append(f'{number}: this value needs quotes or brackets: {value}')
         if value == '|':
             block = depth
-        elif key == 'path':
+        elif key == 'path' and value != BINARY:
             found.append(f'{number}: the paths stand one per line behind "path: |"')
         if key == 'run' and item:
             steps.append((number, value))
-        if key == 'uses' and not re.fullmatch(r'[\w./-]+@([0-9a-f]{40}|PIN-ME-40-hex-commit-id)', value):
+        if key == 'uses' and not re.fullmatch(r'[\w./-]+@[0-9a-f]{40}', value):
             found.append(f'{number}: an action is named by the 40 digits of its commit: {value}')
     for key in ('name', 'on', 'permissions', 'jobs'):
         if top.count(key) != 1:
@@ -100,8 +100,9 @@ def problems(text, tree=ROOT):
 
 
 def command_problems(command, tree):
-    if command == SCRIPT:
-        return [] if os.access(os.path.join(tree, SCRIPT), os.X_OK) else [f'{SCRIPT} is no program of the tree']
+    if command in (SCRIPT, QEMU + ' prepare', QEMU + ' verify'):
+        script = command.split()[0]
+        return [] if os.access(os.path.join(tree, script), os.X_OK) else [f'{script} is no program of the tree']
     words = shlex.split(command)
     if words[:2] != ['python3', 'scripts/kw']:
         return [f'not a command of scripts/kw: {command}']
@@ -121,26 +122,31 @@ class Workflow(unittest.TestCase):
     def test_it_is_correct(self):
         found, steps, paths = problems(read('kw-rtos.yml'))
         self.assertEqual(found, [])
-        self.assertEqual(steps[0], SCRIPT)
-        self.assertEqual([shlex.split(s)[2] for s in steps[1:]], ['doctor', 'check', 'build', 'size', 'doc', 'release'])
+        self.assertEqual(steps[:2], [SCRIPT, QEMU + ' prepare'])
+        self.assertEqual(steps[-1], QEMU + ' verify')
+        self.assertEqual([shlex.split(s)[2] for s in steps[2:-1]], ['doctor', 'build', 'size', 'doc'])
+        self.assertIn('python3 scripts/kw build qemu_m3_c16', steps)
         self.assertEqual(paths, UPLOADED)
 
     def test_the_uploaded_files_are_those_that_the_steps_write(self):
         _, steps, paths = problems(read('kw-rtos.yml'))
         outputs = [w[w.index('-o') + 1] for w in map(shlex.split, steps) if '-o' in w]
-        self.assertEqual(sorted(paths), sorted(['kw-rtos/' + o for o in outputs] + ['kw-rtos/build/summary.json']))
+        self.assertEqual(outputs, ['build/SIZES.md'])
+        self.assertIn('kw-rtos/build/summary.json', paths)
+        for name in ('headroom.md', 'qemu16.log'):
+            self.assertIn('kw-rtos/build/' + name, paths)
+            self.assertIn('>build/' + name, read('qemu16.sh'))
 
     def test_mistakes_are_found(self):
         text = read('kw-rtos.yml')
         for old, new, message in (
-                ('scripts/kw check --quick', 'scripts/kw check --fast', 'does not take this'),
+                ('scripts/kw doc --check', 'scripts/kw doc --fast', 'does not take this'),
                 ('scripts/kw size', 'scripts/kwsize.py report', 'not a command of scripts/kw'),
-                ('scripts/kw doctor --require emu_m0', 'scripts/kw doctor --require emu_m9', 'no board "emu_m9"'),
-                ('release emu_m0 --image smp_demo --image-version 1', 'release emu_m0 --image smp_demo', 'does not take this'),
+                ('scripts/kw doctor --require qemu_m3_c16', 'scripts/kw doctor --require emu_m9', 'no board "emu_m9"'),
                 (SCRIPT, './ci/github/tools.sh', 'not a command of scripts/kw'),
                 ('          path: |\n            kw-rtos/build/SIZES.md\n', '          path: kw-rtos/build/SIZES.md\n', 'one per line'),
                 ('SIZES.md\n            kw-rtos/build/summary', 'SIZES.md kw-rtos/build/summary', 'one path per line'),
-                ('checkout@PIN-ME-40-hex-commit-id', 'checkout@v4', '40 digits'),
+                (re.search(r'checkout@[a-f0-9]{40}', text)[0], 'checkout@v4', '40 digits'),
                 ('permissions: {contents: read}', 'permissions: {contents: write}', 'more than read'),
                 ("'kw-rtos-${{ github.ref }}'", 'kw-rtos: ${{ github.ref }', 'quotes or brackets'),
                 ('    timeout-minutes', '     timeout-minutes', 'indented by 5'),
@@ -150,18 +156,18 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(text.count(old), 1, old)
                 self.assertIn(message, '\n'.join(problems(text.replace(old, new))[0]))
 
-    def test_it_is_not_enabled(self):
-        """Neither here nor, by a copy with marks left in it, at the top of the repository."""
-        for top in (ROOT, os.path.dirname(ROOT)):
-            copy = os.path.join(top, '.github', 'workflows', 'kw-rtos.yml')
-            if os.path.exists(copy):
-                with open(copy, encoding='utf-8') as f:
-                    self.assertNotIn('PIN-ME', without_comment_lines(f.read()), copy)
-        self.assertTrue(read('kw-rtos.yml').startswith('# NOT ACTIVE'))
-
-
-def without_comment_lines(text):
-    return '\n'.join(map(without_comment, text.split('\n')))
+    def test_active_pr_and_main(self):
+        text = read('kw-rtos.yml')
+        self.assertIn('pull_request:', text)
+        self.assertIn('push: {branches: [main]', text)
+        self.assertIn('persist-credentials: false', text)
+        self.assertIn(BINARY, text)
+        for path in ('build/qemu-host.txt', 'scripts/kwqemu_build.py', 'third_party/qemu-kw-emu-m3/**'):
+            self.assertIn('kw-rtos/' + path, text)
+        self.assertNotIn('PIN-ME', text + read('toolchain.sh'))
+        self.assertIn('planted_deadline', read('qemu16.sh'))
+        self.assertIn('--no-tests=error', read('qemu16.sh'))
+        subprocess.run(['sh', '-n', os.path.join(ROOT, QEMU)], check=True)
 
 
 class Toolchain(ToolTest):
@@ -175,8 +181,9 @@ class Toolchain(ToolTest):
         with open(archive, 'rb') as f:
             data = f.read()
         text = read('toolchain.sh')
-        self.assertEqual(text.count('PIN-ME-64-hex-digits'), 1)
-        script = self.write('toolchain.sh', text.replace('PIN-ME-64-hex-digits', digits or hashlib.sha256(data).hexdigest()))
+        pins = re.findall(r'^sha256=([a-f0-9]{64})$', text, re.M)
+        self.assertEqual(len(pins), 1)
+        script = self.write('toolchain.sh', text.replace(pins[0], digits or hashlib.sha256(data).hexdigest()))
         if damaged:
             self.write('archive', data + b'x')
         os.chmod(self.write('bin/curl', f'#!/bin/sh\necho "$@" >>"{self.path("calls")}"\n'
@@ -203,14 +210,5 @@ class Toolchain(ToolTest):
         self.assertFalse(os.path.exists(self.path('calls')))
 
 
-def marks():
-    """[(file, line, text)] of every PIN-ME that is not in a comment."""
-    return [(name, n, line.strip()) for name in ('kw-rtos.yml', 'toolchain.sh')
-            for n, line in enumerate(read(name).split('\n'), 1) if 'PIN-ME' in without_comment(line)]
-
-
 if __name__ == '__main__':
-    for _name, _number, _line in marks():
-        print(f'to do before enabling: ci/github/{_name}:{_number}: {_line}')
-    sys.stdout.flush()
     unittest.main()
