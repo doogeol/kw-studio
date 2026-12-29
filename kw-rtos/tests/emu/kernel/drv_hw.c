@@ -8,6 +8,7 @@
 #include "clk_reg_model.h"
 #include "nor_chip_model.h"
 #include "spi_plain_model.h"
+#include "xtimer_model.h"
 #include "xwdt_model.h"
 
 /* cfg->param[0]: index into nor_chip_parts[]; param[1]: microseconds for the erase of 4 KiB, param[2] for a page, 0: those of
@@ -52,6 +53,7 @@ uint32_t drv_hw_nor_count(const struct nor_chip *c, uint32_t opcode) { return c-
 void drv_hw_nor_remove(struct nor_chip *c) { c->absent = 1; }
 /* Resets that the watchdog has caused, and right feeds.
  * 워치독이 일으킨 리셋과 정상적으로 갱신한 횟수 */
+uint32_t drv_hw_timer_matches(const struct xtimer_model *t) { return t->matches; }
 uint32_t drv_hw_wdt_expired(const struct xwdt_model *w) { return w->expired; }
 uint32_t drv_hw_wdt_feeds(const struct xwdt_model *w) { return w->feeds; }
 /* Number of the bit that says whether a gate is open, counted from the start of the model of the clock controller.

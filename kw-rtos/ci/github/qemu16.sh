@@ -48,14 +48,14 @@ done
 python3 -B tests/tools/test_zero_cost.py DmaGuardMake EmmcGuardMake SpiGuardMake
 python3 -B tests/emu/test_dma_pl330_m0.py
 
-# The driver call chain also has to fit on the thread and IRQ stacks. CTest accepts skips.
-# 스레드와 인터럽트 스택도 검사한다. CTest가 건너뛴 실행은 통과로 세지 않는다.
+# Check the thread and IRQ stacks, then require each injected fault to fail for the expected reason. Reject CTest skips.
+# 스레드와 IRQ 스택을 확인한 다음 각 결함이 예상한 이유로 검출되는지도 본다. CTest가 건너뛴 실행은 통과로 세지 않는다.
 for model in emu_m0 emu_m3; do
     drv="build/qemu16-$model"
     cmake -S . -B "$drv" -G Ninja -DKW_BOARD="$model"
     cmake --build "$drv" --target kern_stub drv_1 drv_2 drv_dma --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
-    ctest --test-dir "$drv" -R '^emu[.]drv_(1|2|dma)$' --no-tests=error -V -j1 2>&1 | tee "$drv/drivers.log"
-    for image in drv_1 drv_2 drv_dma; do
+    ctest --test-dir "$drv" -R '^emu[.]drv_(1|2|dma|planted)$' --no-tests=error -V -j1 2>&1 | tee "$drv/drivers.log"
+    for image in drv_1 drv_2 drv_dma drv_planted; do
         grep -Eq "emu[.]${image} +[.]+ +Passed" "$drv/drivers.log"
     done
 done

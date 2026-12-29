@@ -67,7 +67,9 @@ static __attribute__((noinline)) int xspi_new_setup(const struct kw_device *dev,
     return KW_OK;
 }
 
-static int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
+/* Keep the cache check in both callers. On M0 an out-of-line check holds another stack frame throughout the clock lookup.
+ * 설정 확인은 두 호출부에서 직접 한다. M0에서는 이 함수를 따로 호출하면 클록 조회가 끝날 때까지 스택 프레임이 하나 더 남는다. */
+static inline __attribute__((always_inline)) int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
 {
     struct xspi_data *d = dev->data;
 

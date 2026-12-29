@@ -27,17 +27,11 @@ foreach(cores 1 2)
                                                         # 많이 사용한다
     kw_add_image(drv_dma COMPONENTS ${components} SOURCES app.c DT_OVERLAYS drv.overlay.dts drv_dma.overlay.dts ${rest})
     list(APPEND images drv_dma)
-    # Measured 2026-12-27, two-core Cortex-M0, GCC 10.3, 11.3, 12.3, 13.3, 14.3, 15.3: 552, 604, 548, 580, 572, 564 bytes;
-    # Cortex-M3: 520 to 536. The limit was 592, set from 13.3 alone: the 604 of 11.3 is how that compiler lays out the frames.
-    # 2026-12-27에 코어 2개인 Cortex-M0에서 측정했다. GCC 10.3, 11.3, 12.3, 13.3, 14.3, 15.3 순서로 552, 604, 548, 580, 572,
-    # 564바이트다. Cortex-M3에서는 520~536바이트였다. 기존 한도 592는 13.3만 기준으로 정했다. 11.3의 604는 해당 컴파일러의 프레임
-    # 배치 방식에서 나온다.
-    set(limits_drv_dma --stack 608 --handler 200)
   endif()
   foreach(image ${images})
     add_test(NAME emu.${image}
       COMMAND ${KW_PYTHON} -B ${runner} ${CMAKE_BINARY_DIR}/tests/target/kernel/stub.elf $<TARGET_FILE:${image}.elf>
-              --out ${CMAKE_CURRENT_BINARY_DIR}/models --cc ${CMAKE_C_COMPILER} ${limits_${image}})
+              --out ${CMAKE_CURRENT_BINARY_DIR}/models --cc ${CMAKE_C_COMPILER})
     set_tests_properties(emu.${image} PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
   endforeach()
 endforeach()

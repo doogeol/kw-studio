@@ -197,9 +197,9 @@ class Verification(unittest.TestCase):
         section = script.split('for model in emu_m0 emu_m3; do', 1)[1].split('\ndone', 1)[0]
         self.assertIn('-DKW_BOARD="$model"', section)
         self.assertIn('--target kern_stub drv_1 drv_2 drv_dma', section)
-        self.assertIn("-R '^emu[.]drv_(1|2|dma)$'", section)
+        self.assertIn("-R '^emu[.]drv_(1|2|dma|planted)$'", section)
         self.assertIn('--no-tests=error', section)
-        self.assertIn('for image in drv_1 drv_2 drv_dma; do', section)
+        self.assertIn('for image in drv_1 drv_2 drv_dma drv_planted; do', section)
         self.assertIn('emu[.]${image} +[.]+ +Passed', section)
 
     def test_current_firmware_is_built_first(self):
