@@ -4,9 +4,9 @@
 # 필요한 QEMU를 빌드한다. 실행기는 tests/emu/qemu/run_qemu_smp.py다.
 set(components kernel work arch arch_kernel arch_common soc boot libc crc)
 set(kernel_tests ${CMAKE_CURRENT_SOURCE_DIR}/../kernel)
-# As in ../kernel, but with time slices of a millisecond: in mode=mt a tick comes by the clock of the host.
-# ../kernel과 같지만 시간 할당량은 1밀리초다. mode=mt에서는 틱이 호스트 시계를 따라 발생한다.
-set(small KW_CFG_PRIO_LEVELS=16 KW_CFG_HANDLER_STACK_SIZE=512 KW_CFG_TIME_SLICE_TICKS=1)
+# Exercise the kernel's default slice and placement policy.
+# 커널의 기본 시간 할당량과 코어 배치 정책을 시험한다.
+set(small KW_CFG_PRIO_LEVELS=16 KW_CFG_HANDLER_STACK_SIZE=512)
 
 # smp_image(<name> <source> [<macro>[=<value>]...] [CONFIG <option>...])
 function(smp_image name source)
@@ -46,6 +46,10 @@ smp_test(bench smp_bench mode=icount shift=3 limit=30
          expect=call_ipis:256,call_swaps:0,work_ipis:256,work_swaps:0,wake_ipis:256,wake_cycles:>0,total_cycles:>0)
 smp_test(bench_legacy smp_bench_legacy mode=icount shift=3 limit=30
          expect=call_ipis:256,call_swaps:>0,work_ipis:256,work_swaps:>0,wake_ipis:256,wake_cycles:>0,total_cycles:>0)
+
+smp_image(smp_policy policy.c CONFIG KW_CFG_DRIVER_MODEL=0)
+smp_test(policy_icount smp_policy mode=icount shift=0,3,4 repeat=2 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
+smp_test(policy_mt smp_policy mode=mt repeat=5 limit=20 "expect=load[*]:2,stable:32,moved:1,slice_us:1000")
 
 smp_image(smp_deadline deadline.c CONFIG KW_CFG_DRIVER_MODEL=0)
 smp_test(deadline smp_deadline mode=icount shift=0,3,4 repeat=3 limit=20
@@ -105,6 +109,9 @@ foreach(backend SWLOCK SYNCLOCK NATIVE)
 endforeach()
 # The same with a chip that keeps the request until its handler takes it back.
 # 핸들러가 거둘 때까지 칩이 요청을 유지하는 경우다.
+smp_image(smp_migrate stress.c ROUNDS=600u CONFIG KW_CFG_SMP_AUTO_MIGRATE=1)
+smp_test(migrate_icount smp_migrate mode=icount shift=0,3 limit=300)
+smp_test(migrate_mt smp_migrate mode=mt limit=300)
 smp_image(smp_stress_ack stress.c KW_SOC_EMU_IPI_ACK DT_OVERLAYS legacy.overlay.dts)
 smp_test(stress_ack_mt smp_stress_ack mode=mt ack=yes limit=300)
 

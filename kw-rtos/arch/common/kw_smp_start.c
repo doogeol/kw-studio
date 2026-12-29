@@ -107,6 +107,10 @@ uint32_t kw_arch_start_secondaries(void)
     if (~started & ((1u << KW_CFG_TICK_CORE) | (1u << KW_CFG_IRQ_CORE)))
         kw_fatal_hook(5, NULL);
 #endif
+#if !KW_CFG_SMP_AUTO_MIGRATE && !(KW_CFG_IRQ_AFFINITY && defined(__arm__))
+    if (started != (UINT32_MAX >> (32 - KW_CFG_NUM_CORES)))
+        kw_sched_boot_mask(started);
+#endif
     return started;
 }
 #endif

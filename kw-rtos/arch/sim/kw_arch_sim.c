@@ -350,6 +350,10 @@ uint32_t kw_arch_start_secondaries(void)
 void kw_sim_boot(uint32_t ncores)
 {
     uint32_t i;
+#if KW_CFG_NUM_CORES > 1 && !KW_CFG_SMP_AUTO_MIGRATE
+    if (ncores && ncores < KW_CFG_NUM_CORES)
+        kw_sched_boot_mask(UINT32_MAX >> (32u - ncores));
+#endif
     sim_ncores = ncores;
     sim_boot_us = host_us();
     for (i = 0; i < ncores; i++)

@@ -1,0 +1,76 @@
+/* Two equal threads per core, created before any CPU goes online. The first
+ * cannot make progress until the other gets a slice. Only an explicit request
+ * may move either thread, even after sleep and yield.
+ * 부팅 전에 만든 같은 우선순위의 두 스레드를 코어마다 배치한다. 첫 스레드는 짝이
+ * 실행돼야 진행한다. 양보와 수면 후에도 명시적인 요청으로만 코어를 바꾼다. */
+#include "../kernel/test_image.h"
+
+#define MUST(c) do { if (!(c)) finish(__LINE__); } while (0)
+#define N (2u * KW_CFG_NUM_CORES)
+static kw_thread_t workers[N], judge;
+static uint32_t stacks[N][160], judge_stack[192];
+static uint32_t home[N], first[N], partner[N], started[N];
+KW_USED uint32_t load[KW_CFG_NUM_CORES], stable, moved, slice_us;
+FATAL_ENDS_THE_RUN
+
+static void worker(void *arg)
+{
+    uint32_t id = (uint32_t)(uintptr_t)arg;
+    uint32_t i, c = kw_arch_core_id();
+
+    MUST(c == home[id]);
+    kw_arch_store(&started[id], 1);
+    while (!kw_arch_load(&started[partner[id]]))
+        kw_arch_cpu_relax();
+    for (i = 0; i < 5; ++i) {
+        kw_thread_yield();
+        MUST(kw_arch_core_id() == c);
+        MUST(kw_thread_sleep(1) == KW_OK);
+        MUST(kw_arch_core_id() == c);
+    }
+    MUST(workers[id].migrations == 0);
+    if (!id) {
+        c = (c + 5u) % KW_CFG_NUM_CORES;
+        MUST(kw_thread_migrate(NULL, c) == KW_OK);
+        MUST(kw_thread_sleep(2) == KW_OK);
+        MUST(kw_arch_core_id() == c && workers[id].migrations == 1);
+        moved = 1;
+    }
+    MUST(kw_thread_get_affinity(&workers[id]) == KW_CORE(c));
+}
+
+static void run(void *arg)
+{
+    uint32_t i;
+    (void)arg;
+    for (i = 0; i < N; ++i) {
+        MUST(kw_thread_join(&workers[i], KW_FOREVER) == KW_OK);
+        stable++;
+    }
+    finish(0);
+}
+
+int main(void)
+{
+    uint32_t i, mask;
+    kw_kernel_init();
+    slice_us = (1000000u / KW_CFG_TICK_HZ) * KW_CFG_TIME_SLICE_TICKS;
+    for (i = 0; i < N; ++i) {
+        MUST(kw_thread_create(&workers[i], "pair", worker, (void *)(uintptr_t)i, stacks[i],
+                              sizeof stacks[i], 2, KW_AFFINITY_ANY) == KW_OK);
+        mask = kw_thread_get_affinity(&workers[i]);
+        MUST(mask && !(mask & (mask - 1u)));
+        home[i] = (uint32_t)__builtin_ctz(mask);
+        if (!load[home[i]]++)
+            first[home[i]] = i;
+        else {
+            MUST(load[home[i]] == 2);
+            partner[i] = first[home[i]];
+            partner[partner[i]] = i;
+        }
+    }
+    MUST(kw_thread_create(&judge, "judge", run, NULL, judge_stack, sizeof judge_stack, 1, KW_CORE(0)) == KW_OK);
+    MUST(kw_arch_start_secondaries() == KW_CORE_MASK_ALL);
+    kw_kernel_start();
+    return 0;
+}

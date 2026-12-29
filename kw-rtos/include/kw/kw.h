@@ -69,9 +69,11 @@ typedef uint64_t kw_tick_t;
 #define KW_PRIO_LOWEST  (KW_CFG_PRIO_LEVELS - 1)
 /**
  * \~english @brief Affinity: one bit per core a thread may run on.
- *           All cores; core n alone.
+ *           All cores or core n alone. By default, creation and explicit reassignment
+ *           choose one allowed core by load. KW_CFG_SMP_AUTO_MIGRATE keeps the whole mask.
  * \~korean  @brief 스레드를 실행할 수 있는 코어마다 한 비트를 할당한다.
- *           각각 모든 코어와 코어 n만을 뜻한다.
+ *           각각 모든 코어와 코어 n만을 뜻한다. 기본적으로 생성 또는 재배치 시 부하가
+ *           적은 코어 하나를 선택한다. KW_CFG_SMP_AUTO_MIGRATE를 켜면 마스크 전체를 유지한다.
  */
 #define KW_AFFINITY_ANY 0xFFFFFFFFu
 #define KW_CORE(n)      (1u << (n))
@@ -700,8 +702,8 @@ int kw_thread_join(kw_thread_t *t, uint32_t timeout);
 int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity);
 /**
  * \~english @brief The cores a thread may run on; 0 for NULL.
- *           Any context.
- * \~korean  @brief 스레드가 실행될 수 있는 코어를 반환한다.
+ *           The selected bit under the default policy, the allowed mask under automatic migration. Any context.
+ * \~korean  @brief 기본 정책에서는 선택된 코어 한 비트를, 자동 이동 시에는 허용한 코어 마스크를 반환한다.
  *           NULL이면 0이다. 모든 환경에서 호출할 수 있다.
  */
 uint32_t kw_thread_get_affinity(const kw_thread_t *t);
