@@ -725,7 +725,7 @@ class Boards(unittest.TestCase):
         f = generate((root, '', IPI % 'interrupts = <31 7>;'))[1]['devicetree_facts.h']
         d = dict(re.findall(r'#define (\w+) +(\S+)', f))
         self.assertEqual(d, {
-            'KW_DT_PLACEHOLDER': '1',
+            'KW_DT_HAS_REGISTRY': '1', 'KW_DT_PLACEHOLDER': '1',
             'KW_DT_CODE_RAM_BASE': '0x10000000', 'KW_DT_CODE_RAM_SIZE': '0x00020000', 'KW_DT_LOADER_RAM_SIZE': '0x00004000',
             'KW_DT_NUM_CPUS': '1', 'KW_DT_IRQ_LINES': '32', 'KW_DT_NUM_IRQS': '2', 'KW_DT_NUM_HW_IRQS': '0', 'KW_DT_IRQ_PRIO_BITS': '3', 'KW_DT_IRQ_PRIO_LEVELS': '8', 'KW_DT_IRQ_PRIO_MIN': '2',
             'KW_DT_IRQ_DEV_LEVELS': '1',
@@ -1341,8 +1341,12 @@ class Boards(unittest.TestCase):
 
         def values(text):
             c = make(text)[1]['devicetree_generated.c']
-            self.assertIn('    { "con", &kw_dev_uart0 },\n    { "zz", &kw_dev_uart0 },\n};', c)      # an alias may name another one
-                # 별칭이 다른 별칭을 가리킬 수 있다.
+            # One alias may name another. Both entries must resolve to the UART's registry index.
+            # 한 별칭이 다른 별칭을 가리켜도 둘 다 UART의 장치 목록 인덱스를 사용해야 한다.
+            self.assertIn('kw_devnames[KW_DT_NUM_DEVNAMES] = {\n    "con",\n    "zz",\n};', c)
+            devices = c[c.index('kw_devices[KW_DT_NUM_DEVICES] = {'):c.index('kw_dev_class[')]
+            uart = re.findall(r'^    &kw_dev_(\w+),', devices, re.M).index('uart0')
+            self.assertIn('kw_devname_index[KW_DT_NUM_DEVNAMES] = {\n    %d, %d,\n};' % (uart, uart), c)
             return dict(re.findall(r'\.(\w+) = (.*?),(?: +/\*.*)?\n', c[c.index('many_cfg = {'):c.index('many_state')]))
         self.assertEqual(values(node % ('', '')), {
             'res': '{ .base = 0x50000000u, .clk = { NULL, 0u } }', 'fifo': '0u', 'irq_clk': '{ NULL, 0u }', 'base': '0x50000000u',

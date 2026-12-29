@@ -18,28 +18,28 @@
 
 ## 프로그램에서 쓰기
 
-펌웨어 안의 코드, 드라이버 모듈, 프로그램이 같은 소스를 쓴다.
+[펌웨어와 모듈용 읽기 예제](examples/flash_read.c)는 장치를 정하는 방법 세 가지를 보여 준다. 다음 함수는 펌웨어와 모듈에서 모두 쓸 수 있다. `name`에는 보드의 별칭(예를 들어 `"nor0"`)을 넣는다. 오프셋과 길이는 바이트 단위다.
 
 ```c
-#include <kw/drivers/flash.h>
+#include <kw/typed.h>
 
-int demo(void)
+int read_named(const char *name, uint8_t buf[16])
 {
-    const struct kw_device *nor = kw_dev_find("nor0");      /* 펌웨어 안에서는 KW_DT_ALIAS_NOR0 */
-    struct kw_flash_info fi;
-    uint8_t buf[256];
-    int r;
-
-    if (nor == NULL || kw_flash_info(nor, &fi) != KW_OK)
+    kw_flash_t nor = kw_flash_find(name);
+    if (nor.slot == 0u)
         return KW_ENODEV;
-    r = kw_flash_read(nor, 0x3F0000, buf, sizeof buf);      /* 물리 주소 */
-    if (r == KW_OK)
-        r = kw_flash_erase(nor, 0x3F0000, 0x10000);         /* 64 KiB 명령 하나 */
-    if (r == KW_OK)
-        r = kw_flash_write(nor, 0x3F00F0, buf, sizeof buf); /* 페이지 경계에서 나누는 것은 드라이버가 한다 */
+    int r = kw_dev_get(nor);
+    if (r != KW_OK)
+        return r;
+    r = kw_flash_read(nor, 0x1000u, buf, 16u);
+    kw_dev_put(nor);
     return r;
 }
 ```
+
+펌웨어에 포함된 앱에서 장치가 고정되어 있으면 `kw_flash_t nor = KW_HANDLE(NOR0);`로 정한다. 플래시가 두 개일 때 특정 장치만 허용하려면 [대상 검사](drivers.md#클래스를-쓰는-법)를 함께 쓴다.
+
+지우거나 쓰기 전에는 `struct kw_flash_info fi;`를 준비하고 `kw_flash_info(nor, &fi)`가 성공했는지 확인한다. 지울 구간에 보존할 데이터가 없는지 먼저 확인한다.
 
 - 쓰기는 지우지 않는다. 지우지 않은 곳에 쓰면 각 비트는 "옛 값 AND 새 값"이 된다. 지우기의 단위는 `fi.erase_min`이다.
 - 지우기는 그 주소에서 쓸 수 있는 가장 큰 명령(64 KiB, 32 KiB, 4 KiB, 칩에 따라 256바이트)을 고른다.

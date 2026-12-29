@@ -122,11 +122,12 @@ static int own_feed(const struct kw_device *dev)
 }
 static const struct kw_watchdog_ops own_api = { .start = own_start, .feed = own_feed };
 static struct kw_devstate own_state = { .state = KW_DEV_READY };
-static const struct kw_device own_wdt = { .api = &own_api, .state = &own_state };
+static const struct kw_device kw_test_watchdog_dev = { .api = &own_api, .state = &own_state };
+const struct kw_device *const kw_test_extra_device = &kw_test_watchdog_dev;
 
 static void test_stop_from_the_feeder(void)
 {
-    CHECK(kw_wdt_service_start(&own_wdt, 5, stack, sizeof stack, 8) == KW_OK && kw_thread_sleep(200) == KW_OK);
+    CHECK(kw_wdt_service_start(&kw_test_watchdog_dev, 5, stack, sizeof stack, 8) == KW_OK && kw_thread_sleep(200) == KW_OK);
     CHECK(__atomic_load_n(&own_feeds, __ATOMIC_SEQ_CST) > 5u && __atomic_load_n(&own_errors, __ATOMIC_SEQ_CST) == 0u);
     CHECK(kw_wdt_service_stop() == KW_OK);
 }

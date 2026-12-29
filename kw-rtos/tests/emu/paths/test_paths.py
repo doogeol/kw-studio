@@ -219,6 +219,9 @@ A path is everything from the set-up of the arguments in the caller to the instr
 The rows of the device classes contain the work of the drivers (`xuart`, `xspi`, `xqspi`, `spi_nor`, `xwdt`, `xtimer`, `pl080`), but no
 time of the hardware: the FIFO of the UART has room, and a byte on the wires of SPI takes less than one look at the status.
 The rows of `kw_emmc_*` are the work of the subsystem and its guards (`subsys/emmc`, `drivers/mmc/mmc_core.c`) on a host that does nothing.
+For `kw_flash_read 16 B` the unqualified row uses a fixed device pointer. `fixed` uses a compile-time handle.
+`pointer` and `handle` reuse the device selected by name before the measurement. Lookup, get and put are excluded.
+
 A row `frame` is one frame of a trigger (`kw/kw_trig.h`), from software that raises the line of its source to the return of the
 handler; the functions of its list and of its jobs are empty.
 

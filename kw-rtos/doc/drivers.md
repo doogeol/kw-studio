@@ -34,7 +34,7 @@ struct kw_device  --api-->  struct kw_<class>_ops <driver>_api      클래스의
 - **장치**(`struct kw_device`)는 하드웨어 하나다. 디바이스트리에서 만들어지며, 레지스터 주소와 클록 같은 설정(`cfg`)은 상수, 상태(`data`)는 0으로 채운 RAM이다. 실행 중에 디바이스트리를 읽는 코드는 없다.
 - **드라이버**(`struct kw_driver`)는 같은 종류의 하드웨어를 다루는 코드 하나다. 이름은 `kw_drv_<driver>`다.
 - **클래스**는 쓰는 쪽에서 본 기능(`serial`, `i2c`, `watchdog` ...)이다. 쓰는 쪽은 장치와 클래스 함수만 알고 드라이버 이름은 모른다.
-- **부르는 길은 점프 한 번이다.** 클래스 함수는 `dev->api->op(dev, ...)` 하나다. 펌웨어 안의 코드에서는 부르는 자리에 그대로 펼쳐지므로 함수 호출도, 층도 더 없다. 표가 장치에 달려 있으니 한 클래스에 드라이버가 여럿이어도 장치마다 자기 드라이버로 간다. 모든 장치에 공통인 open, read, write, ioctl은 없다.
+- **장치 종류를 확인한 뒤 연산 표를 사용한다.** 예를 들어 `kw_flash_read()`는 등록된 플래시인지 검사한 다음 `dev->api->read(dev, ...)`로 드라이버를 부른다. 펌웨어에서 직접 지정한 장치는 컴파일러가 이 검사를 상수로 처리할 수 있다. 표가 장치에 달려 있으니 한 클래스에 드라이버가 여럿이어도 장치마다 자기 드라이버로 간다. 모든 장치에 공통인 open, read, write, ioctl은 없다.
 - **드라이버 코어**(`drivers/core/`)는 정해진 순서로 장치를 켜고, 인터럽트 선을 켜고 끄고, 절전과 모듈 드라이버의 등록을 맡는다.
 
 `KW_CFG_DRIVER_MODEL=0`은 드라이버가 없는 작은 펌웨어를 위한 스위치다. 그러면 드라이버 코어, 장치, `kw_drv_wait()`가 모두 빠진다. 드라이버와 클래스 헤더의 형태는 하나뿐이고, 이 옵션에 맞춘 다른 형태는 없다.
@@ -43,7 +43,23 @@ struct kw_device  --api-->  struct kw_<class>_ops <driver>_api      클래스의
 
 애플리케이션, 서브시스템, 다른 드라이버가 장치를 쓰는 길이다. 드라이버를 쓸 사람만 있다면 [헤더](#헤더)로 넘어가도 된다.
 
-**장치 고르기.** 펌웨어 안에서는 `KW_DT_ALIAS_NOR0`, `KW_DT_CONSOLE`, `&kw_dev_uart1` 같은 상수를 쓴다. 이름이 틀리면 링크가 실패하므로 `NULL`을 볼 일이 없다. 모듈은 `kw_dev_find_class("nor0", KW_CLASS_FLASH)`로 찾는다. 드라이버도 모듈일 수 있는 장치라면 쓰기 전에 `kw_dev_get()`, 다 쓰고 `kw_dev_put()`을 부른다.
+**앱에서 장치 고르기.** `<kw/typed.h>`를 포함하면 클래스마다 다른 C11 타입을 쓸 수 있다. [플래시 읽기 예제](examples/flash_read.c)는 `ref_m3`에서 NOR의 `0x1000` 바이트 위치부터 16바이트를 읽는다.
+
+| 장치를 정하는 시점 | `kw_flash_t`를 얻는 식 | 잘못 선택했을 때 |
+|---|---|---|
+| 펌웨어 빌드 | `KW_HANDLE(NOR0)` | `KW_HANDLE(UART0)`을 플래시 인자에 넣으면 컴파일 실패 |
+| 실행 중, 모듈 포함 | `kw_flash_find(name)` | 이름이 없거나 다른 종류이면 `.slot == 0` |
+| 실행 중, 보드에서 정한 NOR0만 허용 | `kw_flash_bind(KW_HANDLE(NOR0), kw_dev_find(name))` | 같은 종류인 NOR1도 거부 |
+
+이름은 [보드의 별칭](devicetree.md#aliases)이다. `KW_HANDLE`은 보드가 정해진 펌웨어에서만 쓴다. 모듈은 이름으로 찾는다. 핸들을 얻어도 참조 수는 바뀌지 않는다. `kw_dev_get()`이 성공한 다음에만 장치를 쓰고, 읽기가 실패해도 반드시 `kw_dev_put()`으로 한 번 반납한다.
+
+핸들은 장치 목록에서의 순서를 1부터 세어 1바이트에 저장한다. `kw_flash_t[16]`은 16바이트다. 포인터 16개는 32비트 CPU에서 64바이트다. 개별 지역 변수의 스택 사용량은 정렬과 최적화에 따라 달라진다. 펌웨어를 바꾸면 순서도 바뀔 수 있으므로 핸들을 파일이나 플래시에 저장하지 않는다.
+
+핸들을 여러 번 쓸 때는 이름 조회 결과를 보관하고 장치를 사용하는 동안만 참조를 유지한다. `kw_dev_get()`에 실패했다면 `kw_dev_put()`을 호출하지 않는다. `kw_shell_serial_io()`와 `kw_i2c_port_bind()`는 장치 종류가 맞지 않으면 설정을 바꾸기 전에 거부한다. `kw_sup_start(kw_watchdog_find(name), ms)`에서 잘못된 핸들은 `KW_EINVAL`이다. 워치독 없이 감시하려면 `kw_sup_start(NULL, ms)`로 명시한다.
+
+[호출 경로 측정표](generated/paths.md)에서 `kw_flash_read 16 B`의 고정 포인터와 `fixed`(고정 핸들), `pointer`(이미 찾은 포인터)와 `handle`(이미 찾은 핸들)을 각각 비교할 수 있다. 이름 조회와 참조 획득·반납은 읽기 시간에 포함되지 않는다.
+
+**기존 포인터 호출.** `KW_DT_ALIAS_NOR0`, `KW_DT_CONSOLE`, `&kw_dev_uart1`과 `kw_dev_find_class("nor0", KW_CLASS_FLASH)`도 계속 쓸 수 있다. 핸들은 범위와 클래스를 먼저 검사한다. 드라이버를 부르기 전에는 포인터가 해당 클래스의 등록 장치를 가리키는지 검사한다. 같은 클래스의 서로 다른 장치는 둘 다 유효하므로 정해진 대상만 허용할 때는 위의 `bind` 예를 쓴다. 삭제나 쓰기 범위도 제한하려면 보드에 등록한 파티션을 사용한다.
 
 **결과.** 모든 함수가 성공이면 `KW_OK`나 개수, 실패면 음수를 돌려준다. `KW_ENODEV`는 "준비되지 않았다"이다. 아직 `kw_dev_init()` 앞이거나, `probe`가 실패했거나, 절전 중이다. 준비되지 않은 장치를 불러도 멈추거나 폴트가 나지는 않는다.
 
@@ -227,6 +243,7 @@ eMMC는 더 쓴다([mmc.md](drivers/mmc.md)). `kw_printf()`는 320바이트다. 
 | 헤더 | 내용 |
 |------|------|
 | `kw/kw_err.h` | 결과 코드. 성공은 0이나 개수, 실패는 음수 |
+| `kw/typed.h` | C11 앱의 클래스별 핸들, `KW_HANDLE()`, 이름 검색과 대상 확인 |
 | `kw/device.h` | 장치, 드라이버, 장치 찾기와 참조, `KW_API()` |
 | `kw/linker.h` | `KW_THIN`: 점프 한 번짜리 클래스 함수의 표시 |
 | `kw/reg.h` | 레지스터 접근, 비트 필드, FIFO, 짧은 폴링 |
@@ -297,7 +314,7 @@ eMMC는 더 쓴다([mmc.md](drivers/mmc.md)). `kw_printf()`는 320바이트다. 
 - `<class>`는 `classes.json`의 이름 그대로다. 쓰는 쪽 함수는 더 짧은 앞머리를 가질 수 있다 (`kw_wdt_`, `kw_clk_`).
 - 연산 표는 바이너리 인터페이스다. 필수 연산이 앞에 오고, 새 연산은 끝에 붙인다. 옵션에 따라 빼거나 옮기지 않는다. 필요 없는 연산은 구현만 빼고 칸은 `NULL`로 둔다.
 - 연산은 16개까지다(`KW_API_NONE_OPS`). 드라이버 모듈을 기다리는 장치에는 `KW_ENODEV`만 돌려주는 16칸짜리 표가 달려 있다. 클래스마다 표가 그보다 길지 않은지 컴파일할 때 검사한다.
-- 필수 연산의 클래스 함수는 검사 없이 바로 뛴다. 선택 연산의 함수는 `NULL`이면 `KW_ENOTSUP`을 돌려준다.
+- 공개 클래스 함수는 장치의 필드를 읽기 전에 등록된 종류부터 확인한다. 예를 들어 `int`를 반환하는 함수는 `KW_DEVICE_REQUIRE(DIGEST, dev)`로 진입한다. 골라 쓸 수 있는 연산의 함수 포인터가 `NULL`이면 `KW_ENOTSUP`을 돌려준다.
 - 클래스 함수는 장치 상태를 검사하지 않는다. 드라이버가 6번 규칙대로 한다. `KW_CFG_DRIVER_DEBUG=1`이면 준비되지 않은 장치에 대한 호출을 `kw_dev_unready_calls`에 센다.
 
 클래스 함수는 세 가지다.
@@ -346,17 +363,19 @@ _Static_assert(sizeof(struct kw_digest_ops) <= KW_API_NONE_OPS * sizeof(void *),
 /* Computes the sum of `len` bytes at `buf` (any alignment, len > 0) and stores it in *sum. Blocks until it is done.
  * KW_OK, KW_EINVAL, KW_ENODEV (device not ready), KW_ETIMEOUT, KW_EIO (the unit reports a bus error). Thread, boot. */
 KW_THIN int kw_digest_sum(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum);
-/* Sets the start value of all later sums. KW_OK, KW_ENODEV, KW_ENOTSUP (this unit has none). Thread, boot. */
+/* Sets the start value of all later sums. KW_OK, KW_EINVAL, KW_ENODEV, KW_ENOTSUP (this unit has none). Thread, boot. */
 KW_THIN int kw_digest_set_seed(const struct kw_device *dev, uint32_t seed);
 
 #ifndef KW_MODULE_BUILD
 /* Built-in code: one jump through the table of the device, in the place of the call. The state is asked by the driver. */
 KW_THIN int kw_digest_sum(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum)
 {
+    KW_DEVICE_REQUIRE(DIGEST, dev);
     return KW_API(dev, struct kw_digest_ops)->sum(dev, buf, len, sum);
 }
 KW_THIN int kw_digest_set_seed(const struct kw_device *dev, uint32_t seed)
 {
+    KW_DEVICE_REQUIRE(DIGEST, dev);
     const struct kw_digest_ops *ops = KW_API(dev, struct kw_digest_ops);
 
     return ops->set_seed != NULL ? ops->set_seed(dev, seed) : KW_ENOTSUP;
@@ -1132,7 +1151,7 @@ static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest)
 - 참조(`kw_dev_get()`)가 있거나 절전 중이거나 다른 드라이버의 장치가 쓰고 있으면 `kw_driver_unregister()`는 `KW_EBUSY`이고 아무것도 바뀌지 않는다.
 - 클래스 `none`의 드라이버에는 표가 없다. `.api`를 채워서 등록하면 `KW_EINVAL`이다.
 - 모듈의 코드가 잡은 참조는 코어가 그 모듈의 것으로 적어 둔다(모듈 전체에서 8개까지). 부른 스레드가 아니라 부른 코드가 속한 모듈이 주인이다. 모듈에서 `kw_dev_get()`과 `kw_dev_put()`은 자기 이미지의 시작 주소를 함께 넘긴다. 반환 주소로는 알 수 없다. ARMv7-M에서 함수의 마지막 호출은 점프가 되어, 반환 주소가 부른 쪽의 부른 쪽을 가리킨다. 펌웨어 안의 참조는 세기만 한다. 프로그램이 강제로 끝나면 적재기가 `kw_dev_purge()`로 되돌리고, 클래스에 남긴 콜백과 타이머 알람은 `kw_dev_cb_purge()`가 거둔다.
-- 모듈은 장치 포인터를 `probe(dev)`나 `kw_dev_find_class()`에서만 얻는다.
+- 모듈에서는 `probe(dev)`로 전달받은 장치, `kw_dev_find_class()`로 찾은 포인터 또는 `kw_flash_find()`처럼 이름으로 얻은 클래스별 핸들을 사용한다.
 - 모듈이 쓸 수 있는 함수는 묶음 `device`와 `device_drv`다. 줄은 `drivers/core/*.c`의 함수 옆에 있다. `KW_API()`로 표를 읽는 코드는 모듈에 두지 않는다.
 
 ## 파생 칩과 보드

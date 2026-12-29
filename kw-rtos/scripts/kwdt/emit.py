@@ -89,6 +89,7 @@ def emit(gen, src_name, src_dir='.'):
     soft_lines = sum(len(specs) for n, specs in gen.hw_irqs if 'trig_soft' in n.labels)
     rows.append(('KW_DT_NUM_HW_IRQS', '%d' % (len(hw_lines) - soft_lines), 'lines of hardware without a driver, the IPI apart'))
     if has_board:
+        rows.append(('KW_DT_HAS_REGISTRY', '1', 'device class checks use this image, even if no driver is enabled'))
         if gen.irq_bits is not None:
             rows.append(('KW_DT_IRQ_PRIO_BITS', '%d' % gen.irq_bits, gen.ctrl.path()))
         if gen.ctrl is not None:
@@ -167,6 +168,24 @@ def emit(gen, src_name, src_dir='.'):
     h.append('/* Devices of each class in this image, those that wait for a loadable driver included. */')
     h += _defs([('KW_DT_CLASS_' + name.upper(), '%d' % len([d for d in devs if d.binding['class'] == name]), None)
                 for name, _ in sorted(gen.classes.items(), key=lambda kv: kv[1]['id'])]) + ['']
+    # Compare addresses before touching a caller's pointer. Known objects fold to a constant, without a new device field.
+    # 호출자가 넘긴 포인터를 읽기 전에 주소부터 비교한다. 정적 장치는 필드 추가 없이 컴파일할 때 판정된다.
+    h.append('/* Membership by object identity. Use side-effect-free local arguments. */')
+    h.append('#define KW_DT_RESOLVE(kind, s) KW_DT_RESOLVE_##kind(s)')
+    for name, _ in sorted(gen.classes.items(), key=lambda kv: kv[1]['id']):
+        members = [d for d in devs if d.binding['class'] == name]
+        checks = ['(d) == &' + d.sym for d in members]
+        h.append('#define KW_DT_IS_%s(d) (%s)' % (name.upper(), ' || '.join(checks) or '0'))
+        # Small classes resolve directly. Bound the inline code for larger classes by using the registry.
+        # 장치가 적은 종류는 직접 찾는다. 많으면 공용 목록을 써서 인라인 코드 크기를 제한한다.
+        if not members:
+            expr = '(void)(s), NULL'
+        elif len(members) <= 2:
+            expr = ''.join('(s) == %du ? &%s : ' % (index[d] + 1, d.sym) for d in members) + 'NULL'
+        else:
+            expr = 'kw_dev_resolve_slot((s), KW_CLASS_%s)' % name.upper()
+        h.append('#define KW_DT_RESOLVE_%s(s) (%s)' % (name.upper(), expr))
+    h.append('')
     h.append('/* Highest DMA channel that an enabled node names in its dmas property + 1. */')
     h += ['#define KW_DT_DMA_SLOTS %d' % gen.dma_slots, '']
     if n_irqs:
@@ -178,12 +197,15 @@ def emit(gen, src_name, src_dir='.'):
     if gen.chosen_info['dev']:
         h.append('/* Devices picked in /chosen. */')
         h += _defs([('KW_DT_' + key, '(&%s)' % dev.sym, None) for key, dev in gen.chosen_info['dev']]) + ['']
-    h.append('/* Names for kw_dev_find() (from /aliases), sorted by name, and the class of each device. */')
+    h.append('/* Sorted /aliases and their zero-based indices in kw_devices[] and kw_dev_class[]. */')
     h.append('#define KW_DT_NUM_DEVNAMES %d' % len(gen.alias_list))
     if gen.alias_list:
-        h.append('extern const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES];')
-        h.append('extern const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES];')
+        h.append('extern const char *const kw_devnames[KW_DT_NUM_DEVNAMES];')
+        h.append('extern const uint8_t kw_devname_index[KW_DT_NUM_DEVNAMES];')
         h += _defs([('KW_DT_ALIAS_' + c_ident(name).upper(), '(&%s)' % dev.sym, None) for name, dev in gen.alias_list])
+        h.append('/* Typed aliases for KW_HANDLE(name) in kw/typed.h. */')
+        h += _defs([('KW_DT_HANDLE_' + c_ident(name).upper(), 'KW_MAKE_HANDLE(%s, %du)' % (dev.binding['class'], index[dev] + 1), None)
+                    for name, dev in gen.alias_list])
     h.append('')
     h.append('/* Devices that wait for a loadable driver, in probe order. */')
     h.append('#define KW_DT_NUM_UNBOUND %d' % len(waiting))
@@ -341,12 +363,14 @@ def emit(gen, src_name, src_dir='.'):
                  % ', '.join(str(irq_prio.get(n, 0)) for n in range(n_irqs)))
         c.append('')
     if gen.alias_list:
-        c.append('const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES] = {')
-        for name, dev in gen.alias_list:
-            c.append('    { "%s", &%s },' % (name, dev.sym))
+        # Separate arrays avoid padding and duplicate pointers. Slots are index + 1, leaving zero for an invalid handle.
+        # 배열을 나눠 패딩과 중복 포인터를 없앤다. 슬롯은 인덱스에 1을 더하며 0은 무효 핸들이다.
+        c.append('const char *const kw_devnames[KW_DT_NUM_DEVNAMES] = {')
+        for name, _ in gen.alias_list:
+            c.append('    "%s",' % name)
         c.append('};')
-        c.append('const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES] = {')
-        c.append('    %s,' % ', '.join('KW_CLASS_' + dev.binding['class'].upper() for _, dev in gen.alias_list))
+        c.append('const uint8_t kw_devname_index[KW_DT_NUM_DEVNAMES] = {')
+        c.append('    %s,' % ', '.join(str(index[dev]) for _, dev in gen.alias_list))
         c += ['};', '']
     if waiting:
         c.append('const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND] = {')

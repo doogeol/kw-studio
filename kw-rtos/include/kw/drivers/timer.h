@@ -165,22 +165,29 @@ KW_THIN int kw_hwtimer_set_periodic(const struct kw_device *dev, uint32_t period
 #ifndef KW_MODULE_BUILD
 KW_THIN uint32_t kw_hwtimer_read(const struct kw_device *dev)
 {
+    if (!KW_DEVICE_IS(TIMER, dev))
+        return 0u;
     return KW_API(dev, struct kw_timer_ops)->read(dev);
 }
 KW_THIN uint32_t kw_hwtimer_get_freq(const struct kw_device *dev)
 {
+    if (!KW_DEVICE_IS(TIMER, dev))
+        return 0u;
     return KW_API(dev, struct kw_timer_ops)->get_freq(dev);
 }
 KW_THIN int kw_hwtimer_set_alarm(const struct kw_device *dev, uint32_t count, kw_hwtimer_cb_t cb, void *arg)
 {
+    KW_DEVICE_REQUIRE(TIMER, dev);
     return KW_API(dev, struct kw_timer_ops)->set_alarm(dev, count, cb, arg);
 }
 KW_THIN int kw_hwtimer_cancel_alarm(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(TIMER, dev);
     return KW_API(dev, struct kw_timer_ops)->cancel_alarm(dev);
 }
 KW_THIN int kw_hwtimer_set_periodic(const struct kw_device *dev, uint32_t period, kw_hwtimer_cb_t cb, void *arg)
 {
+    KW_DEVICE_REQUIRE(TIMER, dev);
     const struct kw_timer_ops *ops = KW_API(dev, struct kw_timer_ops);
 
     return ops->set_periodic != NULL ? ops->set_periodic(dev, period, cb, arg) : KW_ENOTSUP;

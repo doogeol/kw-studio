@@ -2,6 +2,17 @@
  * Partitions on two NOR chips and on a RAM disk. Behind boards/sim/board.dts and tests/drivers/spi/spi.overlay.dts.
  * NOR 칩 두 개와 RAM 디스크에 파티션을 둔다. boards/sim/board.dts와 tests/drivers/spi/spi.overlay.dts 뒤에 적용한다. */
 / {
+	aliases {
+		nor0 = &nor0;
+		nor1 = &nor1;
+		ram0 = &ramdisk0;
+		ram1 = &ramdisk1;
+		ram2 = &ramdisk2;
+	};
+	/* A class with three instances exercises the shared slot resolver.
+	 * 인스턴스가 세 개이면 공통 핸들 검색 함수를 사용한다. */
+	ramdisk1: extra-disk-a { compatible = "kw,ramdisk"; };
+	ramdisk2: extra-disk-b { compatible = "kw,ramdisk"; };
 	ramdisk0: ramdisk {
 		compatible = "kw,ramdisk";
 

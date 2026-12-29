@@ -221,16 +221,16 @@ const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS] = {
 };
 const uint8_t kw_irq_prio[KW_DT_NUM_IRQS] = { 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 2 };
 
-const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES] = {
-    { "i2c0", &kw_dev_i2c0 },
-    { "mmc0", &kw_dev_emmc_dw },
-    { "nor0", &kw_dev_nor0 },
-    { "spmi0", &kw_dev_spmi0 },
-    { "uart0", &kw_dev_uart0 },
-    { "wdt0", &kw_dev_wdt0 },
+const char *const kw_devnames[KW_DT_NUM_DEVNAMES] = {
+    "i2c0",
+    "mmc0",
+    "nor0",
+    "spmi0",
+    "uart0",
+    "wdt0",
 };
-const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES] = {
-    KW_CLASS_I2C, KW_CLASS_MMC, KW_CLASS_FLASH, KW_CLASS_SPMI, KW_CLASS_SERIAL, KW_CLASS_WATCHDOG,
+const uint8_t kw_devname_index[KW_DT_NUM_DEVNAMES] = {
+    3, 5, 8, 10, 1, 2,
 };
 
 const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND] = {

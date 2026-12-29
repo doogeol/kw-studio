@@ -39,6 +39,7 @@ static int emmc_erase_piece(const struct kw_device *dev, uint32_t area, uint32_t
 
 int kw_emmc_erase(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count, uint32_t mode)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     int r;
 
     if (mode != KW_EMMC_ERASE_TRIM && mode != KW_EMMC_ERASE_DISCARD)

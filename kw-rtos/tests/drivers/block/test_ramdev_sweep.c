@@ -5,6 +5,13 @@
  * ramdev 드라이버에서 검사 조건을 깨는 모든 위치와 크기로 요청한다. kw_block_read()와 kw_block_write()는 KW_EINVAL을
  * 반환하거나 지정된 블록만 정확히 복사해야 한다(kw_sweep.h). 테스트 자체 장치를 쓰며 메모리 양쪽에 패턴을 채운 영역을 둔다.
  * 진입 검사 뒤 복사 직전에 한 번 더 검사한다. 여기서는 그 검사를 직접 호출한다. 커널 대역과 스레드 하나를 쓴다. */
+#include "devicetree_generated.h"
+
+/* The one RAM disk under test has guard bytes on both sides.
+ * 이 시험용 RAM 디스크의 양 끝에는 경계 검사 바이트가 있다. */
+extern const struct kw_device disk;
+#undef KW_DT_IS_BLOCK
+#define KW_DT_IS_BLOCK(d) ((d) == &disk)
 #include "../../../drivers/block/ramdev.c"
 #include "kw_stub_kernel.h"
 #include "kw_sweep.h"
@@ -19,7 +26,7 @@ static struct { uint8_t before[FIELD]; struct ramdev_data d; uint8_t after[FIELD
 static uint8_t should[sizeof arena], data[sizeof arena], back[sizeof arena];
 static struct kw_sweep_medium medium = { (const uint8_t *)&arena, should, sizeof arena, NULL, 0, 0 };
 static struct kw_devstate state;
-static const struct kw_device disk = { &ramdev_api, NULL, &arena.d, &state, &kw_drv_ramdev };
+const struct kw_device disk = { &ramdev_api, NULL, &arena.d, &state, &kw_drv_ramdev };
 
 static int request(int write, uint32_t block, uint32_t count)
 {

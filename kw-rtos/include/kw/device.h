@@ -227,8 +227,8 @@ extern const void *const kw_api_none[KW_API_NONE_OPS];
 /* ---- generated tables (devicetree_generated.c) ----------------------------------------------------
  * 생성된 테이블(devicetree_generated.c) */
 /**
- * \~english @brief One alias of the devicetree, for kw_dev_find(): 8 bytes.
- * \~korean  @brief kw_dev_find()에서 쓰는 devicetree 별칭 하나로 크기는 8바이트다.
+ * \~english @brief A name and device pointer for existing callers. The generated registry stores separate names and indices.
+ * \~korean  @brief 기존 호출자가 쓰는 이름과 장치 포인터 쌍이다. 생성된 장치 목록은 이름과 인덱스를 분리해 저장한다.
  */
 struct kw_devname {
     const char *name;
@@ -315,15 +315,15 @@ KW_THIN int kw_dev_is_ready(const struct kw_device *dev);
  */
 KW_THIN int kw_dev_error(const struct kw_device *dev);
 #ifndef KW_MODULE_BUILD
-KW_THIN uint32_t kw_dev_state(const struct kw_device *dev) { return dev->state->state; }
-KW_THIN int kw_dev_is_ready(const struct kw_device *dev) { return dev->state->state == KW_DEV_READY; }
+KW_THIN uint32_t kw_dev_state(const struct kw_device *dev) { return dev != NULL ? dev->state->state : KW_DEV_UNBOUND; }
+KW_THIN int kw_dev_is_ready(const struct kw_device *dev) { return dev != NULL && dev->state->state == KW_DEV_READY; }
 KW_THIN int kw_dev_error(const struct kw_device *dev)
 {
     kw_smp_mb();                        /**<
          * \~english @brief the state that the caller has read comes first
          * \~korean  @brief 호출자가 읽은 상태가 먼저다.
          */
-    return dev->state->err;
+    return dev != NULL ? dev->state->err : KW_EINVAL;
 }
 #endif
 
@@ -336,6 +336,16 @@ KW_THIN int kw_dev_error(const struct kw_device *dev)
  *           코드는 생성된 심볼을 쓰고 모듈은 시작할 때 한 번 호출한다. 어떤 실행 문맥에서도 호출할 수 있다.
  */
 const struct kw_device *kw_dev_find_class(const char *name, uint32_t class_id);
+/**
+ * \~english @brief One-based device slot for a typed handle. Zero means no match. Valid only in this firmware image.
+ * \~korean  @brief 타입별 핸들에 쓰는 1부터 시작하는 장치 번호다. 일치하는 장치가 없으면 0이다. 현재 이미지 안에서만 쓴다.
+ */
+uint8_t kw_dev_find_slot(const char *name, uint32_t class_id);
+/**
+ * \~english @brief Resolve a slot after checking its range and class. Returns NULL for an invalid slot or class.
+ * \~korean  @brief 번호의 범위와 장치 종류를 검사한 뒤 포인터를 얻는다. 범위나 종류가 틀리면 NULL을 반환한다.
+ */
+const struct kw_device *kw_dev_resolve_slot(uint32_t slot, uint32_t class_id);
 /**
  * \~english @brief The same for a device of any class.
  * \~korean  @brief 클래스에 관계없이 같은 방법으로 장치를 찾는다.
@@ -382,14 +392,16 @@ extern const char __kwm_self[];         /**<
  * \~english @brief Takes a reference: until kw_dev_put() the driver of the device cannot be unregistered, so its module stays
  *           loaded.
  *           For the user of a device that a loadable driver may serve: once before its first class call. The device can still be
- *           suspended: calls then answer KW_ENODEV. KW_OK; KW_ENODEV: the device is not ready, or waits for its driver; KW_EBUSY:
+ *           suspended. Returns KW_OK on success, KW_EINVAL for an unregistered pointer in a populated registry,
+ *           KW_ENODEV for an empty registry or a device that is waiting for its driver or not ready, KW_EBUSY when
  *           255 references exist; KW_ENOMEM, only in the code of a module: modules hold 8 references already. The references of
  *           the firmware are only counted. Those of a module are noted under it, whatever thread or handler runs its code, and
  *           its unload gives back what it has forgotten. Any context.
  * \~korean  @brief 참조를 얻는다.
  *           kw_dev_put() 전에는 장치 드라이버를 등록 해제할 수 없어 해당 모듈이 로드된 채로 남는다. 동적 로드 드라이버가 맡을 수
  *           있는 장치는 첫 클래스 함수 호출 전에 한 번 호출한다. 장치는 여전히 일시 중지될 수 있고 이때 클래스 함수는 KW_ENODEV를
- *           반환한다. 성공하면 KW_OK, 장치가 준비되지 않았거나 드라이버를 기다리면 KW_ENODEV, 이미 참조가 255개면 KW_EBUSY다.
+ *           반환한다. 성공하면 KW_OK다. 장치 목록에 없는 포인터는 KW_EINVAL, 목록이 비었거나 장치가 준비되지 않았으면
+ *           KW_ENODEV, 이미 참조가 255개면 KW_EBUSY다.
  *           모듈 코드에서만 모듈들이 이미 참조 8개를 보유하면 KW_ENOMEM이다. 펌웨어의 참조는 수만 센다. 모듈의 참조는 코드를
  *           실행한 스레드나 핸들러와 관계없이 해당 모듈에 기록하며 미처 돌려주지 못한 참조는 언로드 때 반환한다. 어떤 실행
  *           문맥에서도 호출할 수 있다.
@@ -585,6 +597,18 @@ const void *kw_dev_api(const struct kw_device *dev);
 #else
 #define KW_API(dev, type) ((const type *)(dev)->api)
 #endif
+
+/* Use on a parameter, before the first access to its fields. Modules call the same checks in the firmware.
+ * 장치 필드를 처음 읽기 전에 매개변수를 검사한다. 모듈은 펌웨어에서 동일한 검사를 거친다. */
+#if defined(KW_DT_HAS_REGISTRY) && !defined(KW_MODULE_BUILD)
+#include <devicetree_generated.h>
+#define KW_DEVICE_IS(kind, dev) KW_DT_IS_##kind(dev)
+#else
+/* A stand-alone driver can be built without a board or a device registry.
+ * 보드나 장치 목록 없이 독립 드라이버를 빌드할 수도 있다. */
+#define KW_DEVICE_IS(kind, dev) ((dev) != NULL)
+#endif
+#define KW_DEVICE_REQUIRE(kind, dev) do { if (!KW_DEVICE_IS(kind, dev)) return KW_EINVAL; } while (0)
 
 #endif /* KW_CFG_DRIVER_MODEL / KW_CFG_DRIVER_MODEL 설정 */
 

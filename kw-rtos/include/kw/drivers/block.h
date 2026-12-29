@@ -84,18 +84,22 @@ KW_THIN int kw_block_sync(const struct kw_device *dev);
  */
 KW_THIN int kw_block_read(const struct kw_device *dev, uint32_t block, void *buf, uint32_t count)
 {
+    KW_DEVICE_REQUIRE(BLOCK, dev);
     return KW_API(dev, struct kw_block_ops)->read(dev, block, buf, count);
 }
 KW_THIN int kw_block_write(const struct kw_device *dev, uint32_t block, const void *buf, uint32_t count)
 {
+    KW_DEVICE_REQUIRE(BLOCK, dev);
     return KW_API(dev, struct kw_block_ops)->write(dev, block, buf, count);
 }
 KW_THIN int kw_block_geometry(const struct kw_device *dev, struct kw_storage_geometry *g)
 {
+    KW_DEVICE_REQUIRE(BLOCK, dev);
     return KW_API(dev, struct kw_block_ops)->geometry(dev, g);
 }
 KW_THIN int kw_block_sync(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(BLOCK, dev);
     const struct kw_block_ops *ops = KW_API(dev, struct kw_block_ops);
 
     return ops->sync != NULL ? ops->sync(dev) : KW_OK;

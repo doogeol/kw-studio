@@ -138,18 +138,23 @@ KW_THIN int kw_clkdev_set_rate(const struct kw_device *dev, uint32_t id, uint32_
 #ifndef KW_MODULE_BUILD
 KW_THIN int kw_clkdev_enable(const struct kw_device *dev, uint32_t id)
 {
+    KW_DEVICE_REQUIRE(CLOCK, dev);
     return KW_API(dev, struct kw_clock_ops)->enable(dev, id);
 }
 KW_THIN int kw_clkdev_disable(const struct kw_device *dev, uint32_t id)
 {
+    KW_DEVICE_REQUIRE(CLOCK, dev);
     return KW_API(dev, struct kw_clock_ops)->disable(dev, id);
 }
 KW_THIN uint32_t kw_clkdev_get_rate(const struct kw_device *dev, uint32_t id)
 {
+    if (!KW_DEVICE_IS(CLOCK, dev))
+        return 0u;
     return KW_API(dev, struct kw_clock_ops)->get_rate(dev, id);
 }
 KW_THIN int kw_clkdev_set_rate(const struct kw_device *dev, uint32_t id, uint32_t hz)
 {
+    KW_DEVICE_REQUIRE(CLOCK, dev);
     const struct kw_clock_ops *ops = KW_API(dev, struct kw_clock_ops);
 
     return ops->set_rate != NULL ? ops->set_rate(dev, id, hz) : KW_ENOTSUP;
@@ -164,13 +169,21 @@ KW_THIN int kw_clkdev_set_rate(const struct kw_device *dev, uint32_t id, uint32_
  *           clk->id는 속도(Hz)이며 0이면 장치에 클록이 없다.
  */
 
+/* Share the checked path between clients of a controller. Fixed clocks need no clock core.
+ * 컨트롤러를 쓰는 드라이버는 검사 경로를 공유한다. 고정 클록에는 클록 코어가 필요 없다. */
+#if defined(KW_DT_CLASS_CLOCK) && KW_DT_CLASS_CLOCK > 0 && !defined(KW_MODULE_BUILD)
+#define KW_CLK_CLIENT inline
+#else
+#define KW_CLK_CLIENT static inline
+#endif
+
 /**
  * \~english @brief Switches the clock on (counted).
  *           KW_OK, always for a fixed clock; else as kw_clkdev_enable(). Any context.
  * \~korean  @brief 클록을 켜고 횟수를 센다.
  *           고정 클록이면 항상 KW_OK, 아니면 kw_clkdev_enable()과 같다. 어느 문맥에서나 호출한다.
  */
-static inline int kw_clk_enable(const struct kw_clk_ref *clk)
+KW_CLK_CLIENT int kw_clk_enable(const struct kw_clk_ref *clk)
 {
     return clk->dev == NULL ? KW_OK : kw_clkdev_enable(clk->dev, clk->id);
 }
@@ -181,7 +194,7 @@ static inline int kw_clk_enable(const struct kw_clk_ref *clk)
  * \~korean  @brief kw_clk_enable() 한 번을 취소한다.
  *           고정 클록이면 항상 KW_OK, 아니면 kw_clkdev_disable()과 같다. 어느 문맥에서나 호출한다.
  */
-static inline int kw_clk_disable(const struct kw_clk_ref *clk)
+KW_CLK_CLIENT int kw_clk_disable(const struct kw_clk_ref *clk)
 {
     return clk->dev == NULL ? KW_OK : kw_clkdev_disable(clk->dev, clk->id);
 }
@@ -192,7 +205,7 @@ static inline int kw_clk_disable(const struct kw_clk_ref *clk)
  * \~korean  @brief 현재 속도(Hz)를 반환한다.
  *           0이면 알 수 없거나 장치에 클록이 없다. 어느 문맥에서나 호출한다.
  */
-static inline uint32_t kw_clk_get_rate(const struct kw_clk_ref *clk)
+KW_CLK_CLIENT uint32_t kw_clk_get_rate(const struct kw_clk_ref *clk)
 {
     return clk->dev == NULL ? clk->id : kw_clkdev_get_rate(clk->dev, clk->id);
 }
@@ -204,12 +217,14 @@ static inline uint32_t kw_clk_get_rate(const struct kw_clk_ref *clk)
  *           고정 클록은 hz가 그 속도와 같으면 KW_OK, 다르면 KW_ENOTSUP이다. 나머지는 kw_clkdev_set_rate()와 같다. 어느 문맥에서나
  *           호출한다.
  */
-static inline int kw_clk_set_rate(const struct kw_clk_ref *clk, uint32_t hz)
+KW_CLK_CLIENT int kw_clk_set_rate(const struct kw_clk_ref *clk, uint32_t hz)
 {
     if (clk->dev == NULL)
         return hz == clk->id ? KW_OK : KW_ENOTSUP;
     return kw_clkdev_set_rate(clk->dev, clk->id, hz);
 }
+
+#undef KW_CLK_CLIENT
 
 /* ---- drivers in loadable modules ------------------------------------------------------------------
  * 동적으로 로드하는 모듈의 드라이버 */

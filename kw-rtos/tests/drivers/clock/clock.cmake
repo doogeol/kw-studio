@@ -6,14 +6,14 @@ set(dir ${CMAKE_CURRENT_SOURCE_DIR})
 # On the stand-in of the kernel: one host thread, faults and interrupts at exact places.
 # 커널 대역에서는 호스트 스레드 하나로 정확한 위치에 오류와 인터럽트를 발생시킨다.
 set(stub VARIANTS c01 COMPONENTS arch soc DTS full)
-set(cases ${stub} SOURCES test_clock.c clock_cases.c ${models}/clk_reg_model.c ${KW_TEST_STUB_KERNEL}
+set(cases ${stub} EXTRA_DEVICE clock SOURCES test_clock.c clock_cases.c ${models}/clk_reg_model.c ${KW_TEST_STUB_KERNEL}
     DT_OVERLAYS ${dir}/clock.overlay.dts ${dir}/loadable.overlay.dts DT_MODULES clkmod CONFIG KW_CFG_DRIVER_MODULES=1)
 kw_add_host_test(drivers_clock ${cases})
 
 # On the kernel: the same cases, and threads on several cores.
 # 커널에서는 같은 케이스와 여러 코어에 걸친 스레드를 시험한다.
 kw_add_host_test(drivers_clock_kernel VARIANTS c01 c02 c04 c04t c02-swlock
-  SOURCES test_clock_kernel.c clock_cases.c ${models}/clk_reg_model.c ${KW_TEST_POOL}
+  EXTRA_DEVICE clock SOURCES test_clock_kernel.c clock_cases.c ${models}/clk_reg_model.c ${KW_TEST_POOL}
   COMPONENTS kernel work arch arch_kernel arch_common soc
   DTS full DT_OVERLAYS ${dir}/clock.overlay.dts)
 

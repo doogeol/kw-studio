@@ -132,6 +132,7 @@ static int dma_free(const struct kw_device *dev, uint32_t chan, struct kw_dma_ch
 int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
                    void (*done)(void *arg, int status), void *arg)
 {
+    KW_DEVICE_REQUIRE(DMA, dev);
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
     uint32_t key;
@@ -169,6 +170,7 @@ int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
 
 int kw_dma_release(const struct kw_device *dev, uint32_t chan)
 {
+    KW_DEVICE_REQUIRE(DMA, dev);
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
     uint32_t key;
@@ -188,6 +190,8 @@ int kw_dma_release(const struct kw_device *dev, uint32_t chan)
 
 uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want)
 {
+    if (!KW_DEVICE_IS(DMA, dev))
+        return 0u;
     const struct kw_dma_ctlr *c = dev->data;
     uint32_t b = 128u;
 
@@ -416,6 +420,7 @@ static DMA_RUN_INLINE int dma_run(const struct kw_device *dev, uint32_t chan, co
 
 int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
 {
+    KW_DEVICE_REQUIRE(DMA, dev);
 #if KW_DT_DMA_CLOSED > 0
     /* The driver reads the addresses again behind every check, also behind its own. They are ours from here on: a handler or another
      * core that changes *x meanwhile changes nothing.
@@ -448,6 +453,7 @@ int kw_dma_start_owner(const struct kw_device *dev, uint32_t chan, const struct 
 
 int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
+    KW_DEVICE_REQUIRE(DMA, dev);
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
     uint32_t key, n = 0u;
@@ -464,6 +470,7 @@ int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 
 int kw_dma_status(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
+    KW_DEVICE_REQUIRE(DMA, dev);
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
     uint32_t key, n = 0u;
@@ -487,6 +494,7 @@ int kw_dma_status(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 
 int kw_dma_poll(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(DMA, dev);
     struct kw_dma_ctlr *c = dev->data;
     uint32_t key, late;
     int r;
@@ -514,6 +522,7 @@ int kw_dma_poll(const struct kw_device *dev)
 
 int kw_dma_wait(const struct kw_device *dev, uint32_t chan, uint32_t timeout_us)
 {
+    KW_DEVICE_REQUIRE(DMA, dev);
     uint32_t left = 0u;
     int r;
 

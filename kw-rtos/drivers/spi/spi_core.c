@@ -56,7 +56,7 @@ void kw_spi_bus_unlock(const struct kw_device *dev) { kw_drv_mutex_unlock(&((str
  * 상태를 두 번 확인한다. probe가 실행된 적 없는 컨트롤러의 데이터는 0이며 초기화하지 않은 mutex를 기다리면 안 되므로 락을 잡기
  * 전에 확인한다. 락을 잡은 뒤에도 확인한다. 드라이버 코어는 같은 락을 잡는 suspend와 remove를 호출하기 전에 상태를 바꾸므로
  * 여기서 확인한 상태는 락을 놓을 때까지 유효하다. */
-int kw_spi_lock(const struct kw_device *bus)
+static int spi_lock_ready(const struct kw_device *bus)
 {
     struct kw_spi_bus *b = bus->data;
     int r;
@@ -72,11 +72,19 @@ int kw_spi_lock(const struct kw_device *bus)
     }
     return KW_OK;
 }
+
+int kw_spi_lock(const struct kw_device *bus)
+{
+    KW_DEVICE_REQUIRE(SPI, bus);
+    return spi_lock_ready(bus);
+}
 KW_EXPORT(spi, kw_spi_lock);
 
 void kw_spi_unlock(const struct kw_device *bus)
 {
-    kw_drv_mutex_unlock(&((struct kw_spi_bus *)bus->data)->lock);
+    if (!KW_DEVICE_IS(SPI, bus))
+        return;
+    kw_spi_bus_unlock(bus);
 }
 KW_EXPORT(spi, kw_spi_unlock);
 
@@ -105,6 +113,7 @@ int kw_spi_is_mine(const struct kw_device *bus) { return spi_is_mine(bus, kw_thr
  * 가리키면 컨트롤러로 넘기기 전에 여기서 거부한다. */
 static int spi_entry(const struct kw_device *bus, const struct kw_spi_config *cfg)
 {
+    KW_DEVICE_REQUIRE(SPI, bus);
 #if KW_DT_SPI_FLASH_CS > 0
     if (!KW_GUARD_CHECK(SPI_ENTRY, (kw_dt_spi_flash_cs(bus) >> (cfg->cs & 7u) & 1u) == 0u))
         return KW_EPERM;
@@ -215,10 +224,10 @@ int kw_spi_transfer(const struct kw_device *bus, const struct kw_spi_config *cfg
     int r = spi_check(bus, cfg, bufs, n);
 
     if (r == KW_OK)
-        r = kw_spi_lock(bus);
+        r = spi_lock_ready(bus);
     if (r == KW_OK) {
         r = spi_ctlr_transfer(bus, cfg, bufs, n);
-        kw_spi_unlock(bus);
+        kw_spi_bus_unlock(bus);
     }
     return r;
 }
@@ -293,10 +302,10 @@ int kw_spi_mem(const struct kw_device *bus, const struct kw_spi_config *cfg, con
     int r = spi_mem_check(bus, cfg, op);
 
     if (r == KW_OK)
-        r = kw_spi_lock(bus);
+        r = spi_lock_ready(bus);
     if (r == KW_OK) {
         r = spi_mem_run(bus, cfg, op);
-        kw_spi_unlock(bus);
+        kw_spi_bus_unlock(bus);
     }
     return r;
 }

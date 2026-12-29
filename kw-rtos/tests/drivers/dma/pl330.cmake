@@ -1,7 +1,7 @@
 # The Arm DMA-330. The areas differ in the build of the hardware, too: bench_pl330.c.
 # Arm DMA-330. 테스트 영역마다 하드웨어 구성도 다르다(bench_pl330.c).
 include(${CMAKE_CURRENT_LIST_DIR}/dma.inc)
-set(pl330 ${dma_suite} bench_pl330.c test_pl330.c ${dma_models}/pl330_model.c ${dma_args})
+set(pl330 EXTRA_DEVICE dma ${dma_suite} bench_pl330.c test_pl330.c ${dma_models}/pl330_model.c ${dma_args})
 set(lines ${CMAKE_CURRENT_LIST_DIR}/pl330.overlay.dts)
 set(combined ${CMAKE_CURRENT_LIST_DIR}/pl330_combined.overlay.dts)
 set(small ${CMAKE_CURRENT_LIST_DIR}/pl330_small.overlay.dts)

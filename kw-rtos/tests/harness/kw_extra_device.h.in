@@ -1,0 +1,16 @@
+/* Test-only manual device, in addition to the devices registered by the board.
+ * 보드에 등록한 장치에 더해 이 시험에만 수동 장치 한 개를 허용한다. */
+#ifndef KW_EXTRA_DEVICE_H
+#define KW_EXTRA_DEVICE_H
+#ifndef __ASSEMBLER__
+#include <devicetree_generated.h>
+
+extern const struct kw_device *const kw_test_extra_device;
+KW_THIN int kw_test_member(const struct kw_device *d)
+{
+    return d == kw_test_extra_device || KW_DT_IS_@extra_class@(d);
+}
+#undef KW_DT_IS_@extra_class@
+#define KW_DT_IS_@extra_class@(d) kw_test_member(d)
+#endif
+#endif

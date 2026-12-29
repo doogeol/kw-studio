@@ -1,7 +1,7 @@
 /* Some calls of paths.c from a loadable program.
  * 로드 가능한 프로그램에서 paths.c의 일부 호출을 실행한다. */
 #include <kw/kw.h>
-#include <kw/device.h>
+#include <kw/typed.h>
 #include <kw/drivers/dma.h>
 #include <kw/drivers/flash.h>
 #include <kw/drivers/serial.h>
@@ -35,6 +35,30 @@ static const struct path rows[] = {
     { "kw_wdt_feed, module",          NULL, run_feed,    NULL },
 };
 
+/* Exercise the exported class checks after the timing samples. Both a
+ * misplaced slot and a raw UART pointer must fail before a driver runs.
+ * 측정 후 실제 모듈에서 핸들과 포인터를 모두 검사한다. UART를 넘기면
+ * 플래시 드라이버에 진입하기 전에 거부해야 한다. */
+static int check_flash(void)
+{
+    kw_flash_t nor = kw_flash_find("nor0");
+    kw_flash_t wrong = { kw_serial_find("uart0").slot };
+    int rc;
+
+    if (kw_flash_unwrap(nor) != flash || !wrong.slot || kw_flash_find("uart0").slot ||
+        kw_flash_bind(nor, uart).slot || kw_flash_bind(nor, flash).slot != nor.slot)
+        return 7;
+    bytes[0] = 0x5a;
+    if (kw_flash_read(wrong, 0, bytes, sizeof bytes) != KW_EINVAL ||
+        kw_flash_read(uart, 0, bytes, sizeof bytes) != KW_EINVAL || bytes[0] != 0x5a)
+        return 8;
+    if (kw_dev_get(nor) != KW_OK)
+        return 9;
+    rc = kw_flash_read(nor, 0x100000u, bytes, sizeof bytes);
+    kw_dev_put(nor);
+    return rc == KW_OK ? 0 : 10;
+}
+
 /* Behind the measurements: what a program can find by dev->api and dev->drv does nothing for it (kw/drivers/dma.h, kw/drivers/spi.h),
  * neither with good addresses nor with a register of the SPI controller nor on the flash itself. 0, or what was not refused.
  * 측정 후 프로그램이 dev->api와 dev->drv로 찾은 함수가 아무 작업도 하지 않는지 확인한다(kw/drivers/dma.h, kw/drivers/spi.h).
@@ -55,7 +79,9 @@ static int jump(uint32_t closed)
         return 6;
     if (dma->drv->probe(dma) != KW_EGUARD || flash->drv->probe(flash) != KW_EGUARD || flash->drv->suspend(flash) != KW_EGUARD)
         return 4;
-    return kw_flash_read(flash, 0x100000u, bytes, 16) == KW_OK ? 0 : 5;
+    if (kw_flash_read(flash, 0x100000u, bytes, 16) != KW_OK)
+        return 5;
+    return check_flash();
 }
 
 int main(int argc, char **argv)

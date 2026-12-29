@@ -147,6 +147,7 @@ void kw_serial_rx_service(const struct kw_device *dev)
 
 int kw_serial_read(const struct kw_device *dev, void *buf, uint32_t len, uint32_t timeout)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     struct kw_serial_port *p = dev->data;
     kw_tick_t deadline = kw_tick_get() + timeout;
     uint32_t got = 0, key, want, again, status;
@@ -224,6 +225,8 @@ KW_EXPORT(serial, kw_serial_read);
 
 uint32_t kw_serial_rx_avail(const struct kw_device *dev)
 {
+    if (!KW_DEVICE_IS(SERIAL, dev))
+        return 0u;
 #if RX_RING
     const struct kw_serial_port *p = dev->data;
 
@@ -284,6 +287,7 @@ static int rx_cb_change(const struct kw_device *dev, kw_serial_rx_cb_t cb, void 
 
 int kw_serial_set_rx_callback(const struct kw_device *dev, kw_serial_rx_cb_t cb, void *arg)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     return rx_cb_change(dev, cb, arg, 0);
 }
 KW_EXPORT(serial, kw_serial_set_rx_callback);
@@ -377,6 +381,7 @@ static void __attribute__((noinline)) write_pause(const struct kw_device *dev)
 
 int kw_serial_write(const struct kw_device *dev, const void *buf, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     struct kw_serial_port *p = dev->data;
     const uint8_t *b = buf;
     uint32_t done = 0, idle = 0, key, want, moved;
@@ -476,6 +481,7 @@ static int write_whole(const struct kw_device *dev, const char *s, uint32_t n)
 
 int kw_serial_write_text(const struct kw_device *dev, const char *buf, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     uint32_t i, from = 0;
     int r = 0;
 
@@ -536,6 +542,8 @@ int kw_serial_write_atomic(const struct kw_device *dev, const void *buf, uint32_
 
 uint32_t kw_serial_write_polled(const struct kw_device *dev, const void *buf, uint32_t len)
 {
+    if (!KW_DEVICE_IS(SERIAL, dev))
+        return 0u;
     struct kw_serial_port *p = dev->data;
     const uint8_t *b = buf;
     uint32_t done = 0, idle = 0, key, n;
@@ -582,6 +590,7 @@ static int tx_empty(const struct kw_device *dev)
 
 int kw_serial_flush(const struct kw_device *dev, uint32_t timeout_ms)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     struct kw_serial_port *p = dev->data;
     uint32_t waited, key;
     int r;
@@ -626,6 +635,7 @@ KW_EXPORT(serial, kw_serial_flush);
  * 설정과 카운터 */
 int kw_serial_configure(const struct kw_device *dev, const struct kw_uart_config *cfg)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     struct kw_serial_port *p = dev->data;
     uint32_t waited, key;
     int r;
@@ -670,6 +680,7 @@ KW_EXPORT(serial, kw_serial_configure);
 
 int kw_serial_get_config(const struct kw_device *dev, struct kw_uart_config *cfg)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     struct kw_serial_port *p = dev->data;
     uint32_t key = kw_drv_spin_lock(&p->lock);
     int r = KW_ENODEV;
@@ -685,6 +696,7 @@ KW_EXPORT(serial, kw_serial_get_config);
 
 int kw_serial_get_stats(const struct kw_device *dev, struct kw_uart_stats *st)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     struct kw_serial_port *p = dev->data;
     uint32_t key = kw_drv_spin_lock(&p->lock);
     int r = KW_ENODEV;

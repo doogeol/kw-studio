@@ -27,6 +27,7 @@ static int put_serial(void *ctx, const char *buf, uint32_t len)
 
 int kw_serial_vprintf(const struct kw_device *dev, const char *fmt, va_list ap)
 {
+    KW_DEVICE_REQUIRE(SERIAL, dev);
     int held = kw_serial_line_lock();
     int n = kw_vprint(put_serial, (void *)(uintptr_t)dev, fmt, ap);
 

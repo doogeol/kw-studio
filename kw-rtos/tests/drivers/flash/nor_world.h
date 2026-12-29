@@ -5,6 +5,14 @@
 #define NOR_WORLD_H
 
 #include "devicetree_generated.h"
+
+/* This fixture has one more flash device, with a different configuration in each test.
+ * 이 테스트에만 매번 설정을 바꾸는 플래시 장치 한 개를 추가한다. */
+extern const struct kw_device nor;
+KW_THIN int nor_world_member(const struct kw_device *d) { return d == &nor || KW_DT_IS_FLASH(d); }
+#undef KW_DT_IS_FLASH
+#define KW_DT_IS_FLASH(d) nor_world_member(d)
+
 #include "flash/spi_nor.h"
 #include "flash/spi_nor_parts.h"
 #include <kw/drivers/flash.h>
@@ -22,7 +30,6 @@ extern uint8_t nor_array[NOR_ARRAY];
 extern struct spi_nor_cfg nor_conf;
 extern struct spi_nor_data nor_priv;
 extern struct kw_devstate nor_state_;
-extern const struct kw_device nor;
 
 /* A fresh world on the kernel stand-in: bus, controllers (probed), a new chip of this part with an erased array, and `nor`
  * on this controller with four lines, 50 MHz, permanent locks allowed and the part named if it shares its ID.

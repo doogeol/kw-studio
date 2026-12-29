@@ -39,7 +39,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat build/headroom.md >>"$GITHUB_STEP_SUMMARY"
 fi
 
-for test in ci_file kwqemu_build kw_doctor kwdt_model qemu_smp kwsize; do
+for test in ci_file kwqemu_build kw_doctor kwdt_model kwdt_golden device_types qemu_smp kwsize; do
     python3 -B "tests/tools/test_$test.py"
 done
 

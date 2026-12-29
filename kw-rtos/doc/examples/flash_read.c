@@ -1,0 +1,38 @@
+/* ref_m3. A NOR offset is measured in bytes. Supply a writable 16-byte buffer.
+ * ref_m3의 NOR 오프셋 단위는 바이트다. 결과를 받을 16바이트 버퍼를 준비한다. */
+#include <kw/typed.h>
+
+static int read16(kw_flash_t flash, uint8_t buf[16])
+{
+    if (flash.slot == 0u)
+        return KW_ENODEV;
+    int rc = kw_dev_get(flash);
+    if (rc != KW_OK)
+        return rc;
+    rc = kw_flash_read(flash, 0x1000u, buf, 16u);
+    kw_dev_put(flash);
+    return rc;
+}
+
+/* Built-in apps and modules. Names of other classes return KW_ENODEV.
+ * 펌웨어에 포함된 앱과 동적 모듈 모두 쓸 수 있다. 다른 종류의 장치 이름에는 KW_ENODEV를 반환한다. */
+int read_named(const char *name, uint8_t buf[16])
+{
+    return read16(kw_flash_find(name), buf);
+}
+
+#ifndef KW_MODULE_BUILD
+/* Built-in app. Substituting KW_HANDLE(UART0) fails to compile.
+ * 펌웨어에 포함된 앱에서 사용한다. KW_HANDLE(UART0)로 바꾸면 컴파일할 수 없다. */
+int read_fixed(uint8_t buf[16])
+{
+    return read16(KW_HANDLE(NOR0), buf);
+}
+
+/* If a runtime selection must name NOR0, even another valid flash must be refused.
+ * 이름으로 받은 장치가 반드시 NOR0여야 한다면 다른 플래시도 거부한다. */
+int read_only_nor0(const char *name, uint8_t buf[16])
+{
+    return read16(kw_flash_bind(KW_HANDLE(NOR0), kw_dev_find(name)), buf);
+}
+#endif

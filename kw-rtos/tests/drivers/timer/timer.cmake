@@ -6,7 +6,7 @@ set(hw ${models}/xtimer_model.c ${models}/clk_reg_model.c ${models}/kw_regfile.c
 
 # On the stand-in of the kernel: one host thread, the counter passes a value at an exact place.
 # 커널 대역에서 호스트 스레드 하나를 사용해 카운터가 정확한 지점에서 지정한 값을 지나도록 한다.
-set(stub VARIANTS c01 COMPONENTS arch soc DTS full SOURCES test_timer.c ${hw} ${KW_TEST_STUB_KERNEL}
+set(stub VARIANTS c01 COMPONENTS arch soc DTS full EXTRA_DEVICE timer SOURCES test_timer.c ${hw} ${KW_TEST_STUB_KERNEL}
     DT_MODULES timmod CONFIG KW_CFG_DRIVER_MODULES=1 KW_CFG_MODULES=1
     DT_OVERLAYS ${dir}/timer.overlay.dts ${dir}/loadable.overlay.dts)
 kw_add_host_test(drivers_timer ${stub})

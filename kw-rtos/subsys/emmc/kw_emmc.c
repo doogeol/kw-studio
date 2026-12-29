@@ -949,6 +949,7 @@ int kw_emmc_detach(const struct kw_device *dev, int park)
  * 다음 두 함수는 내보내지 않는다. 보드 리셋은 펌웨어가 담당한다. */
 int kw_emmc_quiesce(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     struct kw_emmc_card *c = emmc_card(dev);
     int r;
 
@@ -967,6 +968,7 @@ int kw_emmc_quiesce(const struct kw_device *dev)
 
 int kw_emmc_restart(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     struct kw_emmc_card *c = emmc_card(dev);
     int r;
 

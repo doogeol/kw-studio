@@ -18,7 +18,7 @@ foreach(ip sim pl080 pl330 dma250)
   if(NOT DEFINED overlay_${ip})
     set(overlay_${ip} ${ip})
   endif()
-  set(closed_${ip} SOURCES test_dma_closed.c ${KW_TEST_STUB_KERNEL} ${dma_bench} ${on_${ip}} ${dma_args}
+  set(closed_${ip} EXTRA_DEVICE dma SOURCES test_dma_closed.c ${KW_TEST_STUB_KERNEL} ${dma_bench} ${on_${ip}} ${dma_args}
       ${dir}/${overlay_${ip}}.overlay.dts ${dir}/closed.overlay.dts CONFIG KW_CFG_EMMC=1 KW_CFG_DMA_CYCLIC=1 KW_CFG_PL080_LLI=4)
 endforeach()
 

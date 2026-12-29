@@ -43,6 +43,8 @@ static void serial_write(void *ctx, const char *text, uint32_t len)
 
 int kw_shell_serial_io(kw_shell_io_t *io, const struct kw_device *dev)
 {
+    if (io == NULL || !KW_DEVICE_IS(SERIAL, dev))
+        return KW_EINVAL;
     io->getc = serial_getc;
     io->putc = serial_putc;
     io->ctx = (void *)(uintptr_t)dev;   /* the functions above take it as const again / 위 함수들이 다시 const로 받는다. */

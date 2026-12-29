@@ -42,6 +42,7 @@ static int set_marked(const struct kw_device *dev, int (*set)(const struct kw_de
 
 int kw_timer_mod_set_alarm(const struct kw_device *dev, uint32_t count, kw_hwtimer_cb_t cb, void *arg)
 {
+    KW_DEVICE_REQUIRE(TIMER, dev);
     if (cb == NULL)
         return KW_EINVAL;
     return set_marked(dev, KW_API(dev, struct kw_timer_ops)->set_alarm, count, cb, arg);
@@ -50,6 +51,7 @@ KW_EXPORT_AS(timer, kw_hwtimer_set_alarm, kw_timer_mod_set_alarm);
 
 int kw_timer_mod_set_periodic(const struct kw_device *dev, uint32_t period, kw_hwtimer_cb_t cb, void *arg)
 {
+    KW_DEVICE_REQUIRE(TIMER, dev);
     const struct kw_timer_ops *ops = KW_API(dev, struct kw_timer_ops);
 
     if (cb == NULL)

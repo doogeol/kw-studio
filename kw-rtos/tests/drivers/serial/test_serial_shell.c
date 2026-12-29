@@ -40,6 +40,11 @@ void kw_test_boot(void)
     place(&m0, &r, &kw_sim_host_env, KW_DT_UART0_REG_BASE,
           (struct kw_sim_model_cfg){ .irq = { KW_DT_UART0_IRQ }, .param = { 16, 0, 0, 64000000u }, .link = { &uclk_on } }, "uart0");
     CHECK(kw_dev_init(0) == 0);
+    kw_shell_io_t io = { 0 };
+    CHECK(kw_shell_serial_io(NULL, KW_DT_CONSOLE) == KW_EINVAL);
+    CHECK(kw_shell_serial_io(&io, &kw_dev_uclk) == KW_EINVAL);
+    CHECK(kw_shell_serial_io(&io, NULL) == KW_EINVAL);
+    CHECK(io.getc == NULL && io.putc == NULL && io.ctx == NULL);
 }
 
 static void uart_type(const char *text, uint32_t len)

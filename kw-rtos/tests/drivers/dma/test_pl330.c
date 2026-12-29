@@ -53,9 +53,19 @@ static void probe_failed(int error)
 
 /* The controller with other quirks than the node in the devicetree has. For kw_dma_start(): the handler keeps the node.
  * devicetree 노드와 특성이 다른 컨트롤러다. kw_dma_start()에 사용하며 핸들러는 기존 노드를 유지한다. */
-#define WITH_FLAGS(name, bits) \
-    const struct pl330_cfg name##_cfg = { ((const struct pl330_cfg *)DMA->cfg)->res, (uint8_t)(bits) }; \
-    const struct kw_device name = { DMA->api, &name##_cfg, DMA->data, DMA->state, DMA->drv }
+static struct kw_device variant;
+const struct kw_device *const kw_test_extra_device = &variant;
+
+static const struct kw_device *with_flags(uint32_t flags)
+{
+    static struct pl330_cfg cfg;
+
+    cfg = *(const struct pl330_cfg *)DMA->cfg;
+    cfg.flags = (uint8_t)flags;
+    variant = *DMA;
+    variant.cfg = &cfg;
+    return &variant;
+}
 
 /* ---- the programs, byte by byte -----------------------------------------------------------------------------------
  * 프로그램을 바이트 단위로 검사 */
@@ -73,10 +83,7 @@ static void golden(uint32_t ns, uint32_t flags, uint32_t chan, uint32_t req, con
     pl330_budget(M, 0u);                        /* nothing runs: the addresses are only numbers
                                                  * 아무것도 실행하지 않으므로 주소는 숫자일 뿐이다. */
     kw_sim_dma_any(1);
-    {
-        WITH_FLAGS(dev, flags);
-        CHECK(kw_dma_start(&dev, chan, x) == KW_OK);
-    }
+    CHECK(kw_dma_start(with_flags(flags), chan, x) == KW_OK);
     CHECK(memcmp(prog(chan), want, n) == 0);
     CHECK(M->last_go == (chan << 24 | (ns ? 0x00A20000u : 0x00A00000u)) && M->ch[chan].pc == data()->prog_bus + PL330_PROG_BYTES * chan);
     CHECK(kw_dma_stop(DMA, chan, &left) == KW_OK && left == x->len && M->last_kill == (0x00010001u | chan << 8));
@@ -131,7 +138,6 @@ static void transfer(uint32_t flags, uint32_t dir, uint32_t width, uint32_t burs
                              .burst = (uint8_t)burst };
     uint32_t fed = 0u, got = 0u, more = 1u, n, wrong = 0u, i;
     int r;
-    WITH_FLAGS(dev, flags);
 
     if (dir == KW_DMA_DEV_TO_MEM)
         x.src = KW_DT_DMADEV0_REG_BASE + DMADEV_DATA;
@@ -150,7 +156,7 @@ static void transfer(uint32_t flags, uint32_t dir, uint32_t width, uint32_t burs
     kw_dma_sync_for_device(data()->prog_bus, sizeof data()->prog, KW_DMA_TO_DEVICE);
     cb_clear();
     dma_bench_mark();
-    r = kw_dma_start(&dev, chan, &x);
+    r = kw_dma_start(with_flags(flags), chan, &x);
     if (!good || width > dma_bench_caps.max_width) {
         CHECK(r == KW_EINVAL && length(chan) == 0u);
         unmap_both(&b);
@@ -410,9 +416,8 @@ static void test_quirks(void)
     kw_sim_dma_any(1);
     for (flags = 0u; flags < 4u; flags++) {
         const uint8_t *p = prog(RX_CHAN) + 24;
-        WITH_FLAGS(dev, flags);
 
-        CHECK(kw_dma_start(&dev, RX_CHAN, &x) == KW_OK);
+        CHECK(kw_dma_start(with_flags(flags), RX_CHAN, &x) == KW_OK);
         CHECK((p[0] == 0x35u) == ((flags & PL330_F_NO_FLUSHP) == 0u));
         p += p[0] == 0x35u ? 2 : 0;
         CHECK(p[0] == 0x20u && p[2] == ((flags & PL330_F_PERIPH_BURST) != 0u ? 0x32u : 0x30u));

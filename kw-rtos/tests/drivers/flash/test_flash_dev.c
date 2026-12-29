@@ -9,7 +9,6 @@
  * 같은 소스를 실행한다. */
 #include <stdio.h>
 #include <string.h>
-#include <kw/drivers/flash.h>
 #include <kw/guard.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
