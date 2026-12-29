@@ -1,7 +1,5 @@
 /* kw-rtos, RV32: what an image needs besides its reset code and what needs no kernel: the handler stacks and a delay.
- * Never compiled for the target: a compiler front end has checked it.
- * kw-rtos RV32 이미지에서 리셋 코드 외에 필요하고 커널 없이 쓰는 핸들러 스택과 지연이다. 타깃용으로 컴파일한 적은 없으며
- * 컴파일러 프런트엔드로 검사했다. */
+ * kw-rtos RV32 이미지에서 리셋 코드 외에 필요하고 커널 없이 쓰는 핸들러 스택과 지연이다. */
 #include <kw/kw_arch.h>
 
 /* Core c uses the bytes from its top, kw_arch_hstack[c] + KW_CFG_HANDLER_STACK_SIZE, downwards. The linker script

@@ -1,8 +1,7 @@
 /* kw-rtos: RISC-V (RV32, machine mode) half of kw/kw_arch.h, which includes it and describes every function and constant
  * that the kernel uses. Here: how a RISC-V hart does it, and what the files of arch/riscv share.
  *
- * NEVER ASSEMBLED, NEVER RUN: no compiler for this CPU was at hand. The C code has passed a compiler front end, the
- * assembly text an interpreter (tests/emu/test_riscv.py).
+ * Experimental port. The reference images build with RV32IMC GCC. Hardware validation is still required.
  *
  * Everything runs in machine mode. tp points to the record of the hart (struct kw_rv_hart) from the start code on; gp is
  * never loaded and nothing may be addressed through it. Threads and the handlers of a hart have separate stacks, but the

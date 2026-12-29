@@ -189,6 +189,11 @@ SECTIONS
     .ARM.attributes 0 : { KEEP(*(.ARM.attributes)) }
 #ifdef __riscv
     .riscv.attributes 0 : { KEEP(*(.riscv.attributes)) }
+    /* RISC-V ld can create empty relocation sections for relaxed text.
+     * Keep orphan checks strict and reject any runtime relocation.
+     * RISC-V ld가 코드 최적화 중 빈 재배치 섹션을 만들 수 있다. 실행 시 재배치는 허용하지 않는다. */
+    .rela.dyn 0 (INFO) : { *(.rela.text .rela.text.*) }
+    ASSERT(SIZEOF(.rela.dyn) == 0, "firmware must not require runtime text relocation")
 #endif
     .debug_info 0 : { *(.debug_info .gnu.linkonce.wi.*) }  .debug_abbrev 0 : { *(.debug_abbrev) }
     .debug_line 0 : { *(.debug_line .debug_line.* .debug_line_end) }  .debug_frame 0 : { *(.debug_frame) }

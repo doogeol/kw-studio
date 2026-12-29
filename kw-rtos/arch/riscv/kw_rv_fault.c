@@ -1,7 +1,5 @@
 /* kw-rtos, RV32: collects the fault record, removes a killed thread, names the cause and prints it. See kw/kw_fault.h.
- * Never compiled for the target: a compiler front end has checked it.
- * kw-rtos RV32에서 폴트 기록을 수집하고 강제 종료된 스레드를 제거하며 원인을 식별해 출력한다. kw/kw_fault.h를 참고한다.
- * 타깃용으로 컴파일한 적은 없으며 컴파일러 프런트엔드로 검사했다. */
+ * kw-rtos RV32에서 폴트 기록을 수집하고 강제 종료된 스레드를 제거하며 원인을 식별해 출력한다. kw/kw_fault.h를 참고한다. */
 #include "kw_internal.h"
 #include <kw/kw_fault.h>
 

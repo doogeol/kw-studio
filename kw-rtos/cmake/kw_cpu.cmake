@@ -64,8 +64,9 @@ macro(kw_cpu_select kind)
   kw_cpu_row(cortex-m7fd   ARCH arm   TOOLCHAIN arm-none-eabi COMPATIBLE arm,cortex-m7 ISA v7m-fp MULTILIB thumb/v7e-m+dp/hard
              FLAGS -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16     ATTRS 6=13 7=77 9=2 10=8 !27 28=1
              MACROS __ARM_ARCH_7EM__ __ARM_FP=14 __ARM_PCS_VFP)
-  kw_cpu_row(rv32imc       ARCH riscv TOOLCHAIN riscv COMPATIBLE riscv ISA none            # MULTILIB: not verified, no compiler here
-      # MULTILIB는 이곳에 컴파일러가 없어 검증하지 못했다.
+  kw_cpu_row(rv32imc       ARCH riscv TOOLCHAIN riscv COMPATIBLE riscv ISA none
+      # xPack GCC 15.2 selects rv32imc/ilp32. Layouts vary among toolchains.
+      # xPack GCC 15.2는 rv32imc/ilp32를 선택한다. 경로는 도구 모음마다 다르다.
              FLAGS -march=rv32imc_zicsr_zifencei -mabi=ilp32
              MACROS __riscv __riscv_xlen=32 __riscv_compressed !__riscv_atomic)
   if(NOT DEFINED KW_ARCH)

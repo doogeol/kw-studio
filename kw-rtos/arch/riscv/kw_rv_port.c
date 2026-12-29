@@ -1,7 +1,5 @@
 /* kw-rtos, RV32 machine mode: first context of a thread, start of a core, trap dispatcher, CLINT timer, idle, time.
- * Never compiled for the target: a compiler front end has checked it.
- * kw-rtos RV32 머신 모드에서 스레드 초기 문맥, 코어 시작, 트랩 분배, CLINT 타이머, 유휴 상태, 시간을 처리한다. 타깃용으로
- * 컴파일한 적은 없으며 컴파일러 프런트엔드로 검사했다. */
+ * kw-rtos RV32 머신 모드에서 스레드 초기 문맥, 코어 시작, 트랩 분배, CLINT 타이머, 유휴 상태, 시간을 처리한다. */
 #include <stddef.h>
 #include "kw_internal.h"
 #if KW_CFG_LOG_LEVEL > 0 && KW_CFG_TICKLESS

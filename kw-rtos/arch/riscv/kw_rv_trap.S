@@ -1,7 +1,7 @@
 /* kw-rtos, RV32: the one trap entry and exit, with the context switch; the step from boot code to the idle thread; entry of
- * a released core. NEVER ASSEMBLED, NEVER RUN on a CPU: tests/emu/test_riscv.py interprets the text.
+ * a released core. tests/emu/test_riscv.py interprets the text.
  * kw-rtos RV32의 단일 트랩 진입과 복귀, 문맥 전환, 부팅 코드에서 유휴 스레드로의 전환, 대기 해제된 코어의 진입을 처리한다.
- * 어셈블한 적도 CPU에서 실행한 적도 없다. tests/emu/test_riscv.py가 텍스트를 해석한다. */
+ * tests/emu/test_riscv.py가 텍스트를 해석한다. */
 #include <kw/kw_arch.h>
 
     .macro frame op                     # \op = sw or lw: every register but sp, gp, tp and t0 / \op는 sw 또는 lw다. sp, gp, tp, t0을 제외한 모든 레지스터가 대상이다.
