@@ -7,7 +7,7 @@
  */
 #ifndef KW_DRIVERS_SERIAL_H
 #define KW_DRIVERS_SERIAL_H
-#include <kw/device.h>
+#include <kw/class.h>
 
 struct kw_uart_ops {
     void (*init)(const struct kw_device *dev);          /**<
@@ -28,8 +28,23 @@ struct kw_uart_ops {
          * \~korean  @brief 마지막 바이트의 정지 비트가 나가고 FIFO와 시프트 레지스터가 비면 반환한다.
          */
 };
-KW_INLINE void kw_uart_init(const struct kw_device *dev) { KW_API(dev, struct kw_uart_ops)->init(dev); }
-KW_INLINE void kw_uart_putc(const struct kw_device *dev, uint32_t c) { KW_API(dev, struct kw_uart_ops)->putc(dev, c); }
-KW_INLINE int  kw_uart_getc(const struct kw_device *dev, uint32_t ms) { return KW_API(dev, struct kw_uart_ops)->getc(dev, ms); }
-KW_INLINE void kw_uart_flush(const struct kw_device *dev) { KW_API(dev, struct kw_uart_ops)->flush(dev); }
+KW_INLINE void kw_uart_init(const struct kw_device *dev)
+{
+    if (kw_dev_is(dev, KW_CLASS_SERIAL))
+        KW_API(dev, struct kw_uart_ops)->init(dev);
+}
+KW_INLINE void kw_uart_putc(const struct kw_device *dev, uint32_t c)
+{
+    if (kw_dev_is(dev, KW_CLASS_SERIAL))
+        KW_API(dev, struct kw_uart_ops)->putc(dev, c);
+}
+KW_INLINE int kw_uart_getc(const struct kw_device *dev, uint32_t ms)
+{
+    return kw_dev_is(dev, KW_CLASS_SERIAL) ? KW_API(dev, struct kw_uart_ops)->getc(dev, ms) : -1;
+}
+KW_INLINE void kw_uart_flush(const struct kw_device *dev)
+{
+    if (kw_dev_is(dev, KW_CLASS_SERIAL))
+        KW_API(dev, struct kw_uart_ops)->flush(dev);
+}
 #endif

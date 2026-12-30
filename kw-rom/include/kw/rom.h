@@ -1,27 +1,16 @@
 /**
  * @file
- * \~english @brief kw-rom: the one header of the ROM code (BL0): the hooks of SoC and board with their defaults, and every
- *           function that crosses a file.
- *           Every C file includes it first.
- * \~korean  @brief kw-rom의 ROM 코드(BL0)가 쓰는 단일 헤더다.
- *           SoC와 보드의 훅, 기본값, 파일 간에 호출하는 모든 함수를 담는다. 모든 C 파일이 이 헤더부터 포함한다.
+ * \~english @brief Core 0 boot policy, image checks and hand-off.
+ * \~korean  @brief 0번 코어에서 수행하는 부팅 정책, 이미지 검사와 제어권 전달을 담당한다.
  */
 #ifndef KW_ROM_H
 #define KW_ROM_H
-#include <stddef.h>
-#include <stdint.h>
-#include <devicetree_generated.h>       /* numbers of SoC and board, KW_DT_*: scripts/kwdtgen.py
-                                         * SoC와 보드의 수치 KW_DT_*는 scripts/kwdtgen.py에서 만든다. */
-#include <kw_levels.h>                  /* comments: a new file of SoC or board builds this again: cmake/kw_dts.cmake
-                                         * 주석을 참고한다. SoC나 보드 파일이 새로 생기면 cmake/kw_dts.cmake가 다시 빌드한다. */
-#include <kw_soc.h>                     /* hook functions; the include path decides which files these are: cmake/kw_chain.cmake
-                                         * 훅 함수의 파일은 include 경로가 정한다(cmake/kw_chain.cmake). */
-#include <kw_board.h>
-#include <kw/reg.h>
+#include <kw/driver.h>
 #include <kw/boot_share.h>
+#include <kw/block.h>
+#include <kw/storage.h>
+#include <kw/stream.h>
 #include <kw/arch.h>
-#include <kw/drivers/watchdog.h>        /* every loop that can wait longer than 1 ms calls kw_wdt_feed()
-                                         * 1 ms 넘게 기다릴 수 있는 모든 루프가 kw_wdt_feed()를 호출한다. */
 
 #ifdef KW_HOST_TEST
 void     host_fail_signal(void);        /**<
@@ -75,12 +64,6 @@ void     host_fail_signal(void);        /**<
 #ifndef soc_reset_reason
 #define soc_reset_reason()     0u
 #endif
-#ifndef soc_emmc_clock_on
-#define soc_emmc_clock_on()    ((void)0)
-#endif
-#ifndef soc_emmc_glue
-#define soc_emmc_glue()        ((void)0)
-#endif
 #ifndef soc_stream_allowed
 #define soc_stream_allowed()   1
 #endif
@@ -116,41 +99,12 @@ void     host_fail_signal(void);        /**<
  */
 
 /**
- * \~english @brief 1 = the n units from start on lie inside [0, limit).
- *           Nothing is added, so nothing can wrap.
- * \~korean  @brief start부터 n개 단위가 [0, limit) 안에 있으면 1이다.
- *           덧셈을 하지 않아 값이 넘쳐 돌아갈 일이 없다.
- */
-static inline int span_ok(uint32_t start, uint32_t n, uint32_t limit)
-{
-    return start <= limit && n <= limit - start;
-}
-/**
- * \~english @brief A function of one file that the host tests call directly too: a check behind another check is reached in no
- *           other way.
- * \~korean  @brief 한 파일 안에서만 쓰지만 호스트 테스트에서도 직접 호출하는 함수다.
- *           그래야만 앞선 검사에 가려진 다음 검사에 도달할 수 있다.
- */
-#ifdef KW_HOST_TEST
-#define KW_HOST_STATIC
-#else
-#define KW_HOST_STATIC static
-#endif
-
-/**
  * \~english @brief CRC-32 (IEEE 802.3, as zlib) of len bytes at p; len may be 0.
  *           Serves the watchdog every 4 KiB.
  * \~korean  @brief p부터 len바이트의 CRC-32(IEEE 802.3, zlib과 같음)를 구한다.
  *           len은 0이어도 된다. 4 KiB마다 watchdog을 갱신한다.
  */
 uint32_t kw_crc32(const void *p, uint32_t len);
-/**
- * \~english @brief Waits at least ms milliseconds at the reset clock and at most twice as long (KW_DT_LOOP_CYCLES); serves the
- *           watchdog once per millisecond.
- * \~korean  @brief 리셋 클록에서 최소 ms밀리초, 최대 그 두 배만큼 기다린다(KW_DT_LOOP_CYCLES).
- *           1 ms마다 watchdog을 갱신한다.
- */
-void kw_delay_ms(uint32_t ms);
 #ifdef KW_HOST_TEST
 #include <string.h>                     /* the build machine's own memcpy / 빌드 머신 자체의 memcpy */
 #else
@@ -194,54 +148,4 @@ extern uint32_t rom_req;                /**<
      * \~korean  @brief 이번 시작 요청의 비트 15:0(계약 5.3)이다.
      *           0이면 요청이 없다.
      */
-extern uint8_t rom_blk[512] __attribute__((aligned(4)));     /**<
-     * \~english @brief the one block buffer: a header block, then a state block
-     * \~korean  @brief 하나뿐인 블록 버퍼다.
-     *           헤더 블록을 담은 뒤 상태 블록을 담는다.
-     */
-
-/**
- * \~english @brief Medium layer (rom_medium.c).
- * \~korean  @brief 매체 계층(rom_medium.c).
- */
-int  medium_open(uint32_t medium);      /**<
-     * \~english @brief KW_MEDIUM_*: start it from reset; -1 absent, dead or not built in
-     * \~korean  @brief KW_MEDIUM_* 매체를 리셋부터 시작한다.
-     *           없거나 응답하지 않거나 빌드에 빠졌으면 -1이다.
-     */
-/**
- * \~english @brief Reads n blocks of 512 bytes from block blk of a slot (1..4; 0 = the stream) to dst (word aligned).
- *           blk counts from the first block of the slot. The stream reads forward only. -1 without any access when a block lies
- *           outside of the slot.
- * \~korean  @brief slot(1..4, 0은 스트림)의 블록 blk부터 512바이트 블록 n개를 워드 경계에 맞춘 dst로 읽는다.
- *           blk는 slot의 첫 블록부터 센다. 스트림은 앞으로만 읽는다. 블록이 slot 범위를 벗어나면 접근 없이 -1을 반환한다.
- */
-int  medium_read(uint32_t slot, uint32_t blk, uint32_t n, uint8_t *dst);
-/**
- * \~english @brief 1: this NOR shows the header h of the slot a second time, half of the slots further on, so it is smaller than
- *           they are; or it could not be asked.
- *           0: not so, and every medium that is no NOR. Overwrites rom_blk.
- * \~korean  @brief NOR에서 전체 slot 영역의 절반만큼 뒤에 slot 헤더 h가 다시 보이면 NOR가 slot 영역보다 작으므로 1이다.
- *           확인할 수 없어도 1이다. 그 밖의 경우와 NOR가 아닌 매체는 0이다. rom_blk를 덮어쓴다.
- */
-int  medium_repeats(uint32_t slot, const struct kw_img_hdr *h);
-void medium_close(void);                /**<
-     * \~english @brief before the jump: eMMC CMD0; stream: sends 'K' and lets it leave the line
-     * \~korean  @brief 점프 전에 eMMC에는 CMD0을 보내고 스트림에는 'K'를 보낸 뒤 회선으로 나갈 때까지 기다린다.
-     */
-
-/**
- * \~english @brief Recovery stream (stream.c) on the UART that the board names as KW_DEV_RECOVERY_UART.
- * \~korean  @brief 보드가 KW_DEV_RECOVERY_UART로 지정한 UART의 복구 스트림(stream.c)이다.
- */
-void stream_open(void);                 /**<
-     * \~english @brief UART on
-     * \~korean  @brief UART를 켠다.
-     */
-/**
- * \~english @brief Block blk of the stream, asked for with '?'; blocks before it are received and dropped.
- * \~korean  @brief '?'로 요청한 스트림의 블록 blk다.
- *           앞선 블록은 받아서 버린다.
- */
-int  stream_read(uint32_t blk, uint8_t *dst);
 #endif

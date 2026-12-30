@@ -5,7 +5,7 @@
  * kw-rom 테스트 전용으로 가상 레지스터를 쓰는 "watchdog" 클래스 드라이버다. 실제 IP를 알 수 없어 참조 칩에는 watchdog이 없다.
  * 이 파일 옆의 devicetree 오버레이가 테스트 대상 칩에 장치를 추가한다. ROM이 제때 watchdog을 갱신할 수 있으며 새 드라이버에는
  * 소스, 바인딩, 노드만 필요함을 보여 준다. 장치 모델은 tests/emu/devices.py의 Watchdog 클래스다. */
-#include <kw/rom.h>
+#include <kw/driver.h>
 #include <kw/drivers/watchdog.h>
 
 enum { FEED = 0x00, RUN = 0x04 };       /* a write to FEED serves it; a write of n to RUN starts it with n seconds, a read

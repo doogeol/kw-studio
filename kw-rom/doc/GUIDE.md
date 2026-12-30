@@ -27,12 +27,12 @@ In this order; each file begins with what it is for.
 
 | Minutes | File | Look for |
 |---|---|---|
-| 10 | `include/kw/rom.h` | the hooks with their defaults, every function that crosses a file; `boot_share.h` beside it has the contract numbers and the two structures |
+| 10 | `include/kw/rom.h` | boot policy and the hook contracts; `boot_share.h` beside it has the contract numbers and the two structures |
 | 5 | `subsys/boot/rom_main.c` | the main loop; `request_take()`; the end record |
 | 15 | `subsys/boot/rom_image.c` | `hdr_check()`: the checks in the order of their reject codes; `rom_boot_pair()`: order of the two copies; `start()` |
-| 5 | `subsys/boot/rom_medium.c` | which block of which medium a slot is |
+| 5 | `include/kw/block.h`, `subsys/storage/rom_medium.c` | which block of which medium a slot is |
 | 5 | [drivers.md](drivers.md), "The model"; `include/kw/device.h`; `build/<preset>/gen/devicetree_generated.c` of any build | what a device is, and how a call finds its driver |
-| 10 | `drivers/mmc/mmc_core.c`, then `drivers/mmc/dw_mshc.c` or `drivers/mmc/dwcmshc.c` | one recovery for every error; every wait has a bound |
+| 10 | `subsys/emmc/mmc_core.c`, then `drivers/mmc/dw_mshc.c` or `drivers/mmc/dwcmshc.c` | one recovery for every error; every wait has a bound |
 | 5 | `drivers/flash/spi_nor.c`, `subsys/stream/stream.c` | the flash finds its bus in `dev->cfg`; the stream names a role, not a driver |
 | 10 | `arch/arm/kw_arm_start.S`, `arch/arm/rom.ld.in` | parking, relay, the RAM the ROM may use |
 
@@ -67,7 +67,7 @@ the media, `kw_board.h` names hooks. Since a ROM is frozen with its chip, a "boa
 will ever carry the chip; whatever differs between boards must be read from a strap. A build is chosen by the board alone.
 
 **A hook** is named in `kw_soc.h` by a macro of its own name, `#define soc_early_init() mychip_early_init()`, and defined in a C file
-that `soc.cmake` lists in `KW_SOC_SOURCES`. A hook that is not named gets the default of `include/kw/rom.h`. A board does the same in
+that `soc.cmake` lists in `KW_SOC_SOURCES`. A hook that is not named gets the default in `include/kw/driver.h` or `include/kw/rom.h`. A board does the same in
 `kw_board.h` and `KW_BOARD_SOURCES`.
 
 **`sim.py`** beside the hooks tells the emulator tests what the hooks find there: `devices(rig)` maps the registers they use,
@@ -90,7 +90,9 @@ is absent.
 **On this computer** (`tests/subsys`, `tests/drivers`): the unchanged C files with models of all devices;
 `tests/harness/harness.h` is the place to begin.
 This is where selection, limits, errors at every command and media faults are tested in large numbers. The hooks of the chip are
-replaced by those of the harness, which counts their calls.
+replaced by those of the harness, which counts their calls. T14 exercises the registered devices and all 256 handle
+values for each class. T15 checks failed opens, slot ownership, close and reopen. The compiler must also reject
+mismatched handles and operation tables in `tools.handles`.
 
 **Machine code** (`tests/emu`): the finished `rom.elf` on a Cortex-M0 emulator. One script by hand, which prints a line per case:
 
@@ -292,7 +294,7 @@ For a chip or a board that stays:
 
        cat >> tests/CMakeLists.txt <<'END'
        kw_host_rom(rom_xy100 xy100_evb ENV)
-       kw_host_tests(xy100 rom_xy100 T2 T3 T4 T5 T6 T7 T8 T9 T10)
+       kw_host_tests(xy100 rom_xy100 T2 T3 T4 T5 T6 T7 T8 T9 T10 T12 T13 T14 T15)
        END
        cmake --preset host-make && cmake --build --preset host-make
        ctest --preset host-make -R 'xy100|devicetree'
@@ -340,7 +342,20 @@ settings, environment variables. One limit: build in a real path. Through a symb
 
 ## 8 RISC-V
 
-`arch/riscv/`, `soc/kwref_rv32/` and `cmake/toolchain/riscv.cmake` follow the same contract, but no RISC-V assembler and no emulator was at
-hand: the files were **never assembled and never run**. Before any use: assemble, link, review against contract 5.4 and 7,
-and test on a model of the core. No RISC-V ROM may be frozen before that. Two things only are checked in the text (`tools.programs`,
-`RiscvDraft`): a trap sets `sp` before it enters C, and the flags allow no access relative to `gp`, which nothing sets.
+The `ref_rv32` draft assembles and links with xPack `riscv-none-elf-gcc` 15.2.0 using the prefix expected by
+`cmake/toolchain/riscv.cmake`. The instruction check on the ELF passed. The build still stops in the size check.
+These are bytes before and after moving storage, eMMC and the UART protocol into subsystems.
+
+| Part | Before | After | Budget |
+|---|---:|---:|---:|
+| vectors | 512 | 512 | 192 |
+| image | 1,030 | 1,030 | 1,024 |
+| medium layer | 622 | 630 | 512 |
+| eMMC device | 918 | 970 | 768 |
+| SPI NOR | 414 | 436 | 320 |
+| stream | 186 | 264 | 192 |
+
+The first five parts were already over budget. The stream now includes the reply and flush paths. The total
+rose from 5,080 to 5,208 bytes. The common budgets have been kept. No boot has been verified on a RISC-V core.
+Do not freeze a RISC-V ROM before all size checks, review against contract 5.4 and 7 and testing on a core model.
+The source checks (`tools.programs`, `RiscvDraft`) cover the trap's stack setup and the flags for access relative to `gp`.

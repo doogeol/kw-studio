@@ -108,7 +108,7 @@ endfunction()
 # 결정한다. 부팅 흐름, 라이브러리, 장치에 필요한 코드, 기반부터 파생까지 SoC와 보드, 장치 객체 순이다. 장치는 트리 순서로 두고
 # 항상 고정 목록을 쓰며 glob은 쓰지 않는다.
 function(kw_sources result out)
-    set(files subsys/boot/rom_main.c subsys/boot/rom_image.c subsys/boot/rom_medium.c)
+    set(files subsys/boot/rom_main.c subsys/boot/rom_image.c subsys/storage/rom_medium.c)
     if(${out}_DT_BOOT_STREAM)
         list(APPEND files subsys/stream/stream.c)       # it names the UART, so it cannot be built for a board without one
                                                         # UART를 참조하므로 UART가 없는 보드용으로는 빌드할 수 없다

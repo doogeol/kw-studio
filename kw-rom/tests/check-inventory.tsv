@@ -658,3 +658,25 @@ m7-dw	tools.programs	RiscvDraft.test_trap_has_a_stack	pass
 m7-dw	tools.programs	RiscvDraft.test_no_global_pointer	pass
 m7-dw	tools.build_checks	Code.test_barriers	pass
 m7-dw	tools.build_checks	Numbers.test_code_ram_up_to_2_gib	pass
+host	host.dw.T14	T14	257 cases, 0 failed, 0 starts
+host	host.sdhci.T14	T14	257 cases, 0 failed, 0 starts
+host	host.derived.T14	T14	257 cases, 0 failed, 0 starts
+host	host.lean.T14	T14	257 cases, 0 failed, 0 starts
+host	host.moved.T14	T14	257 cases, 0 failed, 0 starts
+host	host.moved_sdhci.T14	T14	257 cases, 0 failed, 0 starts
+host	host.dw.T15	T15	6 cases, 0 failed, 0 starts
+host	host.sdhci.T15	T15	6 cases, 0 failed, 0 starts
+host	host.derived.T15	T15	4 cases, 0 failed, 0 starts
+host	host.lean.T15	T15	3 cases, 0 failed, 0 starts
+host	host.moved.T15	T15	6 cases, 0 failed, 0 starts
+host	host.moved_sdhci.T15	T15	6 cases, 0 failed, 0 starts
+ref_m3	qemu.T14	-	257 cases, 0 failed, 0 starts
+ref_m3	qemu.T15	-	6 cases, 0 failed, 0 starts
+ref_m4f	qemu.T14	-	257 cases, 0 failed, 0 starts
+ref_m4f	qemu.T15	-	6 cases, 0 failed, 0 starts
+ref_m7f	qemu.T14	-	257 cases, 0 failed, 0 starts
+ref_m7f	qemu.T15	-	6 cases, 0 failed, 0 starts
+host	tools.handles	Handles.test_class_calls	OK
+host	tools.handles	Handles.test_roles	OK
+host	tools.kwdtgen	Generator.test_device_handles	OK
+host	tools.handles	Handles.test_driver_table	OK

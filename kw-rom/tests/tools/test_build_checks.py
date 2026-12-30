@@ -172,7 +172,7 @@ class Linkage(unittest.TestCase):
                 symbols = [line.split()[-1] for line in out.splitlines() if ' g ' in line]
                 found += len(symbols)
                 for symbol in symbols:
-                    self.assertTrue(symbol == source + '_api' or symbol.startswith('kw_mmc_') and source == 'mmc_core',
+                    self.assertTrue(symbol == source + '_api',
                                     '%s has the global name %s' % (source, symbol))
         self.assertGreater(found, 0)
 
@@ -262,7 +262,7 @@ class Names(Tree):
         self.assertEqual(self.names(), '')
 
     def test_name(self):
-        self.change('drivers/flash/spi_nor.c', '#include <kw/rom.h>', '#include <kw/rom.h>\n/* only on kwref_arm */')
+        self.change('drivers/flash/spi_nor.c', '#include <kw/driver.h>', '#include <kw/driver.h>\n/* only on kwref_arm */')
         self.assertIn('contains the name "kwref_arm"', self.names())
 
     def test_name_in_build(self):
@@ -270,20 +270,36 @@ class Names(Tree):
         self.assertIn('contains the name "kwref_arm_s"', self.names())
 
     def test_identity(self):
-        for code in ('if (KW_DT_CHIP_ID == 0x4B01) kw_spi_init(c->bus);', 'if (board_id() >\n        1u) kw_spi_init(c->bus);',
-                     'if (SHARE->rom != 1u) kw_spi_init(c->bus);', 'switch (KW_DT_ROM_VERSION) { default: break; }'):
+        for code in ('if (KW_DT_CHIP_ID == 0x4B01) kw_spi_init(bus);', 'if (board_id() >\n        1u) kw_spi_init(bus);',
+                     'if (SHARE->rom != 1u) kw_spi_init(bus);', 'switch (KW_DT_ROM_VERSION) { default: break; }'):
             with self.subTest(code=code):
                 self.tearDown()
                 self.setUp()
-                self.change('drivers/flash/spi_nor.c', '    kw_spi_init(c->bus);', '    ' + code)
+                self.change('drivers/flash/spi_nor.c', '    kw_spi_init(bus);', '    ' + code)
                 self.assertIn('drivers/flash/spi_nor.c:', self.names())
 
     def test_identity_preprocessor(self):
-        self.change('drivers/flash/spi_nor.c', '#include <kw/rom.h>', '#include <kw/rom.h>\n#if KW_DT_CHIP_ID > 5\n#endif')
+        self.change('drivers/flash/spi_nor.c', '#include <kw/driver.h>', '#include <kw/driver.h>\n#if KW_DT_CHIP_ID > 5\n#endif')
         self.assertIn('compares an identity', self.names())
 
+    def test_layers(self):
+        for path, header in (('drivers/spi/xspi.c', 'kw/rom.h'),
+                             ('drivers/serial/xuart.c', 'kw/storage.h'),
+                             ('drivers/mmc/dw_mshc.c', 'kw/block.h'),
+                             ('subsys/storage/rom_medium.c', 'kw/rom.h'),
+                             ('subsys/emmc/mmc_core.c', 'kw/rom.h'),
+                             ('subsys/stream/stream.c', 'kw/rom.h'),
+                             ('subsys/stream/stream.c', 'kw/storage.h'),
+                             ('include/kw/typed.h', 'kw/rom.h'),
+                             ('subsys/boot/rom_main.c', 'kw/drivers/serial.h')):
+            with self.subTest(path=path, header=header):
+                injected = '#include <' + header + '>\n#include'
+                self.change(path, '#include', injected)
+                self.assertIn(path + ': layer', self.names())
+                self.change(path, injected, '#include')
+
     def test_quoted_include(self):
-        self.change('include/kw/rom.h', '#include <kw_soc.h>', '#include "kw_soc.h"')
+        self.change('include/kw/driver.h', '#include <kw_soc.h>', '#include "kw_soc.h"')
         self.assertIn('angle brackets', self.names())
 
     def test_quoted_facts(self):
@@ -317,7 +333,7 @@ class Names(Tree):
         self.assertEqual(check_names.device_labels([
             '/ { ram: memory@0 { reg = <0 4>; }; soc: soc { a: x@0 { b: y@0 { }; }; }; };', '&b { c: z { }; };\n&ram { d: z { }; };',
             '&soc { e: v@1 { kw,f = <1>; }; }; &g { h: w { }; };']), {'a', 'b', 'c', 'e'})
-        for path, text in (('drivers/mmc/mmc_core.c', 'KW_DT_EMMC0_POWER_MS'), ('subsys/boot/rom_main.c', 'KW_DT_UART0_BASE'),
+        for path, text in (('subsys/emmc/mmc_core.c', 'KW_DT_EMMC0_POWER_MS'), ('subsys/boot/rom_main.c', 'KW_DT_UART0_BASE'),
                            ('include/kw/reg.h', 'KW_DT_SPI0_BASE'), ('lib/libc/string.c', 'KW_DT_EMMC0_PWR'),
                            ('arch/arm/kw_arm_start.S', 'KW_DT_STRAP_BASE')):
             with self.subTest(file=path):
@@ -379,7 +395,7 @@ class Media(Tree):
                 self.assertIn('not one of the commands', self.media())
 
     def test_emmc_hidden(self):
-        self.change('drivers/mmc/mmc_core.c', 'KW_MMC_CMD0, 0, 0)', '24u, 0, 0)')
+        self.change('subsys/emmc/mmc_core.c', 'KW_MMC_CMD0, 0, 0)', '24u, 0, 0)')
         self.assertIn('not a command of the class', self.media())
 
     def test_emmc_index(self):
@@ -412,7 +428,7 @@ class Media(Tree):
             with self.subTest(code=code):
                 self.tearDown()
                 self.setUp()
-                self.change('drivers/mmc/mmc_core.c', '    kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0);', '    ' + code)
+                self.change('subsys/emmc/mmc_core.c', '    kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0);', '    ' + code)
                 self.assertIn('through the functions of its class header', self.media())
 
     def test_command_past_the_class(self):
@@ -422,14 +438,14 @@ class Media(Tree):
             with open(os.path.join(self.root, path), 'a') as f:
                 f.write(code + '\n')
         for path, code, text in (
-                ('subsys/boot/rom_medium.c', 'int evil(void) { return dw_mshc_api.cmd(KW_DEV_BOOT_MMC, 24u | 0x2740u, 0, 0); }',
+                ('subsys/storage/rom_medium.c', 'int evil(void) { return dw_mshc_api.cmd(KW_DEV_BOOT_MMC, 24u | 0x2740u, 0, 0); }',
                  '"dw_mshc_api"'),
                 ('drivers/flash/spi_nor.c', 'void evil(void) { xspi_api.cs(b, 1); xspi_api.xfer(b, 0x06); xspi_api.cs(b, 0); }',
                  '"xspi_api"'),
                 ('lib/utils/kw_crc.c', 'extern const struct kw_mmc_ops dw_mshc_api;', '"struct kw_mmc_ops"'),
-                ('drivers/mmc/mmc_core.c', 'int evil(const struct kw_mmc_ops *o) { return o->cmd(dev, 24u, 0, 0); }',
+                ('subsys/emmc/mmc_core.c', 'int evil(const struct kw_mmc_ops *o) { return o->cmd(dev, 24u, 0, 0); }',
                  '"struct kw_mmc_ops"'),
-                ('drivers/mmc/mmc_core.c', 'const void *evil(void) { return kw_dev_emmc0 . api; }', '". api"'),
+                ('subsys/emmc/mmc_core.c', 'const void *evil(void) { return kw_dev_emmc0 . api; }', '". api"'),
                 ('drivers/mmc/dw_mshc.h', '#define EVIL(dev) KW_API(dev, struct kw_mmc_ops)', '"KW_API"'),
                 ('drivers/mmc/dw_mshc.c', 'int evil(void) { return dw_mshc_cmd(dev, 24u | 0x2740u, 0, 0); }', 'dw_mshc_cmd() takes any'),
                 ('drivers/mmc/dwcmshc.c', 'int evil(void) { return (dwcmshc_cmd)(dev, 0x183A0000u, 0, 0); }', 'dwcmshc_cmd() takes any'),
@@ -441,7 +457,7 @@ class Media(Tree):
                 self.assertIn('%s: %s' % (path, text), self.media())
 
     def test_nor_op(self):
-        self.change('drivers/flash/spi_nor.c', 'op(c->bus, 0x99);', 'op(c->bus, 0x99);\n    op(c->bus, 0x06);')
+        self.change('drivers/flash/spi_nor.c', 'op(bus, 0x99);', 'op(bus, 0x99);\n    op(bus, 0x06);')
         self.assertIn('opcode 0x06', self.media())
 
     def test_nor_opcodes(self):
@@ -451,16 +467,16 @@ class Media(Tree):
                 self.assertEqual(len(errors), int(opcode not in (0x03, 0x05, 0x66, 0x99, 0xAB)))
 
     def test_nor_first_byte(self):
-        self.change('drivers/flash/spi_nor.c', 'kw_spi_xfer(c->bus, 0x03);', 'kw_spi_xfer(c->bus, 0x20);')
+        self.change('drivers/flash/spi_nor.c', 'kw_spi_xfer(bus, 0x03)', 'kw_spi_xfer(bus, 0x20)')
         self.assertIn('opcode 0x20', self.media())
 
     def test_nor_hidden(self):
-        self.change('drivers/flash/spi_nor.c', 'kw_spi_xfer(c->bus, 0x03);', 'kw_spi_xfer(c->bus, len);')
+        self.change('drivers/flash/spi_nor.c', 'kw_spi_xfer(bus, 0x03)', 'kw_spi_xfer(bus, n)')
         self.assertIn('no plain number', self.media())
 
     def test_nor_other_bus(self):
         """An opcode that is sent to something else does not count as the one behind the chip select."""
-        for old, new in (('kw_spi_xfer(c->bus, 0x03);', 'kw_spi_xfer(other, 0x03);'), ('op(c->bus, 0x99);', 'op(other, 0x99);')):
+        for old, new in (('kw_spi_xfer(bus, 0x03)', 'kw_spi_xfer(other, 0x03)'), ('op(bus, 0x99);', 'op(other, 0x99);')):
             with self.subTest(new=new):
                 self.tearDown()
                 self.setUp()
@@ -469,12 +485,12 @@ class Media(Tree):
 
     def test_nor_elsewhere(self):
         """Not only the driver of the flash is looked at."""
-        self.change('subsys/boot/rom_medium.c', '    return -1;\n', '    kw_spi_cs(bus, 1);\n    kw_spi_xfer(bus, 0x06);\n'
+        self.change('subsys/storage/rom_medium.c', '    return -1;\n', '    kw_spi_cs(bus, 1);\n    kw_spi_xfer(bus, 0x06);\n'
                                                                     '    kw_spi_cs(bus, 0);\n    return -1;\n')
-        self.assertIn('subsys/boot/rom_medium.c: opcode 0x06', self.media())
+        self.assertIn('subsys/storage/rom_medium.c: opcode 0x06', self.media())
 
     def test_nor_select(self):
-        self.change('drivers/flash/spi_nor.c', '    kw_spi_cs(c->bus, 0);\n    return in', '    return in')
+        self.change('drivers/flash/spi_nor.c', '    kw_spi_cs(bus, 0);\n    return result', '    return result')
         self.assertIn('for each, a plain 0', self.media())
 
 

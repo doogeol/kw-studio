@@ -62,7 +62,7 @@ function(kw_host_tests name library)
     add_executable(host_${name} harness/main.c harness/bus.c harness/mkimg.c harness/reference.c
         models/model_emmc.c models/model_${host}.c models/model_nor.c models/model_uart.c models/model_wdt.c
         subsys/test_vectors.c subsys/test_select.c subsys/test_image.c subsys/test_flow.c subsys/test_stream.c
-        subsys/test_hook.c subsys/test_guard.c drivers/test_emmc.c drivers/test_nor.c drivers/test_wdt.c)
+        subsys/test_hook.c subsys/test_guard.c drivers/test_emmc.c drivers/test_nor.c drivers/test_wdt.c drivers/test_device.c)
     target_include_directories(host_${name} PRIVATE harness)
     set_target_properties(host_${name} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_link_libraries(host_${name} PRIVATE ${library})
@@ -85,16 +85,16 @@ kw_host_rom(rom_dw_user ref_m0 ENV OVERLAYS user.overlay)       # the same with 
 kw_host_rom(rom_sdhci ref_m0_h ENV)             # DWC_mshc
                                                 # DWC_mshc 호스트
 kw_host_rom(rom_sdhci_user ref_m0_h ENV OVERLAYS user.overlay)
-kw_host_tests(dw rom_dw T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T12 T13)
+kw_host_tests(dw rom_dw T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T12 T13 T14 T15)
 kw_host_tests(dw_user rom_dw_user T4 T6 T8 T10 T12 T13)
-kw_host_tests(sdhci rom_sdhci T2 T4 T6 T10 T12)
+kw_host_tests(sdhci rom_sdhci T2 T4 T6 T10 T12 T14 T15)
 kw_host_tests(sdhci_user rom_sdhci_user T4 T6 T12)
 
 # Derivatives: a chip with other addresses and less RAM on a board without eMMC; a silicon revision with an erratum.
 # 파생 구성으로 eMMC 없는 보드에 주소가 다르고 RAM이 적은 칩을 쓰는 경우와 정오표가 있는 실리콘 리비전을 검사한다.
 kw_host_rom(rom_derived ref_m0_s_n ENV)
 kw_host_rom(rom_rev ref_m0_r2 ENV)
-kw_host_tests(derived rom_derived T2 T3 T4 T5 T7 T8 T9 T12 T13)
+kw_host_tests(derived rom_derived T2 T3 T4 T5 T7 T8 T9 T12 T13 T14 T15)
 kw_host_tests(rev rom_rev T6)
 
 kw_host_rom(rom_clock ref_m0 SOC kwref_arm_t ENV)       # the same as "dw" at another reset clock
@@ -105,8 +105,8 @@ kw_host_tests(clock rom_clock T4 T7)
 # 모든 장치에 다른 수치를 쓴다. 드라이버는 devicetree에서 값을 가져오며 자체 값은 두지 않는다.
 kw_host_rom(rom_moved ref_m0 ENV OVERLAYS moved.overlay)
 kw_host_rom(rom_moved_sdhci ref_m0_h ENV OVERLAYS moved_sdhci.overlay)
-kw_host_tests(moved rom_moved T4 T8)
-kw_host_tests(moved_sdhci rom_moved_sdhci T4)
+kw_host_tests(moved rom_moved T4 T8 T14 T15)
+kw_host_tests(moved_sdhci rom_moved_sdhci T4 T14 T15)
 
 # ROMs with something added or left out.
 # 일부 기능을 넣거나 뺀 ROM이다.
@@ -117,7 +117,7 @@ kw_host_rom(rom_lean ref_m0 ENV OVERLAYS lean.overlay)  # eMMC only
 kw_host_rom(rom_hooks ref_m0 ENV OVERLAYS large_ram.overlay DEFINES KW_TEST_CHECK_HOOKS)        # signature check, floor
     # 서명 검사와 버전 하한
 kw_host_tests(plain rom_plain T1 T4 T6 T7)
-kw_host_tests(lean rom_lean T3 T4 T6 T12)
+kw_host_tests(lean rom_lean T3 T4 T6 T12 T14 T15)
 kw_host_tests(hooks rom_hooks T3 T9 T11)
 
 # The guards of the storage code, each one taken out in turn: tools/test_guard_mutants.py. A file for each of host_dw and

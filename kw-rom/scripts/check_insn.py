@@ -161,7 +161,7 @@ def check_nor(name, text):
     """The first byte behind every "chip select active", also through the helper op(bus, code), whose callers are looked at
     instead of its body. Returns (findings, number of opcodes found)."""
     text, errors, places = strip_comments(text), [], []
-    helper = re.search(r'^static void op\(const struct kw_device \*bus, uint32_t code\)\n\{.*?^\}', text, flags=re.S | re.M)
+    helper = re.search(r'^static uint32_t op\(const struct kw_device \*bus, uint32_t code\)\n\{.*?^\}', text, flags=re.S | re.M)
     inside = helper.span() if helper else (0, 0)
     for at, args in calls(text, 'op'):
         if not inside[0] < at < inside[1]:                          # else it is the head of its definition

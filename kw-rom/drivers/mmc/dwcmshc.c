@@ -4,7 +4,7 @@
  * kw-rom의 eMMC 호스트 Synopsys DWC_mshc(SDHCI 레지스터 세트)다. 폴링, 데이터 라인 하나와 단일 블록을 쓰며 DMA는 쓰지 않는다.
  * 폴링할 때도 INT_STS_EN을 쓰기 전에는 상태 비트가 래치되지 않는다. 명령이 실패하면 CMD와 DAT 라인을 리셋한다. IP의 벤더
  * 영역과 카드 감지 입력은 SoC마다 다르다(soc_emmc_glue() 참고). */
-#include <kw/rom.h>
+#include <kw/driver.h>
 #include <kw/drivers/mmc.h>
 #include "dwcmshc.h"
 

@@ -18,7 +18,8 @@ usage: check_names.py [--root DIR]        (DIR = the project, default: the paren
     given. These numbers are for the hooks of SoC and board and for the tests.
  7. Every function table of a driver, const struct kw_<class>_ops <driver>_api, names every member that its class has: the
     functions of the class do not ask, so an empty slot would be a jump to address 0. The compiler does not warn.
- 8. No __DATE__, __TIME__, __TIMESTAMP__, __FILE__ or __BASE_FILE__: they would put the date or a path into the ROM.
+ 8. Drivers depend on the hardware interface only. Boot policy gets storage and serial I/O through subsystems.
+ 9. No __DATE__, __TIME__, __TIMESTAMP__, __FILE__ or __BASE_FILE__: they would put the date or a path into the ROM.
 
 Exit code 1 with one line per finding."""
 import argparse
@@ -168,6 +169,25 @@ def check_tables(path, text, classes):
     return errors
 
 
+def check_layers(path, text):
+    headers = re.findall(r'^\s*#\s*include\s*[<"]kw/([^>"]+)[>"]', strip_comments(text), re.M)
+    driver = path.startswith(('drivers/', 'include/kw/drivers/')) or path == 'include/kw/driver.h'
+    protocol = path.startswith(('subsys/emmc/', 'subsys/stream/')) or path in ('include/kw/emmc.h', 'include/kw/stream.h')
+    subsystem = protocol or path.startswith('subsys/storage/') or path in (
+        'include/kw/storage.h', 'include/kw/block.h', 'include/kw/typed.h', 'include/kw/class.h')
+    errors = []
+    for header in headers:
+        if driver and header in ('rom.h', 'storage.h', 'stream.h', 'emmc.h', 'typed.h', 'block.h'):
+            errors.append('%s: layer violation: a driver includes kw/%s' % (path, header))
+        if subsystem and header == 'rom.h':
+            errors.append('%s: layer violation: a subsystem includes boot policy' % path)
+        if protocol and header == 'storage.h':
+            errors.append('%s: layer violation: a protocol includes slot selection' % path)
+        if path.startswith('subsys/boot/') and (header.startswith('drivers/') or header in ('emmc.h', 'typed.h')):
+            errors.append('%s: layer violation: use storage.h or stream.h instead of kw/%s' % (path, header))
+    return errors
+
+
 def check(root):
     errors = []
     names = subdirs(root, 'soc') + subdirs(root, 'boards')
@@ -185,7 +205,7 @@ def check(root):
     one_device, classes = device_facts(root), members_of_classes(root)
     for path in common:
         text = read(os.path.join(root, path))
-        errors += check_identity(path, text) + check_tables(path, text, classes)
+        errors += check_identity(path, text) + check_tables(path, text, classes) + check_layers(path, text)
         for m in one_device.finditer(strip_comments(text)):
             errors.append('%s:%d: %s is a number of one device: take it from the cfg of the device'
                           % (path, line_of(text, m.start()), m[0]))
