@@ -7,7 +7,7 @@
  * 않는다. 다음 단계에서 리셋값으로 FIFO 깊이를 읽을 수 있도록 FIFOTH에는 전혀 쓰지 않는다. 채워진 개수만큼 FIFO를 비우며
  * FIFO가 가득 차면 컨트롤러가 카드 클럭을 멈추므로 데이터가 유실되지 않는다. SoC만 리셋되면 장치가 클럭 에지를 받을 때까지
  * DAT0을 낮게 유지할 수 있다. 따라서 명령 응답을 받기 전에는 busy 해제를 기다리지 않는다. */
-#include <kw/rom.h>
+#include <kw/driver.h>
 #include <kw/drivers/mmc.h>
 #include "dw_mshc.h"
 

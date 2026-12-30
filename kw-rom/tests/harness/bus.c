@@ -111,6 +111,7 @@ void t_wdt_feed(void)
     if (now - last_kick > run.kick_gap)
         run.kick_gap = now - last_kick;
     last_kick = now;
+    run.feeds++;
     wdt_service();
     if (delay_left) {                   /* in a delay: one millisecond until the next call
                                          * 지연 중에는 다음 호출까지 1밀리초다 */

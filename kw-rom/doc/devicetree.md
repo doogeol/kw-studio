@@ -7,10 +7,14 @@ ROM itself never reads a devicetree: it sees constants.
 | File in `build/<preset>/gen/` | Content |
 |---|---|
 | `devicetree_facts.h` | one `#define KW_DT_...` per number, for C, assembly and the linker script |
-| `devicetree_generated.h`, `.c` | configuration structures, one device object for each enabled device, the roles `KW_DEV_...` |
+| `devicetree_generated.h`, `.c` | configuration structures, checked API declarations, typed slots, one object per enabled device and roles `KW_DEV_...` |
 | `devicetree_generated.cmake` | the driver sources of these devices, the files that were read, numbers the build needs |
 | `commands.txt` | the two commands that made them |
 | `kw_levels.h` | the files of SoC, board and their bases, as comments: a new one builds every object again |
+
+Each enabled driver node has a slot from 1 to 255. Slot zero denotes absence. Upper-case labels form the
+names accepted by KW_HANDLE alongside BOOT_MMC, BOOT_FLASH, RECOVERY_UART and WATCHDOG. Keep these names
+unique after conversion to upper case. ABSENT is reserved. A slot applies to the current build only.
 
 A device that the board does not enable has no object, and its driver is not compiled. How the code uses the objects:
 [drivers.md](drivers.md). How to describe a new chip or board: [GUIDE.md](GUIDE.md), section 5.
@@ -82,4 +86,4 @@ driver and no `status`.
 | E15 | a memory region or an enabled device is empty, not aligned to 4, goes beyond 32 bits or overlaps another; the name of a node says another address than its `reg` |
 | E16 | no cpu, wrong numbers, or a cpu that is not the one `soc.cmake` tells the compiler; `kw,cpu-accept` without the kind of this cpu or with one it cannot execute; a Cortex-M0 without `kw,vector-relay` |
 | E17 | something to delete does not exist |
-| E18 | a binding file is wrong, or two numbers would have one name |
+| E18 | invalid binding or class, duplicate name, reserved label or more than 255 enabled devices |

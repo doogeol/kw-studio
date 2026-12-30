@@ -18,8 +18,8 @@ alone. After a tape-out neither the clause nor the code can change for the chips
 | 2.5 state record | reads word 0 (confirm) only | `examine()` |
 | 2.3 check 0x18 | twice: in `hdr_check()`, and by itself in `load()` just before RAM is written | `subsys/boot/rom_image.c` |
 | 3 slot sizes | no read leaves its slot, and no address outside of the slots is sent: guards R2 and R3 of `README.md` | `medium_read()`; `kw_mmc_read()`, `kw_flash_read()` |
-| 3 places | `slot_blk[]`; boot areas: slots 1 and 3 in area 1, 2 and 4 in area 2 | `medium_read()` in `subsys/boot/rom_medium.c` |
-| 3.1 eMMC | identification (twice for a byte-addressed device, with a test of its addresses between, see below), area switch, single block read, one recovery for every error, CMD0 at the end, also of an identification that gave up | `drivers/mmc/mmc_core.c`; hosts `drivers/mmc/dw_mshc.c`, `drivers/mmc/dwcmshc.c` |
+| 3 places | `slot_blk[]`; boot areas: slots 1 and 3 in area 1, 2 and 4 in area 2 | `medium_read()` in `subsys/storage/rom_medium.c` |
+| 3.1 eMMC | identification (twice for a byte-addressed device, with a test of its addresses between, see below), area switch, single block read, one recovery for every error, CMD0 at the end, also of an identification that gave up | `subsys/emmc/mmc_core.c`; hosts `drivers/mmc/dw_mshc.c`, `drivers/mmc/dwcmshc.c` |
 | 3.2 SPI NOR | wake, reset, status, read | `drivers/flash/spi_nor.c` |
 | 3.3 stream | `?` for each block, `E` and code, `K`, which has left the line before the jump | `subsys/stream/stream.c`, `rom_main()`, `medium_close()` |
 | 4.1 classes and order | rank 3 requested, 2 confirmed, 1 unconfirmed; two passes per medium | `rom_boot_pair()`, `scan()` in `subsys/boot/rom_main.c` |

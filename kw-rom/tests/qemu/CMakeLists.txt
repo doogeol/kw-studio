@@ -43,7 +43,7 @@ set(harness main.c bus.c mkimg.c reference.c)
 list(TRANSFORM harness PREPEND "${tests}/harness/")
 foreach(file IN ITEMS models/model_emmc models/model_${eMMC} models/model_nor models/model_uart models/model_wdt subsys/test_vectors
         subsys/test_select subsys/test_image subsys/test_flow subsys/test_stream subsys/test_hook subsys/test_guard
-        drivers/test_emmc drivers/test_nor drivers/test_wdt)
+        drivers/test_emmc drivers/test_nor drivers/test_wdt drivers/test_device)
     list(APPEND harness "${tests}/${file}.c")
 endforeach()
 # uint32_t is "unsigned long" in this C library and "unsigned int" on the computers of the host tests. Both have 32 bits here, so
@@ -63,6 +63,7 @@ target_link_options(qemu_tests PRIVATE ${KW_CPU_FLAGS} --specs=rdimon.specs -nos
     -T "${CMAKE_CURRENT_SOURCE_DIR}/qemu.ld")
 
 find_program(KW_QEMU qemu-system-arm)
+list(APPEND cases T14 T15)
 foreach(case IN LISTS cases)
     if(KW_QEMU)
         add_test(NAME qemu.${case} COMMAND "${KW_QEMU}" -M ${machine} -display none -monitor none -serial none -semihosting-config

@@ -17,4 +17,6 @@ void test_hooks(void);                  /* T11 test_hook.c / T11은 test_hook.c 
 void test_guards(void);                 /* T12 test_guard.c / T12는 test_guard.c */
 void test_nothing_through(void);        /* T13 test_guard.c / T13은 test_guard.c */
 void stream_cases(void);                /* test_stream.c / test_stream.c의 테스트 */
+void test_devices(void);                 /* T14 test_device.c */
+void test_lifecycle(void);               /* T15 test_guard.c */
 #endif

@@ -20,8 +20,8 @@ import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-IMAGE, MEDIUM, STREAM = 'subsys/boot/rom_image.c', 'subsys/boot/rom_medium.c', 'subsys/stream/stream.c'
-MMC, NOR = 'drivers/mmc/mmc_core.c', 'drivers/flash/spi_nor.c'
+IMAGE, MEDIUM, STREAM = 'subsys/boot/rom_image.c', 'subsys/storage/rom_medium.c', 'subsys/stream/stream.c'
+MMC, NOR = 'subsys/emmc/mmc_core.c', 'drivers/flash/spi_nor.c'
 SECONDS = 1800                          # wall clock, only for a program that hangs
                                         # 실제 경과 시간으로, 프로그램이 멈췄을 때만 쓴다
 

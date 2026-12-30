@@ -1,7 +1,7 @@
 /* kw-rom: SPI controller, PLACEHOLDER: the real IP is unknown and the registers are invented. A driver for the real
  * controller replaces this file; include/kw/drivers/spi.h says what the ROM relies on. The unit has FIFOs, more data lines and
  * request lines for DMA: the ROM sends one byte at a time on one line and takes the byte that came in before the next. */
-#include <kw/rom.h>
+#include <kw/driver.h>
 #include <kw/drivers/spi.h>
 
 enum { CTRL = 0x00, CLKDIV = 0x04, DATA = 0x08, STATUS = 0x0C };        /* a write to DATA starts one byte

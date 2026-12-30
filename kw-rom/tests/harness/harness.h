@@ -226,6 +226,7 @@ struct run {
     char     answer[64];                /* what the ROM sent over the UART, 0x3F and others as they are
                                          * ROM이 UART로 보낸 0x3F 등의 값을 그대로 둔다 */
     uint32_t answer_len;
+    uint32_t feeds;                     /* calls to the watchdog / watchdog 갱신 횟수 */
     uint64_t kick_gap;                  /* longest time between two services of the watchdog
                                          * watchdog을 연속 두 번 갱신한 사이의 최대 시간 */
 };

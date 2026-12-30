@@ -6,7 +6,7 @@
  */
 #ifndef KW_DRIVERS_SPI_H
 #define KW_DRIVERS_SPI_H
-#include <kw/device.h>
+#include <kw/class.h>
 
 struct kw_spi_ops {
     void     (*init)(const struct kw_device *dev);              /**<
@@ -19,8 +19,16 @@ struct kw_spi_ops {
          */
     uint32_t (*xfer)(const struct kw_device *dev, uint32_t tx);
 };
-KW_INLINE void kw_spi_init(const struct kw_device *dev) { KW_API(dev, struct kw_spi_ops)->init(dev); }
-KW_INLINE void kw_spi_cs(const struct kw_device *dev, uint32_t on) { KW_API(dev, struct kw_spi_ops)->cs(dev, on); }
+KW_INLINE void kw_spi_init(const struct kw_device *dev)
+{
+    if (kw_dev_is(dev, KW_CLASS_SPI))
+        KW_API(dev, struct kw_spi_ops)->init(dev);
+}
+KW_INLINE void kw_spi_cs(const struct kw_device *dev, uint32_t on)
+{
+    if (kw_dev_is(dev, KW_CLASS_SPI))
+        KW_API(dev, struct kw_spi_ops)->cs(dev, on);
+}
 /**
  * \~english @brief One byte out, one byte in: 0..255, or KW_SPI_TIMEOUT when the controller has not finished it after 10 ms.
  *           A controller without a clock reads as 0: a driver must wait for a bit that turns 1. Its loop serves the watchdog.
@@ -29,5 +37,8 @@ KW_INLINE void kw_spi_cs(const struct kw_device *dev, uint32_t on) { KW_API(dev,
  *           읽히므로 드라이버는 비트가 1이 되기를 기다려야 한다. 루프에서 watchdog을 갱신한다.
  */
 #define KW_SPI_TIMEOUT 0xFFFFFFFFu
-KW_INLINE uint32_t kw_spi_xfer(const struct kw_device *dev, uint32_t tx) { return KW_API(dev, struct kw_spi_ops)->xfer(dev, tx); }
+KW_INLINE uint32_t kw_spi_xfer(const struct kw_device *dev, uint32_t tx)
+{
+    return kw_dev_is(dev, KW_CLASS_SPI) ? KW_API(dev, struct kw_spi_ops)->xfer(dev, tx) : KW_SPI_TIMEOUT;
+}
 #endif

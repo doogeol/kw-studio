@@ -1,7 +1,7 @@
 /* kw-rom: UART of the recovery stream, PLACEHOLDER: the real IP is unknown and the registers are invented. A driver for the
  * real UART replaces this file; include/kw/drivers/serial.h says what the ROM relies on. The unit has FIFOs of unknown depth and
  * interrupt enables: the ROM polls, never switches an interrupt on, and relies on no more than one byte in each direction. */
-#include <kw/rom.h>
+#include <kw/driver.h>
 #include <kw/drivers/serial.h>
 
 enum { DATA = 0x00, STATUS = 0x04, CTRL = 0x08, BAUDDIV = 0x0C };

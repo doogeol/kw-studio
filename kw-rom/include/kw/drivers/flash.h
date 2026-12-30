@@ -7,7 +7,7 @@
  */
 #ifndef KW_DRIVERS_FLASH_H
 #define KW_DRIVERS_FLASH_H
-#include <kw/device.h>
+#include <kw/class.h>
 
 struct kw_flash_ops {
     int (*init)(const struct kw_device *dev);
@@ -18,7 +18,10 @@ struct kw_flash_ops {
  * \~korean  @brief 깨우고 리셋한 뒤 busy가 풀릴 때까지 최대 500 ms 기다린다.
  *           버스 컨트롤러가 한 바이트 전송을 끝내지 못하면 즉시 -1을 반환한다.
  */
-KW_INLINE int kw_flash_init(const struct kw_device *dev) { return KW_API(dev, struct kw_flash_ops)->init(dev); }
+KW_INLINE int kw_flash_init(const struct kw_device *dev)
+{
+    return kw_dev_is(dev, KW_CLASS_FLASH) ? KW_API(dev, struct kw_flash_ops)->init(dev) : -1;
+}
 /**
  * \~english @brief Block blk (512 bytes) of the slot that begins at block first.
  *           -1: the controller of the bus stopped, or, without any access, the block does not end before KW_ROM_NOR_CEIL.
@@ -26,5 +29,7 @@ KW_INLINE int kw_flash_init(const struct kw_device *dev) { return KW_API(dev, st
  *           버스 컨트롤러가 멈추거나 블록이 KW_ROM_NOR_CEIL 전에 끝나지 않으면 -1이다. 후자는 접근하지 않는다.
  */
 KW_INLINE int kw_flash_read(const struct kw_device *dev, uint32_t first, uint32_t blk, uint8_t *dst)
-{ return KW_API(dev, struct kw_flash_ops)->read(dev, first, blk, dst); }
+{
+    return kw_dev_is(dev, KW_CLASS_FLASH) ? KW_API(dev, struct kw_flash_ops)->read(dev, first, blk, dst) : -1;
+}
 #endif

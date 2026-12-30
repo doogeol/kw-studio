@@ -256,6 +256,15 @@ class Generator(unittest.TestCase):
         self.assertIn('set(KW_DT_CLASS_SOURCES "")\n', texts['devicetree_generated.cmake'])
         self.assertIn('#define KW_DEV_BOOT_MMC (&kw_dev_absent)\n', texts['devicetree_generated.h'])
 
+    def test_device_handles(self):
+        h = self.small(self.good)['devicetree_generated.h']
+        self.assertIn('#define KW_DT_HANDLE_BOOT_FLASH KW_DT_HANDLE_NOR0', h)
+        self.assertIn('#define KW_DT_HANDLE_WATCHDOG KW_MAKE_HANDLE(watchdog, 0)', h)
+        self.assertIn('_visit(2, SPI, kw_dev_spi0) _visit(3, FLASH, kw_dev_nor0)', h)
+        for label in ('absent', 'boot_flash', 'BOOT_FLASH', 'RECOVERY_UART', 'watchdog'):
+            with self.subTest(label=label):
+                self.assertIn('E18', self.refused(self.small, self.good.replace('nor0', label)))
+
     def test_notation(self):
         """The small tree without a mistake: expressions, defaults, deletions, later text, a disabled device."""
         f = self.facts(self.good)

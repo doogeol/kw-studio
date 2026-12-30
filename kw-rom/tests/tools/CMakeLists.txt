@@ -10,9 +10,13 @@ set_tests_properties(tools.programs PROPERTIES TIMEOUT 3000 ENVIRONMENT "KW_CMAK
 # 이 빌드의 전처기로 devicetree 생성기를 테스트하고 파일 위치와 테스트 케이스 이름도 검사한다.
 add_test(NAME tools.kwdtgen COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_kwdtgen.py" --cc "${CMAKE_C_COMPILER}")
 set(name host)
+set(handle_gen "${PROJECT_BINARY_DIR}/tests/gen_rom_dw")
 if(CMAKE_TOOLCHAIN_FILE)
+    set(handle_gen "${KW_GEN}")
     set(name "${KW_BOARD}")
 endif()
+add_test(NAME tools.handles COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_handles.py"
+    --cc "${CMAKE_C_COMPILER}" --gen "${handle_gen}")
 add_test(NAME tools.tree COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_tree.py" --build "${PROJECT_BINARY_DIR}"
     --name "${name}" --ctest "${CMAKE_CTEST_COMMAND}")
 

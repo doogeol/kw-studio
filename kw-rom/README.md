@@ -59,17 +59,22 @@ the `arm-none-eabi-gcc` that comes first in `PATH` when a build directory is con
 builds and tests every board with each of these toolchains, directories with `bin/arm-none-eabi-gcc`, and prints a line for each.
 `--host` adds the tests that build and freeze ROMs of their own; `--help` tells the rest.
 
-Bytes with the release of each year (2026-12-27). Every board passed all its tests with 10.3.1, 13.3.1 and 15.3.1; with the other three
-it was built, and tested the day before, without the change of that day (a state block that cannot be read, contract 2.3):
+Used bytes for the ten Cortex-M boards on 2026-12-30. Each column uses the same devicetree across all six compiler versions.
 
 | "used" with GCC | `ref_m0` | `ref_m0_h` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_t` | `ref_m3` | `ref_m4f` | `ref_m7f` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10.3.1 | 4,204 | 4,216 | 4,220 | 4,140 | 2,828 | 2,752 | 4,320 | 3,948 | 3,964 | 3,952 |
-| 11.3.1 | 4,220 | 4,236 | 4,236 | 4,156 | 2,848 | 2,772 | 4,348 | 3,936 | 3,956 | 3,948 |
-| 12.3.1 | 4,360 | 4,384 | 4,376 | 4,304 | 2,976 | 2,904 | 4,480 | 4,056 | 4,080 | 4,072 |
-| 13.3.1 | 4,180 | 4,216 | 4,196 | 4,136 | 2,824 | 2,748 | 4,300 | 3,924 | 3,952 | 3,932 |
-| 14.3.1 | 4,216 | 4,252 | 4,232 | 4,172 | 2,856 | 2,784 | 4,332 | 3,928 | 3,940 | 3,928 |
-| 15.3.1 | 4,212 | 4,240 | 4,228 | 4,156 | 2,840 | 2,768 | 4,328 | 3,900 | 3,904 | 3,900 |
+| 10.3.1 | 4,260 | 4,272 | 4,276 | 4,196 | 2,872 | 2,796 | 4,376 | 3,992 | 4,012 | 4,000 |
+| 11.3.1 | 4,272 | 4,288 | 4,288 | 4,208 | 2,880 | 2,804 | 4,400 | 3,980 | 3,996 | 3,988 |
+| 12.3.1 | 4,384 | 4,408 | 4,400 | 4,328 | 3,004 | 2,928 | 4,504 | 4,084 | 4,104 | 4,100 |
+| 13.3.1 | 4,208 | 4,244 | 4,224 | 4,164 | 2,844 | 2,768 | 4,328 | 3,956 | 3,984 | 3,972 |
+| 14.2.1 | 4,260 | 4,296 | 4,276 | 4,216 | 2,892 | 2,820 | 4,376 | 3,964 | 3,980 | 3,968 |
+| 15.2.1 | 4,248 | 4,276 | 4,264 | 4,196 | 2,884 | 2,812 | 4,364 | 3,944 | 3,948 | 3,948 |
+
+The changes to device selection, storage and the recovery stream cost 20 to 56 bytes of ROM.
+The ten boards use the same static RAM as before. The largest image uses 4,504 of the 8,192 bytes allowed.
+The storage layer reaches 508 of its 512 bytes with GCC 12.3.1.
+The recovery stream reaches 188 of 192 bytes and the eMMC protocol 760 of 768. Check each part when adding a board or
+compiler. None of the limits was raised.
 
 - **The budgets, the 8,192 bytes and the size of the ROM hold for every version.** No measured number is a limit of a build or a test;
   the table of the next section shows what 13.3.1 makes.
@@ -82,42 +87,44 @@ it was built, and tested the day before, without the change of that day (a state
 
 ## How it is built up
 
-    include/kw/rom.h     boot flow          subsys/boot, subsys/stream
-                             |  names roles: KW_DEV_BOOT_FLASH, KW_DEV_RECOVERY_UART, ...
-    include/kw/drivers/  classes            mmc, spi, flash, serial, watchdog: a table of functions each
-                             |
-                         drivers            drivers/<class>/<driver>.c, chosen by the devicetree
-                             |  numbers of the device: addresses, dividers, errata
-                         devicetree         soc/<soc>/soc.dtsi + boards/<board>/board.dts -> scripts/kwdtgen.py
+| Layer | Interface | Responsibility |
+|---|---|---|
+| Boot policy | `kw/rom.h` | Choose and check an image, then transfer control |
+| Storage | `kw/storage.h` | Open one medium, map a slot to blocks, close the medium |
+| eMMC and recovery | `kw/emmc.h`, `kw/stream.h` | Card protocol and the serial request and reply sequence |
+| Device classes | `kw/typed.h`, `kw/drivers/*.h` | Check the class and device before calling an operation |
+| Controller drivers | `kw/driver.h`, `drivers/<class>/` | Register access, timing, clock hooks and watchdog service |
 
-A chip or board is described, not programmed: its devicetree says which devices there are and with which numbers, and the build
-compiles the drivers of these devices only. What cannot be said by a number is a hook, a function that the chip or the board
-supplies. The ROM itself contains no name and no `if` about a chip.
+The [driver guide](doc/drivers.md) shows how to bind a device to a role. The ROM uses the device and subsystem
+structure of kw-rtos with its own headers and source. The generator fixes the set of devices at build time. The
+single boot core polls them on demand. This needs no allocator, scheduler, runtime registration or RAM for handles
+that are constants. No handle becomes part of the boot contract.
 
 ## Size
 
 Bytes, `arm-none-eabi-gcc` 13.3.1, SPI controller and UART still placeholders. `rom.bin` has always 16,384 bytes; "used" is
-what is not filler, with the 16 bytes of the end record. RAM: 536 bytes of `.bss`, no `.data`; the deepest stack seen in the
-emulator is 552 bytes of the 1,024 guaranteed.
+what is not filler, with the 16 bytes of the end record. The NOR-only boards use 528 bytes of `.bss` and the others use 536.
+All have zero bytes of `.data`. With this compiler, S7 measured 424 to 536 bytes of stack across the seven
+Cortex-M0 variants. This is a high-water mark for the simulated boots within the 1,024-byte allocation.
 
 | Part | Budget | `ref_m0` | `ref_m0_h` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_t` | `ref_m3` | `ref_m4f` | `ref_m7f` |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | vector table | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 64 | 64 | 64 |
 | reset, parking, relay, jump | 256 | 164 | 164 | 164 | 92 | 164 | 92 | 164 | 140 | 140 | 140 |
-| main flow, end record | 512 | 372 | 372 | 372 | 372 | 344 | 340 | 388 | 340 | 336 | 336 |
+| main flow, end record | 512 | 348 | 348 | 348 | 348 | 320 | 316 | 364 | 316 | 316 | 316 |
 | images: checks, order, load, start | 1,024 | 828 | 836 | 828 | 828 | 828 | 828 | 836 | 836 | 852 | 848 |
 | CRC-32, delay, memcpy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 174 | 172 | 172 | 172 |
-| medium layer | 512 | 452 | 452 | 452 | 452 | 344 | 344 | 452 | 456 | 456 | 456 |
-| eMMC device | 768 | 730 | 730 | 730 | 730 | 0 | 0 | 730 | 732 | 732 | 732 |
+| medium layer | 512 | 480 | 480 | 480 | 480 | 364 | 364 | 480 | 460 | 460 | 464 |
+| eMMC device | 768 | 732 | 732 | 732 | 732 | 0 | 0 | 732 | 744 | 744 | 744 |
 | eMMC host | 896 | 466 | 498 | 482 | 498 | 0 | 0 | 474 | 444 | 456 | 444 |
-| SPI NOR | 320 | 314 | 314 | 314 | 314 | 314 | 314 | 314 | 308 | 310 | 308 |
+| SPI NOR | 320 | 292 | 292 | 292 | 292 | 292 | 292 | 292 | 296 | 296 | 296 |
 | SPI controller (placeholder) | 512 | 118 | 118 | 118 | 118 | 118 | 118 | 118 | 98 | 98 | 98 |
 | UART (placeholder) | 512 | 168 | 168 | 168 | 168 | 168 | 168 | 168 | 130 | 130 | 130 |
-| stream | 192 | 132 | 132 | 132 | 132 | 132 | 132 | 132 | 140 | 140 | 140 |
+| stream | 192 | 180 | 180 | 180 | 180 | 180 | 180 | 180 | 188 | 188 | 188 |
 | device objects and their numbers | 128 | 64 | 64 | 64 | 64 | 44 | 44 | 64 | 64 | 64 | 64 |
 | hooks | 1,024 | 0 | 0 | 0 | 0 | 0 | 0 | 84 | 0 | 0 | 0 |
-| padding | - | 8 | 4 | 8 | 4 | 4 | 4 | 10 | 0 | 2 | 0 |
-| **used** | 7,104 | **4,180** | **4,216** | **4,196** | **4,136** | **2,824** | **2,748** | **4,300** | **3,924** | **3,952** | **3,932** |
+| padding | - | 4 | 0 | 4 | 0 | 2 | 2 | 6 | 4 | 4 | 4 |
+| **used** | 7,104 | **4,208** | **4,244** | **4,224** | **4,164** | **2,844** | **2,768** | **4,328** | **3,956** | **3,984** | **3,972** |
 
 The budgets are in `scripts/budget.txt`; `scripts/check_size.py` fails the build over any of them, or above 8,192 bytes in all.
 
@@ -160,6 +167,12 @@ every field. `tools.guard_mutants` takes each guard out of the sources in turn: 
 still hold; for the two tests of an eMMC, which have no other behind them, it wants to see the foreign read. There is no switch in
 the sources that does this.
 
+T14 tries every one-byte slot and verifies that rejected devices leave the bus and buffer untouched. T15
+checks slot ownership and the lifetime of an open medium. It checks that a rejected read has no side effects,
+including a watchdog service. Run them with the compile-time checks in a host build.
+
+    ctest --preset host-make -R 'T14|T15|tools.handles' --output-on-failure
+
 **Before any tape-out:** these guards cannot be added to a mask later. A ROM without them (built before 2026-12-25) must not be frozen.
 
 ## Where things are
@@ -167,8 +180,9 @@ the sources that does this.
 | Folder | Content |
 |---|---|
 | `subsys/boot/` | the boot flow; begin with `include/kw/rom.h`, then `rom_main.c` |
+| `subsys/storage/`, `subsys/emmc/` | slot mapping, medium lifetime and the eMMC protocol |
 | `subsys/stream/`, `lib/` | the recovery stream; CRC, delay, memcpy |
-| `drivers/<class>/` | one driver per IP, behind the functions of its class; `drivers/mmc/mmc_core.c` is the eMMC device on any host |
+| `drivers/<class>/` | one driver per IP, behind the functions of its class |
 | `arch/<arch>/` | start code, linker script, and what else depends on the CPU |
 | `include/kw/` | the headers of all of these; `drivers/<class>.h`: what a driver of each class promises; `boot_share.h`: the numbers of the contract |
 | `soc/<soc>/`, `boards/<board>/` | numbers (`soc.dtsi`, `board.dts`) and hooks of each chip and board; a derived one holds only what differs from its base |
@@ -192,4 +206,5 @@ the sources that does this.
   firmware behind it, on a simulated chip.
 - No real chip exists yet. Every address, clock, divider and pin in `soc/` and `boards/`, the SPI controller
   (`drivers/spi/xspi.c`) and the UART (`drivers/serial/xuart.c`) are PLACEHOLDERS. Nothing has run on hardware, and nothing is frozen.
-- RISC-V (`arch/riscv/`, `soc/kwref_rv32/`, `cmake/toolchain/riscv.cmake`) is a draft that was never assembled or run.
+- RISC-V (`arch/riscv/`, `soc/kwref_rv32/`, `cmake/toolchain/riscv.cmake`) is a draft. It links with xPack GCC 15.2.0 for
+  RV32, but exceeds several section budgets and has no boot test on a RISC-V core. See [the porting status](doc/GUIDE.md#8-risc-v).

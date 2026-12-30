@@ -6,7 +6,6 @@
  * 저장 매체를 순서대로 시도하고 복구 스트림, 실패 신호까지 무한히 반복한다. 이 루프를 벗어나는 경우는 이미지
  * 시작(rom_image.c)과 예외(rom_fault())뿐이다. ROM을 마무리하는 끝 레코드도 여기에 있다. */
 #include <kw/rom.h>
-#include <kw/drivers/serial.h>
 
 uint32_t rom_req;                       /* bits 15:0 of the request of this start / 이번 부팅 요청의 비트 15:0 */
 
@@ -77,10 +76,7 @@ void rom_main(void)
             s->medium = KW_MEDIUM_STREAM;
             m = rom_boot_pair(0, 0, 1, 0, 1);       /* returns only when the stream was refused
                                                      * 스트림이 거부됐을 때만 반환한다 */
-            kw_uart_putc(KW_DEV_RECOVERY_UART, 'E');
-            kw_uart_putc(KW_DEV_RECOVERY_UART, m);
-            kw_uart_flush(KW_DEV_RECOVERY_UART);    /* else the next stream_open() would cut the code off
-                                                     * 그렇지 않으면 다음 stream_open()이 코드 전송을 끊는다 */
+            stream_reply(0, m);
         }
         board_fail_signal();                        /* nothing to start: show it, then try everything again
                                                      * 시작할 것이 없으므로 알리고 처음부터 다시 시도한다 */

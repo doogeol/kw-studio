@@ -37,6 +37,8 @@ static const struct test { const char *name, *title; void (*run)(void); } tests[
     { "T11", "hooks of the image checks", test_hooks },
     { "T12", "guards, each one alone", test_guards },
     { "T13", "guards, nothing gets through", test_nothing_through },
+    { "T14", "device identity", test_devices },
+    { "T15", "storage lifecycle", test_lifecycle },
 };
 
 #if defined(__has_feature)

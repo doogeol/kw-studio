@@ -3,7 +3,10 @@
  * for every error: everything again from the controller reset.
  * kw-rom의 eMMC 장치 식별, 영역 선택과 단일 블록 읽기다. 명령 0, 1, 2, 3, 6, 7, 13, 17만 사용하고 데이터 라인은 하나다.
  * CMD7까지는 최대 400 kHz, 이후는 최대 20 MHz다(규약 3.1). 모든 오류의 복구 방식은 하나로 컨트롤러 리셋부터 전부 다시 한다. */
-#include <kw/rom.h>
+#include <kw/driver.h>
+#include <kw/boot_share.h>
+#include <kw/block.h>
+#include <kw/emmc.h>
 #include <kw/drivers/mmc.h>
 
 /* What gives an address its meaning, behind every guard: bit 8 = the device takes sector numbers, bits 7:0 = the area selected
@@ -31,7 +34,6 @@ static int damaged(void)
  * 장치는 유휴 상태여야 하므로(규약 7) 여기서 CMD0을 보낸다. */
 static int give_up(const struct kw_device *dev)
 {
-    mmc_state[1] = mmc_state[0];        /* what identify() noted is believed no longer: damaged() from here on */
     kw_mmc_done(dev);
     return -1;
 }
@@ -120,7 +122,7 @@ static int block(const struct kw_device *dev, uint32_t arg, uint8_t *dst)
  * 호출자도 필요로 하지 않는다. */
 int kw_mmc_init(const struct kw_device *dev)
 {
-    if (identify(dev))
+    if (dev != KW_DEV_BOOT_MMC || identify(dev))
         return -1;
     if (mmc_state[0] & BY_SECTOR)
         return 0;
@@ -148,6 +150,8 @@ int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t first, uint
 
     /* Outside of the slots: nothing is sent. The area goes into a CMD6: a larger number would change the boot configuration.
      * slot 밖이면 아무것도 보내지 않는다. 영역 번호는 CMD6에 들어가므로 더 큰 번호를 쓰면 부팅 설정이 바뀐다. */
+    if (dev != KW_DEV_BOOT_MMC)
+        return -1;
     if (area > 2u || first - KW_ROM_LBA_FLOOR > KW_ROM_LBA_CEIL - KW_ROM_LBA_FLOOR || blk >= KW_ROM_LBA_CEIL - first)
         return -1;
     for (t = 0; t < 2; t++) {
@@ -171,6 +175,9 @@ void kw_mmc_done(const struct kw_device *dev)
 {
     /* The device has to be idle at the jump (contract 7): once more when the host did not take the command.
      * 분기할 때 장치가 유휴 상태여야 하므로(규약 7) 호스트가 명령을 받지 않았다면 한 번 더 보낸다. */
+    if (dev != KW_DEV_BOOT_MMC)
+        return;
+    mmc_state[1] = mmc_state[0];        /* what identify() noted is believed no longer: damaged() from here on */
     if (kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0))
         kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0);
 }

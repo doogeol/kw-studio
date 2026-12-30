@@ -27,7 +27,7 @@
 #include "tests.h"
 #include "mkimg.h"
 #include <kw/drivers/flash.h>
-#include <kw/drivers/mmc.h>
+#include <kw/emmc.h>
 
 #define BASE   ((uint32_t)KW_DT_CODE_RAM_BASE)
 #define SIZE   ((uint32_t)KW_DT_CODE_RAM_SIZE)
@@ -968,4 +968,73 @@ void test_nothing_through(void)
     if (KW_DT_BOOT_NOR)
         starts_on(3);
     world_new();
+}
+
+/* Only a successfully opened medium may receive reads. Slot zero belongs to the stream.
+ * 매체 열기에 성공한 뒤에만 읽으며 0번 슬롯은 복구 스트림 전용이다. */
+static void refused_read(uint32_t slot, const char *what)
+{
+    uint32_t at = device_accesses(), feeds = run.feeds;
+
+    CHECK(medium_read(slot, 0, 0, buf) == 0, "%s: empty range", what);
+    CHECK(medium_read(slot, 0, 1, buf) != 0, "%s: read succeeded", what);
+    CHECK(device_accesses() == at && run.feeds == feeds, "%s: I/O or watchdog access", what);
+}
+
+static void closed_part(void)
+{
+    uint32_t slot = medium == KW_MEDIUM_STREAM ? 0u : 1u;
+    uint32_t at;
+
+    CHECK(!medium_open(medium), "open");
+    refused_read(!slot, "slot belongs to a different medium");
+    medium_close();
+    refused_read(slot, "read after close");
+    at = device_accesses();
+    medium_close();
+    CHECK(device_accesses() == at, "duplicate close");
+    CHECK(!medium_open(medium), "reopen");
+    medium_close();
+}
+
+static void failed_part(void)
+{
+    uint32_t at;
+
+    CHECK(medium_open(medium) != 0, "opened an absent device");
+    refused_read(1, "read after failed open");
+    at = device_accesses();
+    medium_close();
+    CHECK(device_accesses() == at, "closed a failed open");
+
+    /* Even a matching pair must not enable a medium outside this board's selection.
+     * 두 값이 서로 맞아도 이 보드에서 선택하지 않은 매체는 쓸 수 없다. */
+    medium_is[0] = KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT ? KW_MEDIUM_EMMC_USER : KW_MEDIUM_EMMC_BOOT;
+    medium_is[1] = ~medium_is[0];
+    refused_read(1, "unavailable eMMC layout");
+    medium_is[0] = medium_is[1] = 0;
+}
+
+void test_lifecycle(void)
+{
+    part("unknown medium", UINT32_MAX, failed_part);
+#if KW_DT_BOOT_EMMC
+    filled_part("close and reopen", KW_DT_BOOT_EMMC, closed_part);
+    t_case("absent eMMC");
+    world_new();
+    card.absent = 1;
+    medium = KW_DT_BOOT_EMMC;
+    CHECK(boot_part(failed_part) == RETURNED, "absent eMMC");
+#endif
+#if KW_DT_BOOT_NOR
+    filled_part("close and reopen", KW_MEDIUM_NOR, closed_part);
+    t_case("absent NOR");
+    world_new();
+    nor.absent = 1;
+    medium = KW_MEDIUM_NOR;
+    CHECK(boot_part(failed_part) == RETURNED, "absent NOR");
+#endif
+#if KW_DT_BOOT_STREAM
+    part("close and reopen", KW_MEDIUM_STREAM, closed_part);
+#endif
 }
