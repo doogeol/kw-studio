@@ -8,7 +8,7 @@
 | libc | tree-build | 16 | 128 | 516 | 254 |
 | libgcc64 | tree-build | 1 | 8 | 0 | 0 |
 | libgcc64s | tree-build | 1 | 8 | 0 | 0 |
-| device | dt-driver-model | 8 | 64 | 394 | 394 |
+| device | dt-driver-model | 8 | 64 | 226 | 226 |
 | device_drv | dt-driver-model | 20 | 160 | 880 | 132 |
 | clock | bus-class | 1 | 8 | 20 | 20 |
 | clock_drv | bus-class | 4 | 32 | 88 | 88 |
@@ -38,17 +38,17 @@
 | module | modules-symbols | 4 | 32 | 238 | 0 |
 | boot | boot-firmware | 1 | 8 | 16 | 0 |
 | app | the application of the firmware | 3 | 24 | 56 | 56 |
-| all |  | 269 | 2152 | 15640 | 9038 |
+| all |  | 269 | 2152 | 15472 | 8870 |
 
-What only these functions call: 3844 bytes more.
-The load image is 15220 bytes larger than with an empty table.
+What only these functions call: 3790 bytes more.
+The load image is 14996 bytes larger than with an empty table.
 
 - **kernel**: `kw_atomic_cas_val` 28, `kw_atomic_load` 4, `kw_atomic_rmw` 30, `kw_cond_broadcast` 44, `kw_cond_init` 10, `kw_cond_signal` 38, `kw_cond_wait` 192, `kw_evt_clear` 26, `kw_evt_init` 22, `kw_evt_set` 174, `kw_evt_wait` 204, `kw_irq_lock` 8, `kw_irq_unlock` 10, `kw_is_in_isr` 12, `kw_mutex_init` 20, `kw_mutex_lock` 96, `kw_mutex_unlock` 128, `kw_sem_give` 58, `kw_sem_init` 38, `kw_sem_take` 56, `kw_spin_lock` 8, `kw_spin_unlock` 10, `kw_thread_create` 260, `kw_thread_exit` 52, `kw_thread_join` 112, `kw_thread_notify` 60, `kw_thread_notify_wait` 132, `kw_thread_self` 12, `kw_thread_sleep` 48, `kw_thread_yield` 44, `kw_tick_get` 32, `kw_timer_init` 30, `kw_timer_start` 72, `kw_timer_status_get` 24, `kw_timer_status_sync` 76, `kw_timer_stop` 32, `kw_uptime_ms` 30
 - **ipc**: `kw_heap_add` 128, `kw_heap_alloc` 244, `kw_heap_alloc_aligned` 156, `kw_heap_free` 50, `kw_heap_info` 156, `kw_heap_init` 36, `kw_heap_overhead` 4, `kw_heap_realloc` 94, `kw_heap_resize` 236, `kw_msgq_count` 18, `kw_msgq_init` 82, `kw_msgq_peek` 48, `kw_msgq_purge` 80, `kw_msgq_recv` 216, `kw_msgq_send` 232, `kw_pipe_init` 62, `kw_pipe_read` 206, `kw_pipe_write` 208, `kw_pool_alloc` 32, `kw_pool_free` 30, `kw_pool_init` 78, `kw_queue_append` 6, `kw_queue_get` 152, `kw_queue_init` 24, `kw_queue_is_empty` 14, `kw_queue_peek` 18, `kw_queue_prepend` 6, `kw_queue_remove` 22
 - **libc**: `atoi` 8, `memchr` 22, `memcmp` 30, `memcpy` 50, `memmove` 102, `memset` 44, `strchr` 18, `strcmp` 8, `strcpy` 20, `strlen` 16, `strncmp` 32, `strncpy` 44, `strnlen` 20, `strrchr` 22, `strtol` 48, `strtoul` 32
 - **libgcc64**: `__aeabi_uldivmod` 0
 - **libgcc64s**: `__aeabi_ldivmod` 0
-- **device**: `kw_dev_error` 16, `kw_dev_find_class` 24, `kw_dev_find_slot` 80, `kw_dev_get_from` 126, `kw_dev_is_ready` 14, `kw_dev_put_from` 90, `kw_dev_resolve_slot` 36, `kw_dev_state` 8
+- **device**: `kw_dev_error` 16, `kw_dev_find_class` 24, `kw_dev_find_slot` 68, `kw_dev_get_from` 32, `kw_dev_is_ready` 14, `kw_dev_put_from` 28, `kw_dev_resolve_slot` 36, `kw_dev_state` 8
 - **device_drv**: `kw_arch_busy_wait` 26, `kw_dma_map` 46, `kw_dma_ram_ok` 80, `kw_driver_register` 6, `kw_driver_unregister` 6, `kw_drv_can_block` 52, `kw_drv_sleep` 84, `kw_drv_wait` 164, `kw_drv_wait_prepare` 64, `kw_drv_wake` 18, `kw_guard_dest` 44, `kw_guard_record` 16, `kw_guard_trip` 64, `kw_reg_poll16` 48, `kw_reg_poll32` 40, `kw_reg_poll8` 40, `kw_reg_read_rep32` 36, `kw_reg_read_rep8` 16, `kw_reg_write_rep32` 14, `kw_reg_write_rep8` 16
 - **clock**: `kw_clkdev_get_rate` 20
 - **clock_drv**: `kw_clkdev_disable` 24, `kw_clkdev_enable` 24, `kw_clkdev_set_rate` 36, `kw_clock_driver_register` 4

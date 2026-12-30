@@ -14,10 +14,10 @@ options are on. A source that is in no image of a column has a dash there.
 | block | ramdev.c | 338 | 338 | 354 | 354 |
 | clock | clk_reg.c | 1316 | 1316 | 1320 | 1320 |
 | clock | clock_core.c | 236 | 136 | 204 | 116 |
-| core | kw_device.c | 1328 | 1272 | 1332 | 1282 |
+| core | kw_device.c | 1222 | 1166 | 1204 | 1154 |
 | core | kw_dma_map.c | 130 | 130 | 126 | 126 |
 | core | kw_drv_wait.c | 656 | 644 | 612 | 604 |
-| core | kw_irq.c | 340 | 304 | 356 | 324 |
+| core | kw_irq.c | 328 | 308 | 334 | 312 |
 | dma | dma250.c | 1414 | 1506 | 1266 | 1344 |
 | dma | dma_core.c | 1852 | 1866 | 1836 | 1860 |
 | dma | pl080.c | 1278 | 1770 | 1244 | 1734 |
