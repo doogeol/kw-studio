@@ -1,6 +1,6 @@
 /* kw-rtos SMP demo.
  *
- * - worker threads: equal priority, any core -> round robin across all cores
+ * - workers of equal priority: by default, pick a core by load at creation and round-robin there
  * - sensor actor:   pinned to core 1 (core 0 when there is no other), samples on
  *                   a periodic time event and publishes a pooled event
  * - logger actor:   subscribes to the samples; a line on the console for every hundredth
@@ -8,7 +8,7 @@
  * Boot flow, the one of every firmware: core 0 runs main(), brings the console up with kw_dev_init(0), creates the
  * threads, starts the other cores with kw_arch_start_secondaries() and enters the scheduler. No thread runs before that
  * last call, on any core. A board without a console runs the same demo in silence.
- * kw-rtos SMP 데모다. 작업 스레드는 같은 우선순위로 어느 코어에서나 실행해 전체 코어에 라운드 로빈으로 배분한다. 센서 액터는
+ * kw-rtos SMP 데모다. 기본 설정에서는 생성할 때 부하에 따라 코어를 고르고 같은 우선순위의 작업 스레드가 그 코어에서 번갈아 실행한다. 센서 액터는
  * 코어 1(다른 코어가 없으면 0)에 고정하고 주기적 시간 이벤트에 맞춰 샘플을 얻어 풀의 이벤트를 발행한다. 로거 액터는 샘플을
  * 구독하고 100개마다 콘솔에 한 줄을 출력한다. 부팅 순서는 모든 펌웨어와 같다. 코어 0이 main()을 실행해 kw_dev_init(0)으로
  * 콘솔을 켜고 스레드를 만든 뒤 kw_arch_start_secondaries()로 나머지 코어를 시작하고 스케줄러에 진입한다. 마지막 호출 전에는
