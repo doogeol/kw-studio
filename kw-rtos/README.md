@@ -125,7 +125,7 @@ cmake --build build/host-make --target arm
 | `check` | 호스트 테스트를 하나씩 실행: 1/2/4/16코어, 틱리스 1/4/16코어, 드라이버 테스트 |
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어, 소프트웨어 락, 락 IP |
 | `arm` | `ref_m3` 보드의 이미지와 예제 모듈을 빌드하고 크기 표를 출력 (`arm-none-eabi-gcc` 필요) |
-| `boards` | 모든 보드를 빌드하고 결과를 한 표로 출력 (한 번도 돌려 보지 못한 `ref_rv32`는 뺀다) |
+| `boards` | ARM 보드 21개를 빌드하고 결과를 한 표로 출력한다. 실험용 `ref_rv32`는 이름을 지정해 따로 빌드한다 |
 | `check-emu` | Cortex-M3, M0 시뮬레이터의 자체 테스트와, 그 위에서 도는 드라이버 코어 시험과 시험 펌웨어 |
 | `check-qemu` | Cortex-M3, M4F, M7F 기계어 시험을 QEMU에서 실행 (`qemu-system-arm` 필요) |
 | `check-all` | 모든 테스트, 모든 보드, 크기 표. 한 시간이 넘게 걸리고, 다른 일로 바쁜 컴퓨터에서는 몇 시간이 걸린다. 평소에는 `check`를 쓴다 |
