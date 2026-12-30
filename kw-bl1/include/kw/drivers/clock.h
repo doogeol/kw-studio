@@ -8,7 +8,7 @@
  */
 #ifndef KW_DRIVERS_CLOCK_H
 #define KW_DRIVERS_CLOCK_H
-#include <devicetree_generated.h>
+#include <kw/class.h>
 
 struct kw_clock_ops {
     uint32_t (*init)(const struct kw_device *dev);      /**<
@@ -21,7 +21,7 @@ struct kw_clock_ops {
 #if KW_DT_HAS_CLOCK
 KW_INLINE uint32_t kw_clock_init(void)
 {
-    return KW_API(KW_DEV_CLOCK, struct kw_clock_ops)->init(KW_DEV_CLOCK);
+    return kw_dev_is(KW_DEV_CLOCK, KW_CLASS_CLOCK) ? KW_API(KW_DEV_CLOCK, struct kw_clock_ops)->init(KW_DEV_CLOCK) : 0u;
 }
 #else
 KW_INLINE uint32_t kw_clock_init(void)

@@ -15,7 +15,7 @@ the notation, every property, the bindings, the output, the errors. "Contract n"
 | File | Content |
 |---|---|
 | `devicetree_facts.h` | one `#define KW_DT_...` per line, numbers without suffix: for C, assembly and the linker script |
-| `devicetree_generated.h`, `.c` | a configuration structure per driver, a device object per enabled device, `KW_DEV_<ROLE>` |
+| `devicetree_generated.h`, `.c` | a configuration structure per driver, a device object per enabled device, table declarations, `KW_DEV_<ROLE>` and typed handle constants |
 | `devicetree_generated.cmake` | the driver sources of the build, the files that were read |
 
 A change of any file that was read configures the build again by itself, and so does a new header or devicetree file in a directory of the
@@ -105,6 +105,15 @@ A labelled device gives `KW_DT_<LABEL>_<MEMBER>` for each of its numbers, whethe
   common to all drivers of the class, and the `cfg` entries that all of them have.
 - A binding of the class `none` has only `compatible` and `class`.
 
+### Handle generation
+
+The order of enabled devices in the tree determines slots 1 through 255, with each bus preceding its
+children. The existing class order still determines the link order. Use `KW_HANDLE(BOOT_FLASH)` with
+`<kw/typed.h>` for a role. A role with no device gets slot zero of its own class. Generated
+`KW_DT_CLASSES` and `KW_DT_DEVICES` expand into declarations and comparisons at compile time.
+Class names match `[a-z][a-z0-9_]*`. The upper-case name of an enabled label must be unique and
+distinct from every role and `ABSENT`. See [driver examples](drivers.md#checked-handles).
+
 ## Errors
 
 One line `file:line: error: Enn: text`; the configuration stops.
@@ -124,4 +133,4 @@ One line `file:line: error: Enn: text`; the configuration stops.
 | E15 | a memory or the registers of a device: empty, no multiple of 4, not at the address in the name of the node, or overlapping (a disabled device may lie where another one is); code RAM and data RAM are one node; data RAM or code RAM is too small for BL1 |
 | E16 | the `cpu` nodes do not fit `KW_CPU`, or are not numbered from 0 |
 | E17 | something to delete does not exist |
-| E18 | a binding is wrong, or two facts would have one name |
+| E18 | invalid binding, duplicate fact, ambiguous handle or more than 255 enabled devices |

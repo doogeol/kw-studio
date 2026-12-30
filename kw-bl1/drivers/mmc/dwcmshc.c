@@ -2,7 +2,7 @@
  * functions below is the address of the registers.
  * kw-bl1의 mmc 클래스 드라이버 "dwcmshc"는 Synopsys DWC_mshc(SDHCI 레지스터 집합)를 폴링, 1비트, 단일 블록 방식으로 사용한다.
  * 아래 함수의 "base"는 레지스터 주소다. */
-#include <kw/bl1.h>
+#include <kw/driver.h>
 #include <kw/drivers/mmc.h>
 #include "dwcmshc.h"
 

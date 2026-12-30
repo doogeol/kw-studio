@@ -5,8 +5,11 @@
 #include <kw/device.h>
 struct kw_mmc_cfg { uint8_t div_id; uint8_t div_xfer; uint8_t power_ms; };
 struct dw_mshc_cfg { struct kw_mmc_cfg mmc; uint32_t base; uint16_t fifo; };
+extern const struct kw_mmc_ops dw_mshc_api;
 struct xspi_cfg { uint32_t base; uint16_t div; };
+extern const struct kw_spi_ops xspi_api;
 struct spi_nor_cfg { const struct kw_device *bus; };
+extern const struct kw_flash_ops spi_nor_api;
 extern const struct kw_device kw_dev_emmc0;
 extern const struct kw_device kw_dev_spi0;
 extern const struct kw_device kw_dev_nor0;
@@ -15,4 +18,14 @@ extern const struct kw_device kw_dev_nor0;
 #define KW_DEV_RECOVERY_UART (&kw_dev_absent)
 #define KW_DEV_WATCHDOG (&kw_dev_absent)
 #define KW_DEV_CLOCK (&kw_dev_absent)
+#define KW_DT_CLASSES(_visit) _visit(mmc, MMC) _visit(spi, SPI) _visit(flash, FLASH) _visit(serial, SERIAL) _visit(watchdog, WATCHDOG) _visit(clock, CLOCK)
+#define KW_DT_HANDLE_EMMC0 KW_MAKE_HANDLE(mmc, 1)
+#define KW_DT_HANDLE_SPI0 KW_MAKE_HANDLE(spi, 2)
+#define KW_DT_HANDLE_NOR0 KW_MAKE_HANDLE(flash, 3)
+#define KW_DT_DEVICES(_visit) _visit(1, MMC, kw_dev_emmc0) _visit(2, SPI, kw_dev_spi0) _visit(3, FLASH, kw_dev_nor0)
+#define KW_DT_HANDLE_BOOT_MMC KW_DT_HANDLE_EMMC0
+#define KW_DT_HANDLE_BOOT_FLASH KW_DT_HANDLE_NOR0
+#define KW_DT_HANDLE_RECOVERY_UART KW_MAKE_HANDLE(serial, 0)
+#define KW_DT_HANDLE_WATCHDOG KW_MAKE_HANDLE(watchdog, 0)
+#define KW_DT_HANDLE_CLOCK KW_MAKE_HANDLE(clock, 0)
 #endif

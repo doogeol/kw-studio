@@ -29,7 +29,7 @@ class Tree(unittest.TestCase):
                 ('lib/: missing or empty', remove, 'lib'),
                 ('drivers/spi/fast.c: no binding names', write, 'drivers/spi/fast.c'),
                 ('dts/bindings/spi/xspi.json: names drivers/spi/xspi.c, which does not exist', remove, 'drivers/spi/xspi.c'),
-                ('classes.json: names drivers/mmc/mmc_core.c, which does not exist', remove, 'drivers/mmc/mmc_core.c'),
+                ('classes.json: names subsys/emmc/mmc_core.c, which does not exist', remove, 'subsys/emmc/mmc_core.c'),
                 ('the class spi has no include/kw/drivers/spi.h', remove, 'include/kw/drivers/spi.h'),
                 ('soc/kwref_arm_s: has no soc.dtsi', remove, 'soc/kwref_arm_s/soc.dtsi'),
                 ('soc/kwref_arm: has no kw_soc.h', remove, 'soc/kwref_arm/kw_soc.h'),

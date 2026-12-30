@@ -7,7 +7,7 @@
  */
 #ifndef KW_DRIVERS_FLASH_H
 #define KW_DRIVERS_FLASH_H
-#include <kw/device.h>
+#include <kw/class.h>
 
 struct kw_flash_ops {
     int  (*init)(const struct kw_device *dev);                          /**<
@@ -33,16 +33,16 @@ struct kw_flash_ops {
 
 KW_INLINE int kw_flash_init(const struct kw_device *dev)
 {
-    return KW_API(dev, struct kw_flash_ops)->init(dev);
+    return kw_dev_is(dev, KW_CLASS_FLASH) ? KW_API(dev, struct kw_flash_ops)->init(dev) : -1;
 }
 
 KW_INLINE int kw_flash_read(const struct kw_device *dev, uint32_t first, uint32_t blk, uint8_t *dst)
 {
-    return KW_API(dev, struct kw_flash_ops)->read(dev, first, blk, dst);
+    return kw_dev_is(dev, KW_CLASS_FLASH) ? KW_API(dev, struct kw_flash_ops)->read(dev, first, blk, dst) : -1;
 }
 
 KW_INLINE int kw_flash_program(const struct kw_device *dev, uint32_t off, const uint8_t *src, uint32_t len)
 {
-    return KW_API(dev, struct kw_flash_ops)->program(dev, off, src, len);
+    return kw_dev_is(dev, KW_CLASS_FLASH) ? KW_API(dev, struct kw_flash_ops)->program(dev, off, src, len) : -1;
 }
 #endif

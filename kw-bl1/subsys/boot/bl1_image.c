@@ -165,12 +165,14 @@ static void start(uint32_t slot, const struct cand *c) __attribute__((noreturn))
 static void start(uint32_t slot, const struct cand *c)
 {
     struct kw_share *s = SHARE;
-    uint32_t how = !slot ? 4u : c->conf ? 1u : c->rank == 3 ? 2u : 3u;
+    uint32_t medium, how = !slot ? 4u : c->conf ? 1u : c->rank == 3 ? 2u : 3u;
 
     set_rej(slot, KW_RJ_BOOTED);
-    medium_close();
+    medium = medium_close();
+    if (KW_DT_BOOT_STREAM && medium == KW_MEDIUM_STREAM)
+        stream_reply(1, 0);
     if (slot || !s->medium)
-        s->medium = (uint8_t)medium_cur();     /* the medium of the firmware slot, wherever BL1 itself came from (contract 5.2)
+        s->medium = (uint8_t)medium;           /* the medium of the firmware slot, wherever BL1 itself came from (contract 5.2)
                                                 * BL1 자체가 어디서 왔든 펌웨어 slot의 매체를 쓴다(규약 5.2). */
     s->fw_slot = (uint8_t)slot;
     s->fw_how = (uint8_t)how;

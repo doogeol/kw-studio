@@ -30,16 +30,13 @@
  * 함수와 독립적으로 값이 넘치지 않는 64비트로 계산한다. */
 #include "host.h"
 #include <kw/drivers/flash.h>
+#include <kw/emmc.h>
 #include <kw/drivers/mmc.h>
 
 uint32_t hdr_check(const struct kw_img_hdr *h);                         /* bl1_image.c: KW_HOST_STATIC
      * bl1_image.c의 KW_HOST_STATIC */
 uint32_t load(uint32_t slot, const struct kw_img_hdr *h);
 int mark(uint32_t slot, uint32_t hcrc, uint32_t word);
-extern uint32_t mmc_state[2];                                           /* mmc_core.c: KW_HOST_STATIC
-     * mmc_core.c의 KW_HOST_STATIC */
-extern uint32_t medium_is[2];                                           /* bl1_medium.c: the same / bl1_medium.c도 같다. */
-
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define BASE     ((uint32_t)KW_DT_CODE_RAM_BASE)
 #define END      ((uint32_t)KW_BL1_BASE)
@@ -233,9 +230,10 @@ static void window_part(void)
                 n = e.v[k];
                 len = slot == 0 || slot == 3 || slot == 4 ? 896 : 0;
                 right = slot <= 4 && (uint64_t)blk + n <= len;
-                if (right && n && (!slot || medium == 4))
-                    continue;                                   /* no slot, or a stream without a sender
-                                                                 * slot이 없거나 송신자가 없는 스트림 */
+                if (right && n && !slot && medium == 4)
+                    continue;                                   /* stream without a sender / 송신자 없는 스트림 */
+                if (n && (!slot || medium == 4))
+                    right = 0;
                 if (right && n > 2 && !(slot == 3 && !blk && n == len))
                     continue;                                   /* one long read is enough / 긴 읽기는 한 번이면 충분하다. */
                 seen = device_accesses();
@@ -285,10 +283,7 @@ static void emmc_part(void)
             first_blocks(&b, first, from, to);
             for (k = 0; k < b.n; k++) {
                 blk = b.v[k];
-                right = area <= 2 && first >= from && first <= to && (uint64_t)first + blk < to;
-                if (right && !area != (medium == 2))
-                    continue;                                   /* inside the limits, but no block of a slot
-                                                                 * 한도 안에 있지만 slot의 블록이 아니다. */
+                right = area <= 2 && ((area == 0) == (medium == 2)) && first >= from && first <= to && (uint64_t)first + blk < to;
                 seen = device_accesses();
                 emmc_seen.asked = 0;
                 r = kw_mmc_read(KW_DEV_BOOT_MMC, area, first, blk, buf);

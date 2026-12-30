@@ -16,10 +16,11 @@ base       a soc.dtsi, kw_soc.h, board.dts or kw_board.h of a derived chip or bo
 guards     every kw_soc.h and kw_board.h has an include guard of its own name.
 devices    no file under arch/, drivers/, include/, lib/ and subsys/ uses the fact of a device node (KW_DT_<LABEL>_<MEMBER>): a
            driver takes the numbers of its device from dev->cfg. Only include/kw/ looks into a device object for its functions.
+layers     device drivers never depend on boot policy or protocols. Boot policy calls storage and recovery services.
 tables     the table of a driver, <driver>_api, names every function of its class (struct kw_<class>_ops in
            include/kw/drivers/), and each one is called <driver>_<name in the table>: the tests find it by this name, and a
            function left out would be a call of address 0.
-storage    the commands that write (CMD23, 24, 25; NOR 0x06, 0x02) are used in drivers/mmc/mmc_core.c and
+storage    the commands that write (CMD23, 24, 25; NOR 0x06, 0x02) are used in subsys/emmc/mmc_core.c and
            drivers/flash/spi_nor.c only; no other eMMC command is defined than those BL1 needs, and no NOR opcode is sent that
            it does not need, so nothing can erase. So that this can be read from the text, every command is named where it is
            sent (KW_MMC_CMDn, or a number as the opcode), and the table of a host gives each name the word of the same command.
@@ -43,11 +44,12 @@ HOOKS = {'kw_soc.h': 'soc', 'kw_board.h': 'boards'}                      # heade
 LEVEL_FILES = {'soc': ('soc.cmake', 'KW_SOC_BASE', ('soc.dtsi', 'kw_soc.h')),
                'boards': ('board.cmake', 'KW_BOARD_BASE', ('board.dts', 'kw_board.h'))}
 COMMON = ('arch', 'drivers', 'include', 'lib', 'subsys')
-MMC_CORE, MMC_HEADER, SPI_NOR = 'drivers/mmc/mmc_core.c', 'include/kw/drivers/mmc.h', 'drivers/flash/spi_nor.c'
+MMC_CORE, MMC_HEADER, SPI_NOR = 'subsys/emmc/mmc_core.c', 'include/kw/drivers/mmc.h', 'drivers/flash/spi_nor.c'
 WRITERS = {'medium_mark': ('subsys/boot/bl1_image.c', 'mark'),                    # function -> the only one that calls it
     # 함수와 유일한 호출자
-           'kw_mmc_write': ('subsys/boot/bl1_medium.c', 'medium_mark'),
-           'kw_flash_program': ('subsys/boot/bl1_medium.c', 'medium_mark')}
+           'kw_mmc_host_write512': (MMC_CORE, 'kw_mmc_write'),
+           'kw_mmc_write': ('subsys/storage/bl1_medium.c', 'medium_mark'),
+           'kw_flash_program': ('subsys/storage/bl1_medium.c', 'medium_mark')}
 MMC_INDICES = ['CMD0_INIT'] + ['CMD%d' % n for n in sorted(EMMC_COMMANDS)]         # KW_MMC_*, one command word each in a host
     # KW_MMC_*마다 호스트에 명령 워드가 하나씩 있다.
 NUMBER = r'(0[xX][0-9a-fA-F]+|\d+)[uUlL]*'
@@ -119,6 +121,33 @@ def check_devices(path, code, facts, errors):
     if not path.startswith('include/kw/'):
         for m in re.finditer(r'\bKW_API\b|->\s*api\b', code):
             errors.append('%s:%d: calls a device past the functions of its class' % (path, line_of(code, m.start())))
+
+
+def check_layers(path, code, errors):
+    """Check direct dependencies of the boot policy, services and device classes."""
+    hw = path.startswith(('drivers/', 'include/kw/drivers/')) or path in {
+        'include/kw/driver.h', 'include/kw/class.h', 'include/kw/device.h', 'lib/utils/kw_delay.c'}
+    for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]*[<"]([^>"\n]+)[>"]', code, re.M):
+        name = os.path.normpath(m.group(1))
+        base = os.path.basename(name)
+        if hw:
+            bad = base in {'bl1.h', 'storage.h', 'stream.h', 'block.h', 'emmc.h', 'typed.h'}
+        elif path.startswith('subsys/boot/'):
+            bad = 'drivers/' in name or base in {'emmc.h', 'typed.h', 'class.h', 'device.h'}
+        elif path.startswith('subsys/'):
+            bad = base == 'bl1.h' or (not path.startswith('subsys/storage/') and base == 'storage.h')
+        else:
+            continue
+        if bad:
+            errors.append('%s:%d: layer violation: includes %s' % (path, line_of(code, m.start()), name))
+
+
+def without_forwarders(code):
+    """Only a same-name, same-class handle conversion is a declaration, never a new command site."""
+    allowed = {'#define %s(d, ...) %s(KW_HANDLE_ARG(%s, d), __VA_ARGS__)' % (api, api, cls)
+               for cls, apis in [('spi', ('kw_spi_cs', 'kw_spi_xfer')), ('flash', ('kw_flash_program',)),
+                                 ('mmc', ('kw_mmc_host_cmd', 'kw_mmc_host_write512', 'kw_mmc_write'))] for api in apis}
+    return '\n'.join('' if line in allowed else line for line in code.split('\n'))
 
 
 def check_guard(path, code, errors):
@@ -319,7 +348,10 @@ def check(root):
         if not path.endswith('.in'):
             check_identity(path, code, errors)
         if path.endswith(('.c', '.h')):
+            check_layers(path, code, errors)
             check_tables(path, code, classes, errors)
+            if path == 'include/kw/typed.h':
+                code = without_forwarders(code)
             check_emmc(path, code, errors)
             check_nor(path, code, errors)
             check_writers(path, code, errors)

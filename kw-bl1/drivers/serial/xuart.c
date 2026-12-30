@@ -8,7 +8,7 @@
  * 8은 제어(비트 0은 켜기, 비트 9:8은 데이터 비트 수 - 5), 12는 입력 클록 / 전송 속도다. 8N1이며 흐름 제어나 인터럽트는 없다.
  * FIFO 깊이를 모르므로 BL1은 방향별로 한 바이트만 사용한다. 실제 UART는 이 드라이버 옆에 전용 드라이버를 추가한다. 보드가
  * UART를 kw,recovery-uart로 지정한 경우에만 빌드한다. */
-#include <kw/bl1.h>
+#include <kw/driver.h>
 #include <kw/drivers/serial.h>
 
 enum { DATA = 0, STATUS = 4, CTRL = 8, BAUDDIV = 12 };

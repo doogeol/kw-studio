@@ -1902,3 +1902,35 @@ wait	ref_m0_v	room for write data	1
 wait	ref_m0_v	write over	1
 wait	ref_m0_v	programming	1
 wait	ref_m0_v	CMD1 loop	1
+ctest	host	tools.handles	1
+ctest	target	tools.handles	1
+unittest	tests/tools/test_checks.py	Names.test_layer_boundaries	1
+unittest	tests/tools/test_checks.py	Names.test_checked_forwarders	1
+unittest	tests/tools/test_handles.py	Handles.test_calls	1
+unittest	tests/tools/test_handles.py	Handles.test_roles	1
+unittest	tests/tools/test_handles.py	Handles.test_tables	1
+unittest	tests/tools/test_handles.py	Handles.test_examples	1
+unittest	tests/tools/test_kwdtgen.py	Output.test_handle_roles	1
+case	host_dw/T17	wrong slot, close twice, reopen, medium #	4
+case	host_dw/T17	lost selection, medium #	3
+case	host_dw/T17	wrong eMMC area, medium #	2
+case	host_dw/T17	read by role and pointer, medium #	1
+case	host_dw/T17	last byte timed out, medium #	1
+case	host_dw/T17	failed open, medium #	3
+case	host_dw/T18	address before dereference	1
+case	host_dw/T18	typed slot #	256
+case	host_sdhci/T17	wrong slot, close twice, reopen, medium #	4
+case	host_sdhci/T17	lost selection, medium #	3
+case	host_sdhci/T17	wrong eMMC area, medium #	2
+case	host_sdhci/T17	read by role and pointer, medium #	1
+case	host_sdhci/T17	last byte timed out, medium #	1
+case	host_sdhci/T17	failed open, medium #	3
+case	host_sdhci/T18	address before dereference	1
+case	host_sdhci/T18	typed slot #	256
+case	host_ref_m0/T18	address before dereference	1
+case	host_ref_m0/T18	typed slot #	256
+case	host_ref_m0_s_n/T18	address before dereference	1
+case	host_ref_m0_s_n/T18	typed slot #	256
+unittest	tests/tools/test_build.py	Drivers.test_a_driver_offers_its_table_only	1
+unittest	tests/tools/test_build.py	Drivers.test_subsystem_symbols	1
+unittest	tests/tools/test_variants.py	Variants.test_the_examples_of_the_documents	1

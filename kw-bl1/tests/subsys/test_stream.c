@@ -23,6 +23,7 @@ static struct img file_image(uint32_t size, uint32_t sig_size)
 static void started_by_stream(uint32_t medium)
 {
     expect_start(0, 4);
+    CHECK(!medium_cur(), "a completed stream stayed open");
     CHECK(share()->medium == medium, "medium %u, expected %u", share()->medium, medium);
     CHECK(uart_out[uart_out_n - 1] == 'K', "the last byte sent is not 'K'");
     CHECK(!ev_count(EV_WRITE, 0), "a write to storage");
@@ -83,6 +84,7 @@ static void refused(const char *what, uint32_t code, int payload)
     CHECK(run_.out == OUT_ROUNDS, "BL1 with a stream does not go on");
     for (i = 0; i + 1 < uart_out_n; i++)
         found += uart_out[i] == want[0] && uart_out[i + 1] == want[1];
+    CHECK(!medium_cur(), "a rejected stream stayed open");
     CHECK(found == 2, "'E' %02X sent %u times in 2 rounds", code, found);
     CHECK(!memchr(uart_out, 'K', uart_out_n), "'K' for a refused image");
 }

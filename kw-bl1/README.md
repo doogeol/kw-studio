@@ -5,8 +5,8 @@ jumps to it. BL1 chooses a firmware image, checks it, loads it below itself and 
 storage, so it can be replaced in the field; that is why it carries what a ROM must not: clock set-up, work-arounds for bugs
 of the ROM, and the bookkeeping of firmware trials (a new firmware that does not confirm itself is not started again).
 
-It is about 4.4 KB of code on a Cortex-M0 with eMMC and SPI NOR ([sizes](#sizes)). The checks are CRC-32 and a hook for a
-signature check. That is integrity, not secure boot.
+The Cortex-M0 reference build with eMMC and SPI NOR uses [4,540 bytes](#sizes) with GCC 13.3.1.
+BL1 checks CRC-32 and provides a hook for signature verification. CRC-32 alone cannot authenticate firmware.
 
 ## A project of its own
 
@@ -56,10 +56,10 @@ all of them:
 | `ref_m0_n`, `ref_m0_s_n` | derived board with SPI NOR only; the same with the derived chip |
 | `ref_m0_rec`, `ref_m0_s_rec` | derived board: a BL1 that can receive a firmware on its own UART; the same with the derived chip |
 | `ref_m0_user`, `ref_m0_v` | test board: slots in the user area of the eMMC; the same with a test chip: vector base register, PLL |
-| `ref_m3` | reference board with the Cortex-M3 chip `kwref_arm_m3`: eMMC host DW MSHC, SPI NOR. Built and checked; the C files run on QEMU, the finished image does not: the emulator is a Cortex-M0. The chain test of the repository runs it between ROM code and firmware |
-| `ref_m3_n`, `ref_m3_rec` | boards derived from it: SPI NOR only; a BL1 that can receive a firmware on its own UART |
-| `ref_m4f`, `ref_m7f` | test chips with the other Cortex-M CPUs, as `ref_m3` but for the chain test |
-| `ref_rv32` | test chip with RV32IMC: a draft that was never assembled; reports "not built" without a compiler |
+| `ref_m3` | reference Cortex-M3 (`kwref_arm_m3`), DW MSHC and SPI NOR. QEMU runs the C tests. The separate chain test runs the image between ROM and firmware |
+| `ref_m3_n`, `ref_m3_rec` | derived boards with SPI NOR only and with UART recovery, respectively. The NOR-only preset has tool tests. The chain test runs both images |
+| `ref_m4f`, `ref_m7f` | test chips with QEMU C tests for Cortex-M4 and Cortex-M7. The chain test does not cover those two chips |
+| `ref_rv32` | RV32IMC draft. The ELF links, but five part sizes and two entry instructions fail the checks. See [RISC-V](doc/GUIDE.md#10-risc-v) |
 | `host` | the tests on the build machine |
 
 A board names its chip, so a build is chosen by the board alone. Without a preset:
@@ -91,21 +91,20 @@ python3 scripts/toolchains.py --work <dir> <toolchain> <toolchain> ...
 builds and tests every board with each of these toolchains, directories with `bin/arm-none-eabi-gcc`, and prints a line for each.
 `--host` adds the test that builds changed copies of the project; `--help` tells the rest.
 
-Bytes with the release of each year (2026-12-27). Every board passed all its tests with 10.3.1, 13.3.1 and 15.3.1; with the other three
-it was built, and tested the day before, without the change of that day (a state block that cannot be read, contract 2.3):
+Bytes per ARM board in the 2026-12-30 build. Every combination passed its suite. The 84 board builds ran
+1,380 CTest entries. Six further `tools.variants` runs used the toolchain of the corresponding row.
 
-| image with GCC | `ref_m0` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_rec` | `ref_m0_s_rec` | `ref_m0_user` | `ref_m0_v` | `ref_m3` | `ref_m3_n` | `ref_m3_rec` | `ref_m4f` | `ref_m7f` |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10.3.1 | 4,468 | 4,448 | 2,636 | 2,636 | 4,900 | 4,880 | 4,180 | 4,284 | 4,396 | 2,608 | 4,788 | 4,392 | 4,404 |
-| 11.3.1 | 4,508 | 4,488 | 2,676 | 2,676 | 4,944 | 4,924 | 4,220 | 4,324 | 4,396 | 2,604 | 4,792 | 4,392 | 4,404 |
-| 12.3.1 | 4,568 | 4,552 | 2,732 | 2,732 | 5,020 | 5,004 | 4,296 | 4,400 | 4,492 | 2,676 | 4,904 | 4,492 | 4,504 |
-| 13.3.1 | 4,492 | 4,488 | 2,688 | 2,688 | 4,924 | 4,920 | 4,220 | 4,324 | 4,404 | 2,624 | 4,804 | 4,412 | 4,420 |
-| 14.3.1 | 4,480 | 4,480 | 2,668 | 2,668 | 4,912 | 4,912 | 4,208 | 4,312 | 4,392 | 2,616 | 4,784 | 4,380 | 4,388 |
-| 15.3.1 | 4,484 | 4,468 | 2,672 | 2,672 | 4,916 | 4,900 | 4,212 | 4,316 | 4,384 | 2,620 | 4,768 | 4,356 | 4,380 |
+| image with GCC | `ref_m0` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_rec` | `ref_m0_s_rec` | `ref_m0_user` | `ref_m0_v` | `ref_m3` | `ref_m3_n` | `ref_m3_rec` | `ref_m4f` | `ref_m7f` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10.3.1 | 4,524 | 4,524 | 4,504 | 2,672 | 2,672 | 4,988 | 4,968 | 4,248 | 4,352 | 4,456 | 2,644 | 4,876 | 4,452 | 4,464 |
+| 11.3.1 | 4,556 | 4,556 | 4,536 | 2,712 | 2,712 | 5,008 | 4,988 | 4,292 | 4,396 | 4,444 | 2,640 | 4,872 | 4,440 | 4,452 |
+| 12.3.1 | 4,608 | 4,608 | 4,592 | 2,764 | 2,764 | 5,032 | 5,016 | 4,328 | 4,432 | 4,536 | 2,716 | 4,924 | 4,540 | 4,556 |
+| 13.3.1 | 4,540 | 4,540 | 4,536 | 2,720 | 2,720 | 4,992 | 4,988 | 4,276 | 4,380 | 4,448 | 2,664 | 4,872 | 4,460 | 4,472 |
+| 14.2.1 | 4,520 | 4,520 | 4,520 | 2,700 | 2,700 | 4,976 | 4,976 | 4,256 | 4,360 | 4,424 | 2,648 | 4,840 | 4,412 | 4,420 |
+| 15.2.1 | 4,524 | 4,524 | 4,508 | 2,708 | 2,708 | 4,972 | 4,956 | 4,260 | 4,364 | 4,420 | 2,652 | 4,824 | 4,392 | 4,416 |
 
-- **The budgets and the gate of 8,192 bytes hold for every version.** No measured size is a limit of a build or a test; the table under
-  "Sizes" shows what 13.3.1 makes.
-- The bytes differ from version to version, what BL1 does to its devices does not: `tests/emu/bus_golden.txt` has one hash for all.
+- **Every ARM build met the part budgets and the 8,192-byte gate.** The [size table](#sizes) shows measurements for GCC 13.3.1.
+- For each M0 board, `sim.start` checked the recorded register accesses in `tests/emu/bus_golden.txt` with all six compilers.
 - The waits are counted turns of a loop. `sim.waits` measures them with every version on a Cortex-M0. The fastest loop on a Cortex-M3,
   counted by hand in the listings of all six, takes 7 cycles or more; `kw,poll-cycles` says 6.
 - The linker script names the segments of `bl1.elf` itself: GNU ld up to 2.38 (GCC 10 and 11) put the headers of the file into the first one,
@@ -119,12 +118,14 @@ it was built, and tested the day before, without the change of that day (a state
 | `doc/devicetree.md` | the notation, every property, the bindings and the errors of the devicetree |
 | `doc/drivers.md` | device objects, the classes of drivers, a new driver, what checks it |
 | `doc/boot-contract.md` | the boot contract 1.0: every "contract n" in the comments is a section of it |
-| `include/kw/bl1.h` | the header of every source file: defaults of the hooks, every internal function outside of drivers |
+| `include/kw/bl1.h`, `driver.h` | boot policy and driver environment |
+| `include/kw/class.h`, `typed.h` | [device identity and one-byte handles](doc/drivers.md#checked-handles) |
 | `include/kw/device.h`, `include/kw/drivers/` | the device object; the functions of each class of drivers |
 | `include/kw/boot_share.h`, `reg.h`, `layout.h`, `kw_config.h` | numbers of the contract; register access and time bounds; where the image lies; software options |
-| `subsys/boot/` | the flow (`bl1_main.c`), choice and start of an image (`bl1_image.c`), the medium layer (`bl1_medium.c`) |
+| `subsys/boot/` | the flow (`bl1_main.c`), choice and start of an image (`bl1_image.c`) |
+| `subsys/storage/`, `subsys/emmc/` | firmware slots and trial records, eMMC command protocol |
 | `subsys/stream/`, `lib/utils/`, `lib/libc/` | the recovery stream; CRC-32, delay; copy |
-| `drivers/<class>/` | one source per IP: `mmc` (eMMC device and two hosts), `flash`, `spi`, `serial`, `clock`; `spi`, `serial` and `clock` drive invented hardware |
+| `drivers/<class>/` | one source per IP: `mmc` (two eMMC hosts), `flash`, `spi`, `serial`, `clock`; `spi`, `serial` and `clock` drive invented hardware |
 | `arch/<arch>/` | start code, linker script, reset request |
 | `soc/<soc>/`, `boards/<board>/` | devicetree, build facts, options and hook functions; a derived one includes its base and holds the difference |
 | `dts/`, `scripts/kwdtgen.py` | bindings of the drivers; the generator that turns the devicetree into C |
@@ -140,9 +141,10 @@ each with a limit of its own; none of them trusts the one before. A refused requ
 
 | Guard | Where | Checks |
 |---|---|---|
+| device | class headers, `kw_*_bind()` | registered object and class before dispatch, exact role when binding a pointer |
 | R1 header | `hdr_check()` | sizes, load address and entry against the slot and the RAM below BL1: reject code 0x18 |
 | I image layer | `examine()`, `bl1_boot_pair()` | slot 3, 4 or the stream, before the medium layer is asked; at most two slots |
-| R2 window | `medium_read()` | slot 3, 4 or the stream, and the blocks of the request against the length of the slot |
+| R2 window | `medium_read()` | open medium, slot 3 or 4 for storage and 0 for stream, and the blocks of the request against the length of the slot |
 | R3 driver | `kw_mmc_read()`, `kw_flash_read()`, `stream_read()` | the area; the first block of the slot and the block inside it, each by itself, against the slots on the medium (`KW_BL1_LBA_FLOOR`, `KW_BL1_LBA_CEIL`, `KW_BL1_NOR_CEIL`), so no sum can wrap; on the stream the largest file |
 | R4 RAM | `load()` | the destination against the RAM below BL1, and the entry against the payload, once more, just before RAM is written: 0x18 |
 | W1 word | `mark()`, `medium_mark()` | the number of the word, before the block in RAM is changed; slot 3 or 4, and one of the four tried words |
@@ -182,29 +184,30 @@ the loader area 16384. The variables are followed by the stack in the same 4096 
 | Part | Budget | `ref_m0` | `ref_m0_s` | `ref_m0_s_n` | `ref_m0_r2` | `ref_m0_rec` | `ref_m0_v` | `ref_m3` | `ref_m3_rec` | `ref_m4f` | `ref_m7f` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | vectors, entry, jump | 192 | 140 | 140 | 140 | 140 | 140 | 156 | 156 | 156 | 156 | 156 |
-| main flow | 448 | 360 | 360 | 336 | 360 | 408 | 388 | 322 | 362 | 326 | 326 |
-| checks, choice, start | 1,152 | 996 | 996 | 1,000 | 996 | 996 | 996 | 1,004 | 1,004 | 1,020 | 1,020 |
+| main flow | 448 | 360 | 360 | 336 | 360 | 384 | 388 | 322 | 334 | 326 | 326 |
+| checks, choice, start | 1,152 | 992 | 992 | 996 | 992 | 1,008 | 992 | 1,000 | 1,024 | 1,016 | 1,016 |
 | CRC-32, delay, copy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 |
-| medium layer | 608 | 504 | 504 | 366 | 504 | 560 | 508 | 512 | 572 | 512 | 512 |
-| eMMC device | 1,088 | 1,034 | 1,034 | 0 | 1,034 | 1,034 | 758 | 1,022 | 1,022 | 1,022 | 1,022 |
+| medium layer | 608 | 540 | 540 | 396 | 540 | 576 | 552 | 528 | 564 | 528 | 528 |
+| eMMC device | 1,088 | 1,044 | 1,044 | 0 | 1,044 | 1,044 | 768 | 1,034 | 1,034 | 1,034 | 1,034 |
 | eMMC host | 896 | 590 | 586 | 0 | 590 | 590 | 590 | 552 | 552 | 540 | 552 |
-| SPI NOR | 544 | 524 | 524 | 524 | 524 | 524 | 524 | 512 | 512 | 512 | 508 |
+| SPI NOR | 544 | 530 | 530 | 530 | 530 | 530 | 530 | 532 | 532 | 532 | 532 |
 | SPI controller | 512 | 114 | 114 | 114 | 114 | 114 | 114 | 98 | 98 | 98 | 98 |
 | UART | 512 | 0 | 0 | 0 | 0 | 180 | 0 | 0 | 146 | 0 | 0 |
 | clock controller | 256 | 0 | 0 | 0 | 0 | 0 | 48 | 0 | 0 | 0 | 0 |
 | device objects | 128 | 48 | 48 | 28 | 48 | 64 | 60 | 48 | 64 | 48 | 48 |
-| stream | 192 | 0 | 0 | 0 | 0 | 132 | 0 | 0 | 140 | 0 | 0 |
+| stream | 192 | 0 | 0 | 0 | 0 | 180 | 0 | 0 | 188 | 0 | 0 |
 | hooks of chip and board | 1,280 | 2 | 2 | 2 | 2 | 2 | 2 | 0 | 0 | 2 | 2 |
-| padding | | 8 | 8 | 6 | 8 | 8 | 8 | 6 | 4 | 4 | 4 |
-| **image** | 8,192 | **4,492** | **4,488** | **2,688** | **4,492** | **4,924** | **4,324** | **4,404** | **4,804** | **4,412** | **4,420** |
+| padding | | 8 | 8 | 6 | 8 | 8 | 8 | 6 | 8 | 8 | 8 |
+| **image** | 8,192 | **4,540** | **4,536** | **2,720** | **4,540** | **4,992** | **4,380** | **4,448** | **4,872** | **4,460** | **4,472** |
 | variables in RAM | | 592 | 592 | 584 | 592 | 596 | 596 | 596 | 600 | 596 | 596 |
 
-The deepest stack seen on the emulator is 560 bytes with the DW MSHC and 576 with the DWC_mshc, both in a BL1 with a stream; `sim.start` fails above 600.
+Across the six toolchains the emulator measured a peak stack of 552 bytes with DW MSHC and 564 bytes with
+DWC_mshc. `sim.start` rejects more than 600 bytes.
 The fastest poll loop takes 9 cycles on a Cortex-M0: the wait for the end of a byte in the UART and for the
 end of busy of the DW MSHC. That is `kw,poll-cycles` in `soc/kwref_arm/soc.dtsi`; `sim.waits` shows how long each wait really lasts.
 
 ## State
 
 All chips and boards here are PLACEHOLDERS: their addresses, clocks, SPI controller, UART and PLL are invented until real
-parts are known. Nothing has run on hardware. The RISC-V files (`arch/riscv/`) are drafts that were never assembled. What only
-hardware can show is listed at the end of `doc/GUIDE.md`.
+parts are known. Nothing has run on hardware. The RISC-V draft has no passing image. The last section of
+`doc/GUIDE.md` lists what still needs a physical board.

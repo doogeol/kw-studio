@@ -31,7 +31,7 @@ data RAM   | shared block | not touched                   | variables ->      <-
 | 2 | `subsys/boot/bl1_main.c`, `bl1_main()` | takes over the information block, or builds a new one if no ROM of the contract ran |
 | 3 | `soc_fixups()`, `kw_clock_init()` | work-arounds of the chip for this ROM version, then the clock controller, if the board uses one |
 | 4 | `bl1_main()` | takes the watchdog seconds out of the request, chooses the media, goes in rounds |
-| 5 | `subsys/boot/bl1_medium.c`, `medium_open()` | starts the medium from reset, whatever the ROM left. From here the code reaches the hardware through device objects: `doc/drivers.md` |
+| 5 | `subsys/storage/bl1_medium.c`, `medium_open()` | starts the medium from reset, whatever the ROM left. From here the code reaches the hardware through device objects: `doc/drivers.md` |
 | 6 | `subsys/boot/bl1_image.c`, `examine()` | reads header and state record of slot 3 and 4; checks in the order of contract 2.3; class: on trial, confirmed, unconfirmed |
 | 7 | `mark()` | only for an image on trial: writes the next "tried" word and reads it back, before a byte of the image is loaded |
 | 8 | `load()` | payload to its place, CRC-32, signature hook |
@@ -276,8 +276,8 @@ What to put there for a real chip:
 ### 2.4 The hooks of a chip
 
 `kw_soc.h` names what the chip implements, by a macro with the name of the hook. A hook that is not named does not exist, and nothing
-warns about a function that was written but not named; look for it in `bl1.map`. `include/kw/bl1.h` describes each hook and holds the
-defaults.
+warns about a function that was written but not named; look for it in `bl1.map`. The eMMC hook defaults live in `include/kw/driver.h`.
+Boot policy keeps its own defaults in `include/kw/bl1.h`.
 
 - `soc_emmc_clock_on()`: clock and reset of the eMMC host. DW MSHC also needs the phase of its drive clock here.
 - `soc_emmc_glue()`: DWC_mshc only, vendor registers and card detect, after the reset of the host.
@@ -529,13 +529,17 @@ The ROM refuses a firmware with `min_bl1` of 1 or more on its stream. For such a
 | `sim.waits` | the duration in CPU cycles of every bounded wait the build contains |
 | `sim.kwemu` | the emulator itself |
 | `qemu.*` | only for a Cortex-M3, M4 and M7: the tests of `host.*` but T1, compiled for that CPU with the flags of BL1, on QEMU |
+| `tools.handles` | compile 21 operations with all six handle classes and check driver table declarations |
+| `T17`, `T18` | storage lifetime, wrong slots, timeout bytes, object identity, command indices and all 256 handle values |
 | `devicetree.derived` | the facts of every board against their record; what a derived chip or board changes |
 | `tools.*` | packing script, devicetree generator, build checks, products of the build, layout, paths that leave the folder; `tools.inventory`: no test case got lost; `tools.alone`: a copy of the folder; `tools.variants`: copies with changed facts, options and files, a chip with an SPI controller of its own, two with a watchdog, which every wait has to serve, wrong options, the examples of the documents |
 
 The emulator runs the boards with a Cortex-M0. Two of them exist for code the others do not have: `ref_m0_rec` has the stream
 and the UART; `ref_m0_v` has the entry and the jump of a CPU with a vector base register (the same instructions as on a
-Cortex-M3, M4 or M7), a PLL, and the slots in the user area of the eMMC. For the M3, M4 and M7 the C files run on QEMU (`tests/qemu`), with the harness in
-the place of the registers; the finished image is checked, not run.
+Cortex-M3, M4 or M7), a PLL, and the slots in the user area of the eMMC. For the M3, M4 and M7, QEMU runs the C files with the harness
+in place of the registers (`tests/qemu`, T2 through T18). The NOR-only `ref_m3_n` preset runs tool tests.
+The separate chain test boots the M3 images, including NOR and UART recovery, between ROM and firmware.
+No full boot has been measured for the M4 or M7 images.
 
 `sim.start` and `sim.waits` print what they measured, one line for each of S1 to S12; S8 only where the build has a stream:
 
@@ -561,11 +565,25 @@ program by hand with `ASAN_OPTIONS=symbolize=0`: the step that looks up names wa
 
 ## 10 RISC-V
 
-`arch/riscv/kw_rv_start.S` and `arch/riscv/bl1.ld.in` are drafts that were never assembled, and the C code was never compiled for RISC-V.
-With a compiler installed the preset `ref_rv32` builds them; expect to correct them first. The entry masks the interrupts (`mstatus.MIE`,
-`mie`) and puts its own table into `mtvec`; a chip with `kw,vector-relay` ends in an `#error`. Then check: `mtvec` accepts the table
-(some cores need an alignment of 64 or 256 bytes), `fence.i` exists, `gp` is never used, the chip names `soc_reset()`. There is
-no emulator for RISC-V here, so the first run is on hardware or on an emulator you add.
+`ref_rv32` is a draft. xPack `riscv-none-elf-gcc` 15.2.0 assembles the entry code and links `bl1.elf`.
+The link map has 6,036 bytes of code and constants and 596 bytes of static RAM. Five parts exceed their budgets
+in bytes, so the build stops before packaging.
+
+| Part | Measured | Budget |
+|---|---:|---:|
+| Entry | 512 | 192 |
+| Image checks and selection | 1,232 | 1,152 |
+| Storage | 756 | 608 |
+| eMMC device | 1,344 | 1,088 |
+| SPI NOR | 760 | 544 |
+
+Running `python3 scripts/check_insn.py build/ref_rv32/bl1.elf --arch rv32` separately reports two writes at
+entry. The startup code masks interrupts with `csrci mstatus, 8` and `csrw mie, zero`. The checker rejects writes
+to either register. Both findings and the same five size failures predate the driver split. The budgets and
+instruction rules are unchanged. This image has no boot test.
+
+A port also needs to check that `mtvec` accepts the trap table alignment, the core has `fence.i`, the code needs no
+`gp`, and the chip provides `soc_reset()`. The current entry does not support `kw,vector-relay`.
 
 ## 11 What only hardware can show
 

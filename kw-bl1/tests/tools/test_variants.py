@@ -23,7 +23,7 @@ import stub                                                     # noqa: E402
 GCC = shutil.which('arm-none-eabi-gcc')
 
 OWN_SPI = '''/* The SPI controller of a chip. */
-#include <kw/bl1.h>
+#include <kw/driver.h>
 #include <kw/drivers/spi.h>
 static void ownspi_init(const struct kw_device *dev)
 {
@@ -44,7 +44,7 @@ static uint32_t ownspi_xfer(const struct kw_device *dev, uint32_t tx)
 const struct kw_spi_ops ownspi_api = { .init = ownspi_init, .cs = ownspi_cs, .xfer = ownspi_xfer };
 '''
 OWN_WATCHDOG = '''/* The watchdog of a chip: a write to 0 serves it, a number of seconds at 4 starts it. */
-#include <kw/bl1.h>
+#include <kw/driver.h>
 static void owndog_feed(const struct kw_device *dev)
 {
     const struct owndog_cfg *c = dev->cfg;
@@ -241,6 +241,9 @@ class Variants(unittest.TestCase):
             status, output = self.make()
             self.assertEqual(status, 0, output)
             self.assertTrue(self.product('bl1.img', 'rb'))
+            status, output = run('ctest', '--test-dir', self.build, '--no-tests=error', '--output-on-failure',
+                                 '-R', '^tools[.]build$')
+            self.assertEqual(status, 0, output)
 
     def test_options_outside_their_range(self):
         """An option is checked by the compiler, a medium by the generator of the devicetree."""
@@ -251,7 +254,7 @@ class Variants(unittest.TestCase):
             folders += [os.path.join(self.root, *p.split('/')) for p in ('soc/kwref_arm', 'boards/ref_m0', 'arch/arm/include', 'include')]
             return run(GCC, '-std=c11', '-mcpu=cortex-m0', '-mthumb', '-fsyntax-only', '-Wall', '-Wextra', '-Werror',
                        *['-I' + f for f in folders], *['-D%s=%s' % o for o in options.items()],
-                       os.path.join(self.root, 'subsys', 'boot', 'bl1_medium.c'))
+                       os.path.join(self.root, 'subsys', 'boot', 'bl1_main.c'))
         for options in ({}, {'KW_CFG_BL1_TRIALS': 4, 'KW_CFG_BL1_ROUNDS': 1, 'KW_CFG_BL1_TRIAL_WDT_S': 255}):
             self.assertEqual(compile_with(options), (0, ''))
         for name, value in (('KW_CFG_BL1_TRIALS', 0), ('KW_CFG_BL1_TRIALS', 5), ('KW_CFG_BL1_ROUNDS', 0), ('KW_CFG_BL1_TRIAL_WDT_S', 256)):

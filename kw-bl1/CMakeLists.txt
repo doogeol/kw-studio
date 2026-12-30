@@ -52,7 +52,7 @@ set(KW_WARNINGS -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes)
 # 링크 순서로 담는다. 부팅 흐름, 스트림, 라이브러리, 장치 클래스 공통 코드, 드라이버, 칩, 보드, 장치 객체 순이다. 보드가 켠 장치의
 # 드라이버만 쓰고 복구 UART가 없으면 스트림도 없다. 호스트 테스트도 같은 목록을 컴파일한다.
 function(kw_sources out gen)
-  set(own subsys/boot/bl1_main.c subsys/boot/bl1_image.c subsys/boot/bl1_medium.c)
+  set(own subsys/boot/bl1_main.c subsys/boot/bl1_image.c subsys/storage/bl1_medium.c)
   if(${out}_DT_BOOT_STREAM)
     list(APPEND own subsys/stream/stream.c)
   endif()
