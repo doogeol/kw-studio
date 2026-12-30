@@ -1,6 +1,6 @@
-/* kw-bl1 host tests: runs the tests named on the command line (T1 .. T16), or all that this build has, and prints
+/* kw-bl1 host tests: runs the tests named on the command line (T1 .. T18), or all that this build has, and prints
  * one line each with the number of cases. "--cases FILE" before the names also writes the name of every case into FILE.
- * kw-bl1 호스트 테스트는 명령줄에서 지정한 테스트(T1 .. T16) 또는 이 빌드에 포함된 전체 테스트를 실행한다. 테스트마다 케이스
+ * kw-bl1 호스트 테스트는 명령줄에서 지정한 테스트(T1 .. T18) 또는 이 빌드에 포함된 전체 테스트를 실행한다. 테스트마다 케이스
  * 수를 한 줄씩 출력한다. 이름 앞에 "--cases FILE"을 주면 각 케이스 이름도 FILE에 기록한다. */
 #include <stdarg.h>
 #include <stdio.h>
@@ -42,6 +42,8 @@ static const struct { const char *name, *title; void (*fn)(void); } tests[] = {
     { "T14", "watchdog", SWEEP(t14_watchdog) },
     { "T15", "guards, each one alone", SWEEP(t15_guards) },
     { "T16", "guards, nothing through", SWEEP(t16_nothing_through) },
+    { "T17", "storage lifetime", SWEEP(t17_lifetime) },
+    { "T18", "device identity", t18_devices },
 };
 
 void t_case(const char *fmt, ...)

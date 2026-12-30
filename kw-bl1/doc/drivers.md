@@ -26,8 +26,8 @@ and `devicetree_generated.h` gives it the name of its role: `#define KW_DEV_BOOT
 never a label. A read of one block goes this way:
 
 ```
-subsys/boot/bl1_medium.c    kw_mmc_read(KW_DEV_BOOT_MMC, area, first, block, buffer)
-drivers/mmc/mmc_core.c      kw_mmc_host_cmd(dev, KW_MMC_CMD17, ...), kw_mmc_host_read512(dev, ...)      the eMMC device
+subsys/storage/bl1_medium.c kw_mmc_read(KW_HANDLE(BOOT_MMC), area, first, block, buffer)
+subsys/emmc/mmc_core.c      kw_mmc_host_cmd(dev, KW_MMC_CMD17, ...), kw_mmc_host_read512(dev, ...)      the eMMC device
 include/kw/drivers/mmc.h    ((const struct kw_mmc_ops *)dev->api)->read512(dev, ...)                    one jump
 drivers/mmc/dw_mshc.c       dw_mshc_read512(dev, ...): const struct dw_mshc_cfg *c = dev->cfg; ...      the controller
 ```
@@ -35,9 +35,42 @@ drivers/mmc/dw_mshc.c       dw_mshc_read512(dev, ...): const struct dw_mshc_cfg 
 There is no registration, no list of drivers and nothing that runs before `bl1_main()`. The flow calls `init` where it needs the
 device: `medium_open()` for storage and stream, `bl1_main()` for the clock.
 
-**A device the board does not have** costs nothing. It has no object, and its driver is not compiled. Its role is `&kw_dev_absent`,
-an object that is declared and never defined: the code of the flow stands behind a fact that is 0 (`KW_DT_BOOT_EMMC`,
-`KW_DT_BOOT_NOR`, `KW_DT_BOOT_STREAM`) and is dropped; a use that is left over ends as "undefined reference to `kw_dev_absent'".
+## Checked handles
+
+The driver environment is `<kw/driver.h>`. Hardware controllers include their own class header.
+The eMMC protocol in `subsys/emmc/` owns card selection, command order and recovery.
+`subsys/storage/` maps firmware slots to blocks. `subsys/stream/` handles the UART block requests and replies.
+Boot policy calls these services through `<kw/storage.h>` and `<kw/stream.h>`. All four layers run by polling.
+
+Use `<kw/typed.h>` for a class-specific handle in storage or recovery code. This example reads the first
+512-byte block of firmware slot 3 on a board with boot NOR. The caller has already opened that medium.
+
+```c
+#include <kw/typed.h>
+
+int read_slot3(uint8_t dst[512])
+{
+    return kw_flash_read(KW_HANDLE(BOOT_FLASH), 256u, 0u, dst);
+}
+
+int read_slot3_from(const struct kw_device *candidate, uint8_t dst[512])
+{
+    kw_flash_t flash = kw_flash_bind(KW_HANDLE(BOOT_FLASH), candidate);
+    return kw_flash_read(flash, 256u, 0u, dst);
+}
+```
+
+Boot policy uses `medium_read(3, 0, 1, dst)` to keep that physical layout in one place.
+A UART handle passed to `kw_flash_read` fails C11 compilation. A raw pointer is compared with the enabled
+objects of the requested class before the API or configuration is read. Use `kw_flash_bind` to require the
+specific role even if two drivers offer the same class. A missing role or a mismatched pointer yields a zero
+handle. A refused flash read returns -1 without bus traffic. A failed transfer can leave a partial block,
+so discard the entire buffer on error.
+
+On a 32-bit target each object still takes eight bytes in read-only storage. A typed handle takes one byte.
+The generator emits constants for the checks. No class table or registration runs at reset. A handle is local
+to this build and must never be persisted or passed to another boot stage. A raw role macro for an absent
+device names the undefined symbol `kw_dev_absent`. Gate raw references with the relevant board fact.
 
 ## The classes
 
@@ -46,7 +79,7 @@ an object that is declared and never defined: the code of the flow stands behind
 | `mmc` | `mmc.h` | `init`, `set_clock`, `cmd`, `read512`, `write512`, the command words `word[]` | `mmc_core.c`, which offers `kw_mmc_init()`, `_read()`, `_write()`, `_known()`, `_done()` | `dw_mshc`, `dwcmshc` |
 | `spi` | `spi.h` | `init`, `cs`, `xfer` | the flash driver on the bus | `xspi` (PLACEHOLDER) |
 | `flash` | `flash.h` | `init`, `read`, `program` | medium layer | `spi_nor` |
-| `serial` | `serial.h` | `init`, `putc`, `flush`, `getc` | stream, medium layer, main flow | `xuart` (PLACEHOLDER) |
+| `serial` | `serial.h` | `init`, `putc`, `flush`, `getc` | recovery stream | `xuart` (PLACEHOLDER) |
 | `watchdog` | `watchdog.h` | `feed`, `arm` | every loop that waits: `kw_wdt_feed()`; the start of a firmware: `kw_wdt_arm()` | none yet |
 | `clock` | `clock.h` | `init` | `bl1_main()`: `kw_clock_init()` | `clkc` (PLACEHOLDER) |
 
@@ -68,7 +101,7 @@ stands here.
 
 ```c
 /* Driver "myspi", class spi: control at 0x00 (bit 0 on, bit 4 chip select), data at 0x10, status at 0x14 (bit 7 busy). */
-#include <kw/bl1.h>
+#include <kw/driver.h>
 #include <kw/drivers/spi.h>
 
 enum { CONTROL = 0x00, DATA = 0x10, STATUS = 0x14 };
@@ -155,11 +188,14 @@ cmake -S . -B build/spiboard -G "Unix Makefiles" -DKW_BOARD=spiboard -DCMAKE_TOO
 cmake --build build/spiboard
 ```
 
-The rules, and who checks them:
+The build checks these rules.
 
 | Rule | Checked by |
 |---|---|
 | The functions are `static` and called `<driver>_<name in the table>`; the only name others see is the table `<driver>_api`. The emulator tests find the functions by these names | the names in the table: `scripts/check_names.py`, in every build; `static`: `tests/tools/test_build.py` |
+| The API declaration matches its binding and a call accepts the right handle class | generated declarations, `tools.handles`, T18 |
+| A driver includes the driver environment and leaves storage and image selection to the services | `scripts/check_names.py`, `tools.checks` |
+| Closed devices, mismatched slots and areas cannot cause I/O | T15, T17 |
 | The table names every function of its class: one that is left out would be a call of address 0 | `scripts/check_names.py`, in every build |
 | The numbers of the device come from `dev->cfg`; no `KW_DT_<LABEL>_<MEMBER>` in a driver | `scripts/check_names.py` |
 | Each wait has a bound, `TMO(ms)` polls or `kw_delay_ms()`, and calls `kw_wdt_feed()` in its loop | `sim.waits`, once the wait has a line there: the time in every build, the calls in the builds with a watchdog that `tests/tools/test_variants.py` makes. The watchdog of the host tests notices a wait without the call only where a test lets it last 50 ms |
@@ -203,6 +239,13 @@ seconds, starts nothing for `s` = 0, and returns 1 if a watchdog runs afterwards
 
 ## What it costs
 
-A device object is 8 bytes. Its configuration is as large as its members, a table 4 bytes per function (an eMMC host: 5 functions and
-12 command words). All objects and tables are constants inside the image, in the part `devicetree` and the parts of the drivers in
-`scripts/budget.txt`. A call through a table is a load and an indirect branch.
+On a 32-bit target a device object uses 8 bytes. The configuration holds its members and alignment padding.
+Each operation uses one 4-byte function pointer. An eMMC host has five functions and twelve command words.
+These objects and tables are constants in the `devicetree` and driver parts of `scripts/budget.txt`.
+
+A class handle is one byte. No extra pointer table or writable registration state is needed. Across 14 ARM boards and
+six GCC versions the split and the additional checks cost 12 to 88 bytes of code and constants per image.
+The device object section, static RAM usage and the size of the packaged `bl1.img` stayed the same in all 84 builds.
+
+With `-Os -fstack-usage` both NOR examples above used 8 bytes of their own stack on Cortex-M0 and 4 on M3, M4
+and M7. This excludes the caller's 512-byte buffer and the stack used by functions they call.

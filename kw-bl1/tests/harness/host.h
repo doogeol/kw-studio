@@ -35,6 +35,10 @@ int  use_trials(uint32_t n);            /* 0 = not in this build / 0이면 이 �
 
 /* ---- one start of BL1 (bus.c) ----
  * BL1 시작 한 번(bus.c) */
+extern uint32_t mmc_state[2];                                           /* mmc_core.c: KW_HOST_STATIC
+     * mmc_core.c의 KW_HOST_STATIC */
+extern uint32_t medium_is[2];                                           /* bl1_medium.c: the same / bl1_medium.c도 같다. */
+
 enum { OUT_JUMP = 1, OUT_RESET, OUT_ROUNDS, OUT_CUT, OUT_HANG, OUT_BACK };
 struct run {
     int out;                            /* OUT_*: how bl1_main() was left / OUT_*는 bl1_main()에서 빠져나온 방식을 나타낸다. */
@@ -307,4 +311,5 @@ void t1_vectors(void);      void t2_selection(void);    void t3_order(void);    
 void t5_mark_fails(void);   void t6_limits(void);       void t7_info(void);     void t8_fixups(void);
 void t9_emmc(void);         void t10_nor(void);         void t11_ram(void);     void t12_stream(void);
 void t13_return(void);      void t14_watchdog(void);    void t15_guards(void);   void t16_nothing_through(void);
+void t17_lifetime(void);      void t18_devices(void);
 #endif

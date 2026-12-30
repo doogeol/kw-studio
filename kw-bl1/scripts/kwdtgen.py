@@ -232,6 +232,7 @@ def read_bindings(folders):
     for folder in folders:
         path = os.path.join(folder, 'classes.json')
         for name, entry in load(path).items() if folder is folders[0] or os.path.exists(path) else ():
+            need(re.fullmatch(r'[a-z][a-z0-9_]*', name), path, 'invalid class name %s' % name)
             need(name not in classes and name != 'none', path, 'the class %s is listed twice, or called "none"' % name)
             check(path, entry, {'ops', 'header', 'sources', 'cfg'}, {'ops', 'header'})
             classes[name] = entry
@@ -271,9 +272,15 @@ class Tree:
         for node in self.devices:
             self.device(node, node.parent is not soc)
         self.active = [n for n in self.devices if n.binding and n.binding['class'] != 'none' and n.enabled()]
+        self.slots = list(self.active)     # tree order: the bus comes before its children
         self.active.sort(key=lambda n: list(classes).index(n.binding['class']))     # stable: the order of the nodes stays
             # 안정적으로 정렬해 노드 순서를 유지한다.
         self.uses()
+        aliases = {'ABSENT'} | {role for _, role, _ in ROLES}
+        for slot, node in enumerate(self.slots, 1):
+            if slot > 255 or node.label.upper() in aliases:
+                raise DtError(node.where, 'E18', 'too many devices or ambiguous handle %s' % node.label)
+            aliases.add(node.label.upper())
         self.facts += self.media()
         self.facts += [('%s_%s' % (node.label.upper(), m['name'].upper()), n) for node in self.devices for m, n in self.numbers(node)]
         for node in self.active:
@@ -433,6 +440,22 @@ class Tree:
                 ('HAS_WATCHDOG', bool(self.roles['WATCHDOG'])), ('HAS_CLOCK', bool(self.roles['CLOCK']))]
 
 
+def device_handles(tree):
+    """Keep the slot number local to this build. Zero never resolves to a device."""
+    lines = ['#define KW_DT_CLASSES(_visit) ' + ' '.join('_visit(%s, %s)' % (c, c.upper()) for c in tree.classes)]
+    devices = []
+    for slot, node in enumerate(tree.slots, 1):
+        cls = node.binding['class']
+        devices.append('_visit(%d, %s, kw_dev_%s)' % (slot, cls.upper(), node.label))
+        lines.append('#define KW_DT_HANDLE_%s KW_MAKE_HANDLE(%s, %d)' % (node.label.upper(), cls, slot))
+    lines.append('#define KW_DT_DEVICES(_visit) ' + ' '.join(devices))
+    for _, role, cls in ROLES:
+        node = tree.roles[role]
+        target = 'KW_DT_HANDLE_' + node.label.upper() if node else 'KW_MAKE_HANDLE(%s, 0)' % cls
+        lines.append('#define KW_DT_HANDLE_%s %s' % (role, target))
+    return lines
+
+
 def texts(tree):
     """{file name: its lines without the first one}"""
     facts, classes = dict(tree.facts), tree.classes
@@ -452,12 +475,13 @@ def texts(tree):
     for node in tree.active:
         cls, driver, own, common = (node.binding[k] for k in ('class', 'driver', 'cfg', 'common'))
         h.append('struct %s_cfg { %s%s };' % (driver, 'struct kw_%s_cfg %s; ' % (cls, cls) if common else '', members(own)))
-        c.append('extern const %s %s_api;' % (classes[cls]['ops'], driver))
+        h.append('extern const %s %s_api;' % (classes[cls]['ops'], driver))
         objects += ['static const struct %s_cfg %s_cfg = { %s%s };' % (
             driver, node.label, '{ %s }, ' % initial(node, common) if common else '', initial(node, own)),
                     'const struct kw_device kw_dev_%s = { &%s_api, &%s_cfg };' % (node.label, driver, node.label)]
     h += ['extern const struct kw_device kw_dev_%s;' % n.label for n in tree.active]
     h += ['#define KW_DEV_%s (&kw_dev_%s)' % (r[1], tree.roles[r[1]].label if tree.roles[r[1]] else 'absent') for r in ROLES]
+    h += device_handles(tree)
     cmake = [('CLASS_SOURCES', [s for name in used for s in classes[name].get('sources', [])]),
              ('DRIVER_SOURCES', [n.binding['source'] for n in tree.active]),
              ('INPUTS', ['"%s"' % f if ' ' in f else f for f in tree.files]),

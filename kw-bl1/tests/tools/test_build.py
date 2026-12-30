@@ -4,6 +4,7 @@ board, the names that drivers offer, and a driver that a silicon revision shares
 usage: test_build.py BUILD_DIR BASE_OBJECT REVISION_OBJECT
 """
 import os
+from pathlib import Path
 import re
 import struct
 import sys
@@ -88,20 +89,35 @@ class Image(unittest.TestCase):
 
 class Drivers(unittest.TestCase):
     def test_a_driver_offers_its_table_only(self):
-        """Nobody can call a function of a driver by name: the source of a driver offers <driver>_api and nothing else, the
-        common code of a class, <class>_core.c, the functions kw_<class>_*()."""
-        top, found = os.path.join(BUILD, 'CMakeFiles', 'bl1.dir', 'drivers'), 0
-        for folder, _, names in os.walk(top):
-            for name in names:
-                m = re.fullmatch(r'(\w+)\.c\.o(?:bj)?', name)
-                if m:
-                    elf = bl1img.Elf(read(os.path.join(folder, name)))
-                    core = re.fullmatch(r'(\w+)_core', m.group(1))
-                    want = r'kw_%s_\w+' % core.group(1) if core else m.group(1) + '_api'
-                    self.assertTrue(elf.offered, name)
-                    self.assertEqual([n for n in elf.offered if not re.fullmatch(want, n)], [], name)
-                    found += 1
-        self.assertGreater(found, 1)
+        """Hardware drivers export only their typed operations table."""
+        config = read('gen/devicetree_generated.cmake').decode()
+        sources, = re.findall(r'^set\(KW_DT_DRIVER_SOURCES ([^)]*)\)$', config, re.M)
+        tables = re.findall(r'^extern const .* (\w+_api);$', read('gen/devicetree_generated.h').decode(), re.M)
+        self.assertTrue(tables)
+        # The eMMC-only board has just one driver. Check every selected object, even after a reconfiguration
+        # that left old object files in the build directory.
+        self.assertCountEqual([Path(source).stem + '_api' for source in sources.split()], tables)
+        for source in sources.split():
+            obj = Path(BUILD, 'CMakeFiles', 'bl1.dir', source)
+            files = [p for p in obj.parent.glob(obj.name + '.o*') if p.suffix in ('.o', '.obj')]
+            self.assertEqual(len(files), 1, source)
+            elf = bl1img.Elf(files[0].read_bytes())
+            self.assertEqual(elf.offered, [obj.stem + '_api'], source)
+
+    def test_subsystem_symbols(self):
+        """Moving a protocol out of drivers/ must not expose its private functions."""
+        facts = dict(re.findall(r'^#define KW_DT_BOOT_(\w+) (\d+)$', read('gen/devicetree_facts.h').decode(), re.M))
+        expected = {'storage/bl1_medium': 'medium_cur medium_open medium_read medium_mark medium_repeats medium_close'}
+        if int(facts['EMMC']):
+            expected['emmc/mmc_core'] = 'kw_mmc_init kw_mmc_read kw_mmc_write kw_mmc_known kw_mmc_done'
+        if int(facts['STREAM']):
+            expected['stream/stream'] = 'stream_open stream_read stream_reply'
+        top = Path(BUILD, 'CMakeFiles', 'bl1.dir', 'subsys')
+        for part, names in expected.items():
+            paths = list(top.glob(part + '.c.o*'))
+            objects = [p for p in paths if p.suffix in ('.o', '.obj')]
+            self.assertEqual(len(objects), 1, part)
+            self.assertCountEqual(bl1img.Elf(objects[0].read_bytes()).offered, names.split(), part)
 
 
 class Inheritance(unittest.TestCase):

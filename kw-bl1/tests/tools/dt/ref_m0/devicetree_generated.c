@@ -3,9 +3,6 @@
 #include <kw/drivers/mmc.h>
 #include <kw/drivers/spi.h>
 #include <kw/drivers/flash.h>
-extern const struct kw_mmc_ops dw_mshc_api;
-extern const struct kw_spi_ops xspi_api;
-extern const struct kw_flash_ops spi_nor_api;
 static const struct dw_mshc_cfg emmc0_cfg = { { 10, 0, 1 }, 0x40010000, 512 };
 const struct kw_device kw_dev_emmc0 = { &dw_mshc_api, &emmc0_cfg };
 static const struct xspi_cfg spi0_cfg = { 0x40020000, 0 };

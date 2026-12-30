@@ -2,7 +2,7 @@
   "mmc": {
     "ops": "struct kw_mmc_ops",
     "header": "kw/drivers/mmc.h",
-    "sources": ["drivers/mmc/mmc_core.c"],
+    "sources": ["subsys/emmc/mmc_core.c"],
     "cfg": [
       {"name": "div_id", "type": "u8", "prop": "kw,div-id"},
       {"name": "div_xfer", "type": "u8", "prop": "kw,div-xfer"},

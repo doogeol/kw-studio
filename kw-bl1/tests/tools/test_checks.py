@@ -164,32 +164,55 @@ class Names(unittest.TestCase):
     def test_right(self):
         self.assertEqual(self.errors(), [])
 
+    def test_layer_boundaries(self):
+        for path, name in [('subsys/boot/bl1_main.c', 'drivers/serial.h'), ('subsys/stream/stream.c', 'storage.h'),
+                           ('drivers/flash/spi_nor.c', 'storage.h'), ('include/kw/drivers/mmc.h', 'bl1.h'),
+                           ('subsys/emmc/mmc_core.c', 'storage.h'), ('subsys/storage/bl1_medium.c', 'bl1.h'),
+                           ('include/kw/driver.h', 'emmc.h'), ('subsys/boot/bl1_image.c', 'typed.h')]:
+            with self.subTest(path=path, header=name):
+                errors = self.errors(path, '#include', '#include <kw/%s>\n#include' % name)
+                self.assertTrue(any('layer violation' in line for line in errors), errors)
+
+    def test_checked_forwarders(self):
+        for api, cls, problem in [('kw_flash_program', 'flash', 'outside of medium_mark'),
+                                  ('kw_mmc_write', 'mmc', 'outside of medium_mark'),
+                                  ('kw_mmc_host_write512', 'mmc', 'outside of kw_mmc_write'),
+                                  ('kw_mmc_host_cmd', 'mmc', 'eMMC command outside'),
+                                  ('kw_spi_xfer', 'spi', 'SPI transfer outside'),
+                                  ('kw_spi_cs', 'spi', 'SPI transfer outside')]:
+            with self.subTest(api=api):
+                line = '#define %s(d, ...) %s(KW_HANDLE_ARG(%s, d), __VA_ARGS__)' % (api, api, cls)
+                for bad in [line.replace('d), __VA_ARGS__', 'd), 0'), line.replace('ARG(' + cls, 'ARG(serial')]:
+                    errors = self.errors('include/kw/typed.h', line, bad)
+                    self.assertTrue(any(problem in e for e in errors), errors)
+
     def test_violations(self):
         inc = '#include <kw/bl1.h>\n'
+        drv = '#include <kw/driver.h>\n'
         cases = (
-            ('of a chip or board', 'drivers/flash/spi_nor.c', inc, '/* as on kwref_arm */\n' + inc),
+            ('of a chip or board', 'drivers/flash/spi_nor.c', drv, '/* as on kwref_arm */\n' + drv),
             ('of a chip or board', 'arch/arm/bl1.ld.in', 'MEMORY', '/* REF_M0_N */ MEMORY'),
             ('of a chip or board', 'CMakeLists.txt', 'enable_language(C)', 'if(KW_SOC STREQUAL "kwref_arm_s")\nendif()\nenable_language(C)'),
             ('of a chip or board', 'cmake/kw_dts.cmake', 'function(kw_dts', '# ref_m0\nfunction(kw_dts'),
             ('compares a chip', 'subsys/boot/bl1_main.c', 'hz = kw_clock_init();', 'hz = bl1_chip == 5 ? 1 : 0;'),
             ('compares a chip', 'subsys/boot/bl1_main.c', inc, inc + '#if KW_DT_CHIP_ID\n#endif\n'),
-            ('compares a chip', 'subsys/boot/bl1_medium.c', inc, inc + '#if 1 && \\\n    KW_DT_BOARD_ID\n#endif\n'),
-            ('compares a chip', 'subsys/boot/bl1_medium.c', 'medium_is[0] = m;', 'if (board_id() == 1) m = 3;'),
+            ('compares a chip', 'subsys/storage/bl1_medium.c', drv, drv + '#if 1 && \\\n    KW_DT_BOARD_ID\n#endif\n'),
+            ('compares a chip', 'subsys/storage/bl1_medium.c', 'medium_is[0] = m;', 'if (board_id() == 1) m = 3;'),
             ('compares a chip', 'subsys/boot/bl1_image.c', '    c->rank = 0;', '    if (c->h.ids[0].board) return 0;'),
             ('compares a chip', 'drivers/clock/clkc.c', '    wr32(c->base + CONTROL, 1);', '    if (KW_DT_CHIP_ID > 3) wr32(c->base + CONTROL, 1);'),
-            ('write <devicetree_facts.h>', 'drivers/clock/clkc.c', inc, '#include "devicetree_facts.h"\n' + inc),
+            ('write <devicetree_facts.h>', 'drivers/clock/clkc.c', drv, '#include "devicetree_facts.h"\n' + drv),
             ('write <kw_soc.h>', 'soc/kwref_arm/fixups.c', inc, '#include "../kwref_arm/kw_soc.h"\n' + inc),
-            ('write <kw_board.h>', 'include/kw/bl1.h', '#include <kw_board.h>', '# include "kw_board.h"'),
+            ('write <kw_board.h>', 'include/kw/driver.h', '#include <kw_board.h>', '# include "kw_board.h"'),
             ('write <kw_soc.h>', 'boards/ref_m0/kw_board.h', '#define KW_BOARD_REF_M0_H', '#define KW_BOARD_REF_M0_H\n#include "kw_soc.h"'),
             ('include guard', 'soc/kwref_rv32/kw_soc.h', 'KW_SOC_KWREF_RV32_H\n#define KW_SOC_KWREF_RV32_H',
              'KW_SOC_KWREF_ARM_H\n#define KW_SOC_KWREF_ARM_H'),
             ('include guard', 'boards/ref_m0/kw_board.h', '#ifndef KW_BOARD_REF_M0_H', ''),
             ('its base is kwref_arm', 'soc/kwref_arm_s/soc.dtsi', '#include <kwref_arm/soc.dtsi>', ''),
             ('KW_DT_SPI0_BASE is a number of one device', 'drivers/spi/xspi.c', 'c->base + CTRL, CTRL_EN);', 'KW_DT_SPI0_BASE, CTRL_EN);'),
-            ('KW_DT_EMMC0_POWER_MS is a number of one device', 'drivers/mmc/mmc_core.c', 'c->power_ms', 'KW_DT_EMMC0_POWER_MS'),
+            ('KW_DT_EMMC0_POWER_MS is a number of one device', 'subsys/emmc/mmc_core.c', 'c->power_ms', 'KW_DT_EMMC0_POWER_MS'),
             ('KW_DT_SYS_BASE is a number of one device', 'subsys/boot/bl1_main.c', inc, inc + 'const int x = KW_DT_SYS_BASE;\n'),
-            ('past the functions of its class', 'subsys/boot/bl1_medium.c', '    medium_is[0] = m;', '    KW_API(d, struct kw_mmc_ops)->cmd(d, 38, 0, 0);'),
-            ('past the functions of its class', 'drivers/mmc/mmc_core.c', '    mmc_state[1] = mmc_state[0];', '    ((const struct kw_mmc_ops *)dev->api)->cmd(dev, 38, 0, 0);'),
+            ('past the functions of its class', 'subsys/storage/bl1_medium.c', '    medium_is[0] = m;', '    KW_API(d, struct kw_mmc_ops)->cmd(d, 38, 0, 0);'),
+            ('past the functions of its class', 'subsys/emmc/mmc_core.c', '    mmc_state[1] = mmc_state[0];', '    ((const struct kw_mmc_ops *)dev->api)->cmd(dev, 38, 0, 0);'),
             ('its base is kwref_arm', 'soc/kwref_arm_s/soc.dtsi', '#include <kwref_arm/soc.dtsi>', '#include <kwref_arm_v/soc.dtsi>'),
             ('its base is kwref_arm', 'soc/kwref_rv32/kw_soc.h', '#include <kwref_arm/kw_soc.h>', ''),
             ('its base is ref_m0', 'boards/ref_m0_n/board.dts', '#include <ref_m0/board.dts>', '#include <ref_m0_rec/board.dts>'),
@@ -198,34 +221,34 @@ class Names(unittest.TestCase):
             ('no use for CMD38', 'drivers/mmc/dwcmshc.h', '#define HC_CMD17', '#define HC_CMD38 HC(38, 0x1B, 0)\n#define HC_CMD17'),
             ('begin with the index 13', 'drivers/mmc/dw_mshc.h', '(13u |', '(38u |'),
             ('begin with the index 7', 'drivers/mmc/dwcmshc.h', 'HC(7,', 'HC(36,'),
-            ('write command outside', 'subsys/boot/bl1_medium.c', inc, inc + 'const int x = HC_CMD24;\n'),
-            ('write command outside', 'subsys/boot/bl1_medium.c', inc, inc + 'const int x = KW_MMC_CMD23;\n'),
+            ('write command outside', 'subsys/storage/bl1_medium.c', drv, drv + 'const int x = HC_CMD24;\n'),
+            ('write command outside', 'subsys/storage/bl1_medium.c', drv, drv + 'const int x = KW_MMC_CMD23;\n'),
             ('write command outside', 'drivers/mmc/dw_mshc.c', 'if (word & CMD_DATA)', 'if (word == HC_CMD25)'),
             ('has to be HC_CMD13', 'drivers/mmc/dw_mshc.c', '[KW_MMC_CMD13] = HC_CMD13', '[KW_MMC_CMD13] = HC_CMD6'),
             ('has to be HC_CMD7', 'drivers/mmc/dwcmshc.c', '[KW_MMC_CMD7] = HC_CMD7', '[KW_MMC_CMD7] = HC_CMD7 | 1'),
             ('not one word for each', 'drivers/mmc/dwcmshc.c', '        [KW_MMC_CMD0_INIT] = HC_CMD0_INIT,\n', ''),
-            ('is no name KW_MMC_CMD*', 'drivers/mmc/mmc_core.c', 'kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0)', 'kw_mmc_host_cmd(dev, 9, 0, 0)'),
-            ('is no name KW_MMC_CMD*', 'drivers/mmc/mmc_core.c', 'kw_mmc_host_cmd(dev, KW_MMC_CMD6, arg', 'kw_mmc_host_cmd(dev, cmd, arg'),
-            ('is no name KW_MMC_CMD*', 'drivers/mmc/mmc_core.c', 'cmd = KW_MMC_CMD25;', 'cmd = KW_MMC_CMD25 + 1;'),
-            ('is no name KW_MMC_CMD*', 'drivers/mmc/mmc_core.c', 'cmd = KW_MMC_CMD25;', 'cmd++;'),
-            ('eMMC command outside', 'subsys/boot/bl1_medium.c', '    medium_is[0] = m;', '    kw_mmc_host_cmd(0, KW_MMC_CMD3, 0, 0);'),
+            ('is no name KW_MMC_CMD*', 'subsys/emmc/mmc_core.c', 'kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0)', 'kw_mmc_host_cmd(dev, 9, 0, 0)'),
+            ('is no name KW_MMC_CMD*', 'subsys/emmc/mmc_core.c', 'kw_mmc_host_cmd(dev, KW_MMC_CMD6, arg', 'kw_mmc_host_cmd(dev, cmd, arg'),
+            ('is no name KW_MMC_CMD*', 'subsys/emmc/mmc_core.c', 'cmd = KW_MMC_CMD25;', 'cmd = KW_MMC_CMD25 + 1;'),
+            ('is no name KW_MMC_CMD*', 'subsys/emmc/mmc_core.c', 'cmd = KW_MMC_CMD25;', 'cmd++;'),
+            ('eMMC command outside', 'subsys/storage/bl1_medium.c', '    medium_is[0] = m;', '    kw_mmc_host_cmd(0, KW_MMC_CMD3, 0, 0);'),
             ('eMMC command outside', 'drivers/mmc/dw_mshc.c', '    soc_emmc_clock_on();', '    dw_mshc_cmd(dev, 38u, 0, 0);'),
-            ('SPI transfer outside', 'subsys/boot/bl1_medium.c', '    medium_is[0] = m;', '    kw_spi_xfer(0, 0x06);'),
+            ('SPI transfer outside', 'subsys/storage/bl1_medium.c', '    medium_is[0] = m;', '    kw_spi_xfer(0, 0x06);'),
             ('SPI transfer outside', 'drivers/spi/xspi.c', '    wr32(c->base + CTRL, CTRL_EN);', '    xspi_xfer(dev, 0x06);'),
             ('opcode 0x20', 'drivers/flash/spi_nor.c', 'bus, 0x99)', 'bus, 0x20)'),
             ('opcode 0xD8', 'drivers/flash/spi_nor.c', 'bus, 0x03);', 'bus, 0xD8);'),
             ('opcode 0x52', 'drivers/flash/spi_nor.c', 'bus, 0x05);', 'bus, 0x52);'),
             ('opcode 199', 'drivers/flash/spi_nor.c', 'bus, 0x66)', 'bus, 199)'),
             ('opcode len', 'drivers/flash/spi_nor.c', 'bus, 0x06)', 'bus, len)'),
-            ('not followed by the opcode', 'drivers/flash/spi_nor.c', '    r = kw_spi_xfer(c->bus, 0x02);', '    len += 0;\n    r = kw_spi_xfer(c->bus, 0x02);'),
-            ('not followed by the opcode', 'drivers/flash/spi_nor.c', '    r = kw_spi_xfer(c->bus, 0x02);', '    r = kw_spi_xfer(other, 0x02);'),
-            ('not followed by the opcode', 'drivers/flash/spi_nor.c', 'kw_spi_cs(c->bus, 1);\n    r = kw_spi_xfer(c->bus, 0x02);', 'kw_spi_cs(c->bus, len);\n    r = kw_spi_xfer(c->bus, 0x02);'),
-            ('kw_flash_program() outside of medium_mark()', 'subsys/boot/bl1_medium.c', '    medium_is[0] = m;', '    kw_flash_program(KW_DEV_BOOT_FLASH, 0x20220, bl1_blk, 4);'),
+            ('not followed by the opcode', 'drivers/flash/spi_nor.c', '    r = kw_spi_xfer(bus, 0x02);', '    len += 0;\n    r = kw_spi_xfer(bus, 0x02);'),
+            ('not followed by the opcode', 'drivers/flash/spi_nor.c', '    r = kw_spi_xfer(bus, 0x02);', '    r = kw_spi_xfer(other, 0x02);'),
+            ('not followed by the opcode', 'drivers/flash/spi_nor.c', 'kw_spi_cs(bus, 1);\n    r = kw_spi_xfer(bus, 0x02);', 'kw_spi_cs(bus, len);\n    r = kw_spi_xfer(bus, 0x02);'),
+            ('kw_flash_program() outside of medium_mark()', 'subsys/storage/bl1_medium.c', '    medium_is[0] = m;', '    kw_flash_program(KW_DEV_BOOT_FLASH, 0x20220, bl1_blk, 4);'),
             ('kw_mmc_write() outside of medium_mark()', 'subsys/boot/bl1_main.c', '    bl1_share = s;', '    bl1_share = s; kw_mmc_write(KW_DEV_BOOT_MMC, 1, 129, bl1_blk, 32);'),
             ('kw_mmc_write() outside of medium_mark()', 'subsys/boot/bl1_main.c', '    bl1_share = s;', '    bl1_share = s; other = kw_mmc_write;'),
             ('medium_mark() outside of mark()', 'subsys/boot/bl1_image.c', '    c->rank = 0;', '    c->rank = 0; medium_mark(slot, 32);'),
-            ('write opcode outside of spi_nor_program()', 'drivers/flash/spi_nor.c', '    kw_spi_init(c->bus);', '    kw_spi_init(c->bus); op(c->bus, 0x06);'),
-            ('is not the bus', 'drivers/flash/spi_nor.c', 'op(c->bus, 0x99)', 'op(other, 0x99)'),
+            ('write opcode outside of spi_nor_program()', 'drivers/flash/spi_nor.c', '    kw_spi_init(bus);', '    kw_spi_init(bus); op(bus, 0x06);'),
+            ('is not the bus', 'drivers/flash/spi_nor.c', 'op(bus, 0x99)', 'op(other, 0x99)'),
         )
         for text, path, old, new in cases:
             errors = self.errors(path, old, new)
@@ -255,7 +278,7 @@ class Names(unittest.TestCase):
             # mmc_core.c와 같다.
         self.assertTrue(errors and all('name "core" of a chip or board, a directory of soc/ or boards/' in e for e in errors), errors)
         for text in ('kwref_arm_early_init();', 'BOARD_REF_M0_H', 'x-ref_m0.dts'):
-            errors = self.errors('subsys/boot/bl1_medium.c', '#include <kw/bl1.h>\n', '#include <kw/bl1.h>\n/* %s */\n' % text)
+            errors = self.errors('subsys/storage/bl1_medium.c', '#include <kw/driver.h>\n', '#include <kw/driver.h>\n/* %s */\n' % text)
             self.assertEqual(len(errors), 1, text)
 
     def test_new_files_are_seen(self):

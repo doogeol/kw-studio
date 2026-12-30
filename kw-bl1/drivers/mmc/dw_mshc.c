@@ -2,7 +2,7 @@
  * below is the address of the registers.
  * kw-bl1의 mmc 클래스 드라이버 "dw_mshc"는 Synopsys DW MSHC(기존 IP)를 폴링, 1비트, 단일 블록 방식으로 사용한다. 아래 함수의
  * "base"는 레지스터 주소다. */
-#include <kw/bl1.h>
+#include <kw/driver.h>
 #include <kw/drivers/mmc.h>
 #include "dw_mshc.h"
 

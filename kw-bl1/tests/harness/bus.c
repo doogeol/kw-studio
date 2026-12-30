@@ -315,6 +315,12 @@ static int start(void)
 
     memset(code_ram, FILL, sizeof(code_ram));
     memset(data_ram + 48, FILL, sizeof(data_ram) - 48);
+    /* The target clears .bss before bl1_main, even on a warm reset. Preserve the card model itself.
+     * 실제 부트 코드는 웜 리셋 때도 .bss를 지운다. 카드 모델 자체의 상태는 유지한다. */
+    memset(medium_is, 0, sizeof(medium_is));
+#if defined(KW_DT_HAS_DW_MSHC) || defined(KW_DT_HAS_DWCMSHC)
+    memset(mmc_state, 0, sizeof(mmc_state));
+#endif
     memset(bl1_blk, FILL, sizeof(bl1_blk));
     memset(&emmc_seen, 0, sizeof(emmc_seen));
     run_.entry = run_.rounds = ev_n = fixes_ran = sig_calls = clk_ctrl = clk_polls = 0;

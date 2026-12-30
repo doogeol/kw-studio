@@ -13,6 +13,15 @@ add_test(NAME tools.paths COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_
 add_test(NAME tools.static COMMAND ${KW_PYTHON} ${KW_BL1_DIR}/scripts/check_alone.py --static)
 set_tests_properties(tools.bl1img tools.checks tools.kwdtgen tools.tree tools.paths tools.static PROPERTIES TIMEOUT 900)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
+  set(handle_gen ${KW_GEN})
+else()
+  set(handle_gen ${CMAKE_BINARY_DIR}/tests/gen_host_dw)
+endif()
+add_test(NAME tools.handles COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_handles.py
+  --cc ${CMAKE_C_COMPILER} --gen ${handle_gen})
+set_tests_properties(tools.handles PROPERTIES TIMEOUT 900)
+
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Generic")
   # Builds BL1 in changed copies of this folder, with the generator of this build.
   # 이 폴더를 복사해 수정한 뒤 이번 빌드의 생성기로 BL1을 빌드한다.

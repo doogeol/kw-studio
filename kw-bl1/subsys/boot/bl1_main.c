@@ -5,7 +5,14 @@
  * 있는 곳을 차례로 돌며 시도한다. 한 바퀴 돌아도 아무것도 시작하지 못하면 ROM으로 돌아가는 절차로 넘어간다. bl1_main() 자체는
  * 반환하지 않는다. */
 #include <kw/bl1.h>
-#include <kw/drivers/serial.h>
+
+/* The options of kw_config.h, here because every BL1 has this file. The host tests have variables in their place.
+ * 모든 BL1에 이 파일이 있으므로 kw_config.h 옵션을 여기에 둔다. 호스트 테스트에서는 변수로 대체한다. */
+#ifndef KW_HOST_TEST
+_Static_assert(KW_CFG_BL1_TRIALS >= 1 && KW_CFG_BL1_TRIALS <= 4, "KW_CFG_BL1_TRIALS is 1 to 4: the state record has four tried words");
+_Static_assert(KW_CFG_BL1_TRIAL_WDT_S <= 255, "KW_CFG_BL1_TRIAL_WDT_S is 0 to 255 seconds");
+_Static_assert(KW_CFG_BL1_ROUNDS >= 1, "KW_CFG_BL1_ROUNDS is at least 1: with 0 BL1 would never ask the ROM for its recovery");
+#endif
 
 struct kw_share *bl1_share;
 uint32_t bl1_rom, bl1_chip, bl1_wdt;
@@ -79,10 +86,8 @@ void bl1_main(uint32_t share, uint32_t magic)
         }
         if (KW_DT_BOOT_STREAM && !medium_open(KW_MEDIUM_STREAM)) {
             i = bl1_boot_pair(0, 1);
-            kw_uart_putc(KW_DEV_RECOVERY_UART, 'E');
-            kw_uart_putc(KW_DEV_RECOVERY_UART, i);
-            kw_uart_flush(KW_DEV_RECOVERY_UART);        /* before a reset, or the next set-up of the UART
-                                                         * 리셋 또는 다음 UART 설정 전 */
+            medium_close();
+            stream_reply(0, i);
         }
         if (s->bl1_how == 2u)           /* on trial and nothing to start: back to the confirmed BL1 (contract 4.3)
                                          * 시험 중인데 시작할 것이 없으면 확정된 BL1으로 돌아간다(규약 4.3). */

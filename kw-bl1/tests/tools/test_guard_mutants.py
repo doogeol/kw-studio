@@ -24,8 +24,8 @@ import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-IMAGE, MEDIUM, STREAM = 'subsys/boot/bl1_image.c', 'subsys/boot/bl1_medium.c', 'subsys/stream/stream.c'
-MMC, NOR = 'drivers/mmc/mmc_core.c', 'drivers/flash/spi_nor.c'
+IMAGE, MEDIUM, STREAM = 'subsys/boot/bl1_image.c', 'subsys/storage/bl1_medium.c', 'subsys/stream/stream.c'
+MMC, NOR = 'subsys/emmc/mmc_core.c', 'drivers/flash/spi_nor.c'
 SECONDS = 1800                          # wall clock, only for a program that hangs
                                         # 실제 경과 시간으로, 프로그램이 멈췄을 때만 쓴다
 
@@ -40,6 +40,7 @@ GUARDS = {
     'I pair': [(IMAGE, 'i > 1u')],
     'R2 slot number': [(MEDIUM, 'slot > 4u')],
     'R2 blocks': [(MEDIUM, '!span_ok(blk, n, slot_len[slot])')],
+    'R3 eMMC layout': [(MMC, '(area == 0u) != (KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_USER)')],
     'R3 eMMC area': [(MMC, 'area > 2u')],
     'R3 eMMC first': [(MMC, 'first - KW_BL1_LBA_FLOOR > KW_BL1_LBA_CEIL - KW_BL1_LBA_FLOOR')],
     'R3 eMMC block': [(MMC, 'blk >= KW_BL1_LBA_CEIL - first')],

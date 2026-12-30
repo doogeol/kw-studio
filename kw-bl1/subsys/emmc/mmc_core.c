@@ -5,7 +5,10 @@
  * kw-bl1의 mmc 클래스는 호스트 컨트롤러에 연결된 eMMC 장치를 식별하고 부팅 영역을 선택하며 한 블록을 읽고 쓴다. "dev"는
  * 호스트다. 컨트롤러에 따라 달라지는 부분은 모두 kw_mmc_host_*() 함수에서 처리하고 명령은 인덱스 KW_MMC_CMD*로 지정한다.
  * 데이터 선 하나, 단일 블록, 폴링 방식을 쓴다. 이 파일만 명령을 보내며 scripts/check_names.py가 확인한다. */
-#include <kw/bl1.h>
+#include <kw/driver.h>
+#include <kw/boot_share.h>
+#include <kw/block.h>
+#include <kw/emmc.h>
 #include <kw/drivers/mmc.h>
 
 /* What gives an address its meaning, behind every guard: bit 8 = the device takes sector numbers, bits 7:0 = the area selected
@@ -33,7 +36,6 @@ static int damaged(void)
  * 장치는 유휴 상태여야 하므로(규약 7) 여기서 CMD0을 보낸다. */
 static int give_up(const struct kw_device *dev)
 {
-    mmc_state[1] = mmc_state[0];        /* what identify() noted is believed no longer: damaged() from here on */
     kw_mmc_done(dev);
     return -1;
 }
@@ -128,7 +130,7 @@ static int block(const struct kw_device *dev, uint32_t arg, uint8_t *dst)
  * 검사한다. bl1_blk의 내용은 사라지지만 필요한 호출자는 없다. */
 int kw_mmc_init(const struct kw_device *dev)
 {
-    if (identify(dev))
+    if (dev != KW_DEV_BOOT_MMC || identify(dev))
         return -1;
     if (mmc_state[0] & BY_SECTOR)
         return 0;
@@ -154,7 +156,8 @@ int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t first, uint
 
     /* Outside of the slots: nothing is sent. The area goes into a CMD6: a larger number would change the boot configuration.
      * slot 밖이면 아무것도 보내지 않는다. 영역 번호는 CMD6에 들어가므로 더 큰 번호를 쓰면 부팅 설정이 바뀐다. */
-    if (area > 2u || first - KW_BL1_LBA_FLOOR > KW_BL1_LBA_CEIL - KW_BL1_LBA_FLOOR || blk >= KW_BL1_LBA_CEIL - first)
+    if (dev != KW_DEV_BOOT_MMC || area > 2u || (area == 0u) != (KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_USER) ||
+        first - KW_BL1_LBA_FLOOR > KW_BL1_LBA_CEIL - KW_BL1_LBA_FLOOR || blk >= KW_BL1_LBA_CEIL - first)
         return -1;
     for (t = 0; t < 2; t++) {
         if (!damaged() && !(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area)) &&
@@ -175,6 +178,9 @@ int kw_mmc_known(void)
 
 void kw_mmc_done(const struct kw_device *dev)
 {
+    if (dev != KW_DEV_BOOT_MMC)
+        return;
+    mmc_state[1] = mmc_state[0];        /* what identify() noted is believed no longer: damaged() from here on */
     /* The device has to be idle at the jump (contract 7): once more when the host did not take the command.
      * 분기할 때 장치가 유휴 상태여야 하므로(규약 7) 호스트가 명령을 받지 않았다면 한 번 더 보낸다. */
     if (kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0))
@@ -185,6 +191,8 @@ int kw_mmc_write(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8
 {
     uint32_t r, v, cmd = KW_MMC_CMD24, *w;
 
+    if (dev != KW_DEV_BOOT_MMC)
+        return -1;
     /* Block 1, the state record, of slot 3 or 4 (contract 3): BL1 has nothing else to write.
      * slot 3 또는 4의 상태 기록인 블록 1이다(규약 3). BL1은 그 외에는 쓰지 않는다. */
     if (KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT ? area - 1u > 1u || lba != 128u + 1u :

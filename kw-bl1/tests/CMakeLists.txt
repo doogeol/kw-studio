@@ -7,15 +7,15 @@
 #   host_dw, host_sdhci            the options of BL1 and the media of the board are variables (harness/env/), so one program
 #                                  sweeps them; one per eMMC host
 #   host_ref_m0, host_ref_m0_s_n   the configurations as they are shipped, constants and all
-# Each takes the names of tests (T1 .. T16) as arguments; without one it runs all it has.
+# Each takes the names of tests (T1 .. T18) as arguments; without one it runs all it has.
 # 같은 파일로 프로그램 네 개를 만든다. host_dw와 host_sdhci는 eMMC 호스트별 프로그램으로 BL1 옵션과 보드 매체를
 # 변수(harness/env/)로 두어 각 프로그램에서 전부 시험한다. host_ref_m0와 host_ref_m0_s_n은 상수까지 배포 설정 그대로 쓴다. 각
-# 프로그램은 테스트 이름(T1 .. T16)을 인수로 받으며 인수가 없으면 가진 테스트를 모두 실행한다.
+# 프로그램은 테스트 이름(T1 .. T18)을 인수로 받으며 인수가 없으면 가진 테스트를 모두 실행한다.
 option(KW_SANITIZE "host tests with address and undefined-behaviour sanitizer" ON)
 
 set(harness harness/main.c harness/bus.c harness/mkimg.c models/model_emmc.c models/model_dw.c models/model_sdhci.c
     models/model_nor.c models/model_uart.c models/model_wdt.c subsys/test_image.c subsys/test_trial.c subsys/test_powercut.c
-    subsys/test_info.c subsys/test_return.c drivers/test_nor.c)
+    subsys/test_info.c subsys/test_return.c drivers/test_nor.c drivers/test_device.c)
 
 # kw_host_test(<name> <board> [<overlay>...])
 # kw_host_test(<name> <board> [<overlay>...]) 호출 형식
@@ -47,7 +47,7 @@ set(dts ${CMAKE_CURRENT_SOURCE_DIR}/harness/dts)
 kw_host_test(host_dw ref_m0 ${dts}/all.overlay ${dts}/emmc_dw.overlay)
 kw_host_test(host_sdhci ref_m0_s ${dts}/all.overlay ${dts}/emmc_sdhci.overlay)
 foreach(t host_dw host_sdhci)
-  target_sources(${t} PRIVATE drivers/test_emmc.c subsys/test_stream.c subsys/test_guard.c)
+  target_sources(${t} PRIVATE drivers/test_emmc.c subsys/test_stream.c subsys/test_guard.c subsys/test_storage.c)
 endforeach()
 kw_host_test(host_ref_m0 ref_m0)
 kw_host_test(host_ref_m0_s_n ref_m0_s_n)

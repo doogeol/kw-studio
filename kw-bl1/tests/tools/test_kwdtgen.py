@@ -74,6 +74,20 @@ class Generator(unittest.TestCase):
 
 
 class Output(Generator):
+    def test_handle_roles(self):
+        self.assertEqual(self.generate(self.tree()), (0, ''))
+        text = read(self.dir, 'gen', 'devicetree_generated.h')
+        self.assertIn('#define KW_DT_HANDLE_BOOT_FLASH KW_DT_HANDLE_NOR0', text)
+        self.assertIn('#define KW_DT_HANDLE_RECOVERY_UART KW_MAKE_HANDLE(serial, 0)', text)
+        self.assertIn('extern const struct kw_flash_ops spi_nor_api;', text)
+        self.assertIn('#define KW_DT_HANDLE_EMMC0 KW_MAKE_HANDLE(mmc, 1)', text)
+        self.assertIn('#define KW_DT_HANDLE_SPI0 KW_MAKE_HANDLE(spi, 2)', text)
+        self.assertIn('#define KW_DT_HANDLE_NOR0 KW_MAKE_HANDLE(flash, 3)', text)
+        for alias in ('boot_flash', 'WATCHDOG', 'absent'):
+            code, reason = self.generate(self.tree().replace('nor0', alias))
+            self.assertEqual(code, 1)
+            self.assertIn('E18', reason)
+
     def test_reference_board(self):
         """The complete output.  After a wanted change of the board or the generator compare and copy the four files."""
         self.assertEqual(self.generate(self.preprocessed('soc/kwref_arm', 'soc', 'boards/ref_m0', 'boards')), (0, ''))
@@ -400,6 +414,8 @@ class Errors(Generator):
             changed(uart, change)
         changed('flash/spi_nor.json', lambda b: b['cfg'][0].update({'class': 'usb'}))
         changed('classes.json', lambda b: b['spi'].update(colour='red'))
+        for name in ('SPI', 'none', '1spi', 'my-spi'):
+            changed('classes.json', lambda b: b.update({name: b['spi']}))
         self.assertIn('two facts', changed(uart, lambda b: b.update(driver='watchdog')))
         with open(os.path.join(self.dir, 'bindings', uart), 'w') as f:
             f.write('{\n"compatible": \n')

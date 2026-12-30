@@ -40,7 +40,8 @@ kw_sources(Q ${gen})
 
 set(harness harness/main.c harness/bus.c harness/mkimg.c models/model_emmc.c models/model_dw.c models/model_sdhci.c
     models/model_nor.c models/model_uart.c models/model_wdt.c subsys/test_image.c subsys/test_trial.c subsys/test_powercut.c
-    subsys/test_info.c subsys/test_return.c subsys/test_stream.c subsys/test_guard.c drivers/test_nor.c drivers/test_emmc.c)
+    subsys/test_info.c subsys/test_return.c subsys/test_stream.c subsys/test_guard.c subsys/test_storage.c drivers/test_nor.c
+    drivers/test_emmc.c drivers/test_device.c)
 list(TRANSFORM harness PREPEND ${tests}/)
 # uint32_t is "unsigned long" in this C library and "unsigned int" on the computers of the host tests. Both have 32 bits here, so
 # the %u of the messages is right in fact and wrong for the compiler. Only the files of the tests, never those of BL1.
@@ -62,7 +63,7 @@ target_link_options(qemu_tests PRIVATE ${KW_CPU_FLAGS} --specs=rdimon.specs -nos
 # Every test of the program but T1: the vectors that the contract prints are for the chip id of the reference chip.
 # 프로그램의 테스트 중 T1만 제외한다. 규약에 실린 벡터가 참조 칩의 칩 ID용이기 때문이다.
 find_program(KW_QEMU qemu-system-arm)
-foreach(n RANGE 2 16)
+foreach(n RANGE 2 18)
   if(KW_QEMU)
     add_test(NAME qemu.T${n} COMMAND ${KW_QEMU} -M ${machine} -display none -monitor none -serial none
       -semihosting-config enable=on,target=native,arg=qemu_tests,arg=T${n} -kernel $<TARGET_FILE:qemu_tests>)
