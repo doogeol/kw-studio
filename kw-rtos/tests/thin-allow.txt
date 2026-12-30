@@ -29,6 +29,14 @@ kw_mod_load_begin       # memset() of a kw_mod_loader_t
 kw_queue_append
 kw_queue_append_keep
 kw_trig_post
+kw_dev_get              # ref_change(dev, 0, 1) takes a firmware reference. Share the registry scan on multi-device boards.
+                        # 펌웨어 참조를 얻는다. 장치가 여럿이면 등록 여부를 확인하는 순회를 공유한다.
+kw_dev_put              # ref_change(dev, 0, 0) drops a firmware reference without returning a status.
+                        # 펌웨어 참조를 반납한다. 반환값이 없다.
+
+# Standard C entry point exported to modules. Keep one comparison loop for both string operations.
+# 모듈에 공개하는 표준 C 함수다. 두 함수가 문자열 비교 루프 하나를 공유한다.
+strcmp                  # strncmp(a, b, SIZE_MAX)
 
 # Test code.
 # 테스트 코드다.
