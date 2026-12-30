@@ -499,7 +499,8 @@ class ConfigureAccepted(BuildSystem):
                  '--generator', self.generator, '-j', JOBS])
         self.expect(r, 0, r'kwbuild: ref_rv32 +(PASS|FRONT END ONLY .* [1-9]\d+ sources parsed|NOT BUILT)')
         if 'NOT BUILT' not in r.text:
-            self.assertRegex(r.text, r'arch/riscv\s+has\s+never\s+been\s+assembled')
+            self.assertIn('Experimental RISC-V port. The reference board has not been validated on hardware.',
+                          ' '.join(r.text.split()))
 
 
 class BuildRefused(BuildSystem):
