@@ -112,9 +112,16 @@ class Boards(unittest.TestCase):
                     if image == 'smp_demo':
                         continue                                # it never ends
                                                                 # 끝나지 않는다.
+                    folder = os.path.join(tree, 'images', image)
+                    with open(os.path.join(folder, image + '.bin'), 'rb') as f:
+                        data = f.read()
+                    self.assertFalse(os.fsencode(os.path.realpath(tree)) in data, f'{image} embeds the build directory')
+                    engine = image.removeprefix('kern_malloc_')
+                    for kind in ('drv', 'app'):
+                        self.assertIn(f'heap_{kind}_{engine}.kwm'.encode() + b'\0', data)
                     runner = os.path.join(ROOT, 'tests', 'emu', 'qemu', 'run_qemu.py')
                     out = sum(o[2] != 'kw,heap-keep-out' for o in want['out'])
-                    self.good(sys.executable, '-B', runner, 'mps2-an385', os.path.join(tree, 'images', image, image + '.elf'),
+                    self.good(sys.executable, '-B', runner, 'mps2-an385', os.path.join(folder, image + '.elf'),
                               f'expect=failed_at:0,loaded:4,heap_bytes:{t["heap"]},heap_free:{heap["free_at_start"]},'
                               f'heap_regions:{heap["regions"]},pieces_out:{out},blocks_filled:+')
 

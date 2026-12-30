@@ -26,6 +26,7 @@ computer. One process, one thread, no network, no display; its process group end
 
 Exit status: 0 good, 1 bad, 77 no qemu-system-arm."""
 import os
+from pathlib import Path
 import re
 import resource
 import shutil
@@ -39,6 +40,8 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'scripts'))
+from kwcli.runner import stage_qemu_modules                                     # noqa: E402
+from kwcli.run import Stop                                                      # noqa: E402
 from kwemu.elf import Elf                                                       # noqa: E402
 
 QEMU = 'qemu-system-arm'
@@ -157,6 +160,12 @@ def one_run(machine, image, options, shift):
     base, table = image.facts['KW_DT_DATA_RAM_BASE'], image.elf.symbol('kw_vectors')
     wrong, seen = [], []
     with tempfile.TemporaryDirectory(prefix='kwqemu-') as folder:
+        manifest = Path(image.load).with_name('qemu-modules.txt')
+        if manifest.is_file():
+            try:
+                stage_qemu_modules(manifest, folder)
+            except (OSError, Stop) as error:
+                return [str(error)], ''
         more = ['-device', f'loader,file={image.load},addr={table:#x},force-raw=on']
         in_use = image.elf.symbol('__kw_data_free_start') - base
         before = bytearray([FILL]) * in_use if options.get('ram') != 'no' else bytearray()

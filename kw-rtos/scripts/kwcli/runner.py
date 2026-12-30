@@ -2,9 +2,12 @@
 For a QEMU runner, use the local build when available."""
 import glob
 import os
+from pathlib import Path
 import re
 import shlex
+import shutil
 import sys
+import tempfile
 
 from . import boards
 from .run import Stop
@@ -71,11 +74,30 @@ def command(ctx, kind, a):
     return fill(ctx, template, board.name, name, folder, a)
 
 
+def stage_qemu_modules(manifest, folder):
+    """Copy only the semihosting inputs of this image. Paths are relative to its directory."""
+    # <tree>/images/<image>/qemu-modules.txt
+    tree = manifest.parents[2].resolve()
+    for line in manifest.read_text(encoding='utf-8').splitlines():
+        source = (manifest.parent / line).resolve()
+        target = Path(folder) / Path(line).name
+        if (Path(line).is_absolute() or not source.is_relative_to(tree) or target.suffix != '.kwm'
+                or target.exists() or not source.is_file()):
+            raise Stop(f'{manifest}: invalid or missing QEMU module {line!r}', 1)
+        shutil.copyfile(source, target)
+
+
 def run(ctx, a):
     cmd = command(ctx, 'RUN', a)
     if cmd[0] == 'qemu-system-arm' and not ctx.dry:
         import kwqemu_build
         cmd[0] = kwqemu_build.resolve(smp=False)
+        _, image = image_folder(ctx, a.board, a.image)
+        manifest = Path(image) / 'qemu-modules.txt'
+        if manifest.is_file():
+            with tempfile.TemporaryDirectory(prefix='kwqemu-') as folder:
+                stage_qemu_modules(manifest, folder)
+                return ctx.run([*cmd, *a.rest], limit=a.timeout, terminal=True, cwd=folder)
     return ctx.run([*cmd, *a.rest], limit=a.timeout, terminal=True)
 
 
