@@ -43,11 +43,30 @@ python3 scripts/kw run qemu_m3 native           # 끝내기: Ctrl-C
 
 `hello: 0 argument(s), up 0 ms`가 보이면 [첫 응용](kw-rtos/samples/native/hello.c)까지 실행된 것이다. 이 명령은 펌웨어를 바로 시작하므로 ROM 코드와 BL1을 거치지 않는다.
 
-[16코어 Cortex-M3 SMP](kw-rtos/doc/qemu-smp.md)는 첫 실행 때 공식 Git에서 QEMU를 받아 이 저장소의 머신 코드를 넣고 빌드한다. 이후에는 같은 실행 파일을 재사용한다.
+### 16코어 전체 빌드와 셸 실행
+
+[16코어 Cortex-M3 SMP](kw-rtos/doc/qemu-smp.md)는 첫 실행 때 공식 Git에서 정해진 버전의 QEMU를 받고 이 저장소의 머신 코드를 적용해 빌드한다. 다음부터 같은 실행 파일을 재사용한다. QEMU 빌드에는 Python 3.12 이상과 Ninja가 필요하다. [환경 준비와 가상환경 오류 해결](https://github.com/doogeol/kw-studio/wiki/Start-QEMU-SMP#venv)을 참고한다.
+
+저장소 최상위에서 시작한다. 기존에 지정한 QEMU 경로가 있다면 아래 `unset` 명령으로 해제한다.
 
 ```sh
 cd kw-rtos
-python3 scripts/kw build qemu_m3_c16 -t smp_stress_swlock
+unset KW_QEMU_SMP
+export CMAKE_BUILD_PARALLEL_LEVEL=2 CTEST_PARALLEL_LEVEL=1
+python3 scripts/kw build qemu_m3_c16 -j2
+python3 scripts/kw run qemu_m3_c16 native_mod
+```
+
+`kw>`에서 `cores`, `irqs`, `ps`를 한 줄씩 입력해 온라인 코어 16개, 인터럽트 배정과 스레드 상태를 확인한다. `Ctrl+C`로 종료한다. 150MHz 보드의 전체 시험은 `kw-rtos/`에서 `python3 scripts/kw build qemu_m3_c16 -t check-qemu -j2`로 실행한다.
+
+- [16코어 셸 예시와 자주 묻는 질문](https://github.com/doogeol/kw-studio/wiki/Start-QEMU-SMP)
+- [스케줄러, 120·240Hz VSYNC와 장치 검사 결과](docs/reports/2026-12-29-qemu-m3/VERIFICATION.md)
+- [1바이트 핸들을 쓰는 플래시 읽기 예제](kw-rtos/doc/examples/flash_read.c)
+
+코어 간 잠금 부하만 시험하려면 `kw-rtos/`에서 다음 명령을 사용한다.
+
+```sh
+python3 scripts/kw build qemu_m3_c16 -t smp_stress_swlock -j2
 python3 scripts/kw run qemu_m3_c16 smp_stress_swlock
 ```
 
