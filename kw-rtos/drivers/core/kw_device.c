@@ -133,45 +133,73 @@ int kw_dev_hold_mark(const struct kw_device *dev, const void *caller)
 #define hold_drop(dev, base) 1
 #endif
 
-/* base: the module that takes or gives back the reference; 0: the firmware, whose references are only counted.
- * base는 참조를 얻거나 돌려주는 모듈이다. 0은 펌웨어이며 참조 수만 센다. */
-static inline __attribute__((always_inline)) int ref_get(const struct kw_device *dev, uintptr_t base)
+static uint32_t dev_index(const struct kw_device *dev)
 {
-    struct kw_devstate *st = dev->state;
-    uint32_t key = kw_spin_lock(&kw_core_lock);
+    uint32_t i;
+
+    for (i = 0; i < KW_DT_NUM_DEVICES && kw_devices[i] != dev; i++)
+        ;
+    return i;
+}
+
+/* On a single core the IRQ mask is the entire lock (kw_spin_acquire is a no-op).
+ * Keep the full spinlock path for SMP and lock diagnostics.
+ * 단일 코어에서는 인터럽트 마스크만으로 잠긴다(kw_spin_acquire는 빈 연산).
+ * 여러 코어와 잠금 진단 빌드에서는 공용 스핀락을 사용한다. */
+#if KW_CFG_NUM_CORES == 1 && !KW_CFG_LOCK_DEBUG
+#define ref_lock()      kw_irq_lock()
+#define ref_unlock(key) kw_irq_unlock(key)
+#else
+#define ref_lock()      kw_spin_lock(&kw_core_lock)
+#define ref_unlock(key) kw_spin_unlock(&kw_core_lock, key)
+#endif
+
+/* With one device registration is a single comparison. Inline it to avoid a call and the module branch
+ * on the firmware path. Share the search loop on boards with more devices.
+ * 장치가 하나면 등록 확인은 비교 한 번이다. 펌웨어 경로에서 호출과 모듈 분기를 없애고 여러 장치에서는 검색 루프를 공유한다. */
+#if KW_DT_NUM_DEVICES == 1
+#define REF_INLINE inline __attribute__((always_inline))
+#else
+#define REF_INLINE __attribute__((noinline))
+#endif
+
+/* Check registration before dereferencing dev or masking IRQs. A zero base denotes the firmware.
+ * 장치 역참조와 IRQ 차단 전에 등록 여부를 확인한다. base가 0이면 펌웨어의 참조다. */
+static REF_INLINE int ref_change(const struct kw_device *dev, uintptr_t base, int take)
+{
+    struct kw_devstate *st;
+    uint32_t key;
     int r = KW_OK;
 
-    if (st->state != KW_DEV_READY)
+    if (dev_index(dev) == KW_DT_NUM_DEVICES)
+        return KW_EINVAL;
+    st = dev->state;
+    key = ref_lock();
+    if (!take) {
+        if (st->refs != 0u && (base == 0u || hold_drop(dev, base)))
+            st->refs--;
+    } else if (st->state != KW_DEV_READY) {
         r = KW_ENODEV;
-    else if (st->refs == 0xFFu)
+    } else if (st->refs == 0xFFu) {
         r = KW_EBUSY;
-    else if (base != 0u && !hold_add(dev, base))
+    } else if (base != 0u && !hold_add(dev, base)) {
         r = KW_ENOMEM;
-    else
+    } else {
         st->refs++;
-    kw_spin_unlock(&kw_core_lock, key);
+    }
+    ref_unlock(key);
     return r;
 }
 
-static inline __attribute__((always_inline)) void ref_put(const struct kw_device *dev, uintptr_t base)
-{
-    struct kw_devstate *st = dev->state;
-    uint32_t key = kw_spin_lock(&kw_core_lock);
-
-    if (st->refs != 0u && (base == 0u || hold_drop(dev, base)))
-        st->refs--;
-    kw_spin_unlock(&kw_core_lock, key);
-}
-
-int kw_dev_get(const struct kw_device *dev) { return ref_get(dev, 0u); }
-void kw_dev_put(const struct kw_device *dev) { ref_put(dev, 0u); }
+int kw_dev_get(const struct kw_device *dev) { return ref_change(dev, 0u, 1); }
+void kw_dev_put(const struct kw_device *dev) { (void)ref_change(dev, 0u, 0); }
 
 #if KW_CFG_MODULES
 int kw_dev_get_from(const struct kw_device *dev, const void *self)
 {
     uintptr_t base = (uintptr_t)kw_mod_base(self);
 
-    return base != 0u ? ref_get(dev, base) : KW_EINVAL;
+    return base != 0u ? ref_change(dev, base, 1) : KW_EINVAL;
 }
 
 void kw_dev_put_from(const struct kw_device *dev, const void *self)
@@ -179,7 +207,7 @@ void kw_dev_put_from(const struct kw_device *dev, const void *self)
     uintptr_t base = (uintptr_t)kw_mod_base(self);
 
     if (base != 0u)
-        ref_put(dev, base);
+        (void)ref_change(dev, base, 0);
 }
 #endif
 
@@ -342,33 +370,61 @@ int kw_dev_init(uint32_t phase)
 
 /* ---- lookup ----------------------------------------------------------------
  * 검색 */
-const struct kw_device *kw_dev_find_class(const char *name, uint32_t class_id)
+uint8_t kw_dev_find_slot(const char *name, uint32_t class_id)
 {
 #if KW_DT_NUM_DEVNAMES > 0
     uint32_t i;
 
+    if (name == NULL)
+        return 0u;
     for (i = 0; i < KW_DT_NUM_DEVNAMES; i++) {
-        const char *a = kw_devnames[i].name;
-        const char *b = name;
-
-        while (*a != '\0' && *a == *b) {
-            a++;
-            b++;
+        if (strcmp(name, kw_devnames[i]) == 0) {
+            uint32_t d = kw_devname_index[i];
+            return class_id == 0u || kw_dev_class[d] == class_id ? (uint8_t)(d + 1u) : 0u;
         }
-        if (*a == *b)
-            return (class_id == 0u || kw_devname_class[i] == class_id) ? kw_devnames[i].dev : NULL;
     }
 #else
     (void)name; (void)class_id;
 #endif
-    return NULL;
+    return 0u;
+}
+
+const struct kw_device *kw_dev_find_class(const char *name, uint32_t class_id)
+{
+    uint32_t slot = kw_dev_find_slot(name, class_id);
+
+    return slot != 0u ? kw_devices[slot - 1u] : NULL;
+}
+
+const struct kw_device *kw_dev_resolve_slot(uint32_t slot, uint32_t class_id)
+{
+    uint32_t i = slot - 1u;
+
+    if (i >= KW_DT_NUM_DEVICES || kw_dev_class[i] != class_id)
+        return NULL;
+    return kw_devices[i];
 }
 
 /* ---- power management ------------------------------------------------------
  * 전원 관리 */
+/* Providers first, also when undoing a partial suspend.
+ * 부분 정지를 되돌릴 때도 공급 장치부터 재개한다. */
+static int resume_from(uint32_t i)
+{
+    int failed = 0;
+
+    for (; i < KW_DT_NUM_DEVICES; i++) {
+        const struct kw_device *dev = kw_devices[i];
+
+        if (dev->state->state == KW_DEV_SUSPENDED && start_one(i, dev->drv->resume) < 0)
+            failed++;
+    }
+    return failed;
+}
+
 int kw_pm_suspend(void)
 {
-    uint32_t i, j;
+    uint32_t i;
     int r = core_enter();
 
     if (r < 0)
@@ -389,9 +445,7 @@ int kw_pm_suspend(void)
                                              * 요청을 거부했으므로 여전히 정상 동작한다. */
             /* Undo: everything behind i that was suspended comes back, providers first.
              * 되돌리기 위해 i 뒤에서 일시 중지된 장치를 공급 장치부터 모두 재개한다. */
-            for (j = i + 1u; j < KW_DT_NUM_DEVICES; j++)
-                if (kw_devices[j]->state->state == KW_DEV_SUSPENDED)
-                    (void)start_one(j, kw_devices[j]->drv->resume);
+            (void)resume_from(i + 1u);
             break;
         }
         kw_core_lines_off(dev);
@@ -404,31 +458,18 @@ int kw_pm_suspend(void)
 
 int kw_pm_resume(void)
 {
-    uint32_t i;
-    int failed = 0;
     int r = core_enter();
 
     if (r < 0)
         return r;
-    for (i = 0; i < KW_DT_NUM_DEVICES; i++)
-        if (kw_devices[i]->state->state == KW_DEV_SUSPENDED && start_one(i, kw_devices[i]->drv->resume) < 0)
-            failed++;
+    r = resume_from(0u);
     core_leave();
-    return failed;
+    return r;
 }
 
 /* ---- loadable drivers ------------------------------------------------------
  * 동적 로드 드라이버 */
 #if KW_CFG_DRIVER_MODULES && KW_DT_NUM_UNBOUND > 0
-static uint32_t dev_index(const struct kw_device *dev)
-{
-    uint32_t i;
-
-    for (i = 0; kw_devices[i] != dev; i++)
-        ;
-    return i;
-}
-
 /* Per device that waits for a loadable driver. Only a sequence writes it.
  * 동적 로드 드라이버를 기다리는 장치마다 하나씩 둔다. 해당 절차에서만 쓴다. */
 static struct {
@@ -490,13 +531,12 @@ int kw_driver_register(const struct kw_driver *drv, uint32_t compat)
         return KW_EINVAL;
     if ((r = core_enter()) < 0)
         return r;
-    for (u = 0; u < KW_DT_NUM_UNBOUND; u++)
-        if (kw_unbound[u].dev->drv == drv)
-            active = 1;
     for (u = 0; u < KW_DT_NUM_UNBOUND; u++) {
         struct kw_device *dev = kw_unbound[u].dev;
         uint32_t i;
 
+        if (dev->drv == drv)
+            active = 1;
         if (kw_unbound[u].compat != compat || dev->drv != NULL)
             continue;               /* not for this driver, or bound already / 이 드라이버용이 아니거나 이미 연결됐다. */
         if (!table_ok(drv->api, kw_unbound[u].api_ops) || (drv->isr == NULL && kw_core_has_lines(dev))) {
@@ -504,7 +544,7 @@ int kw_driver_register(const struct kw_driver *drv, uint32_t compat)
             break;
         }
         i = dev_index(dev);
-        if (!deps_ready(i))
+        if (i == KW_DT_NUM_DEVICES || !deps_ready(i))
             continue;               /* stays unbound: load the driver of its provider first
                                      * 연결하지 않는다. 공급 장치의 드라이버부터 로드한다. */
         /* What the last driver, or a failed probe(), has left goes; the part of the class stays.
@@ -752,6 +792,8 @@ uint32_t kw_dev_purge(uintptr_t lo, uintptr_t hi)
  * 찾을 수 있는 장치가 없으므로 장치를 인자로 위 코드에 도달할 수 없다. */
 int kw_dev_init(uint32_t phase) { (void)phase; return 0; }
 const struct kw_device *kw_dev_find_class(const char *name, uint32_t class_id) { (void)name; (void)class_id; return NULL; }
+uint8_t kw_dev_find_slot(const char *name, uint32_t class_id) { (void)name; (void)class_id; return 0u; }
+const struct kw_device *kw_dev_resolve_slot(uint32_t slot, uint32_t class_id) { (void)slot; (void)class_id; return NULL; }
 int kw_dev_get(const struct kw_device *dev) { (void)dev; return KW_ENODEV; }
 void kw_dev_put(const struct kw_device *dev) { (void)dev; }
 int kw_pm_suspend(void) { return KW_OK; }
@@ -799,6 +841,8 @@ KW_EXPORT(device, kw_dev_get_from);                         /* kw_dev_get() and 
 KW_EXPORT(device, kw_dev_put_from);
 #endif
 KW_EXPORT(device, kw_dev_find_class);
+KW_EXPORT(device, kw_dev_find_slot);
+KW_EXPORT(device, kw_dev_resolve_slot);
 #if KW_CFG_DRIVER_MODULES
 KW_EXPORT(device_drv, kw_driver_register);
 KW_EXPORT(device_drv, kw_driver_unregister);

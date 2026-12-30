@@ -19,6 +19,7 @@ KW_EXPORT_RULE(i2c, "const " KW_EXPORT_CODES
  * 버스 잠금 */
 int kw_i2c_lock(const struct kw_device *bus)
 {
+    KW_DEVICE_REQUIRE(I2C, bus);
     struct kw_i2c_bus *b = bus->data;
     int r;
 
@@ -39,6 +40,8 @@ KW_EXPORT(i2c, kw_i2c_lock);
 
 void kw_i2c_unlock(const struct kw_device *bus)
 {
+    if (!KW_DEVICE_IS(I2C, bus))
+        return;
     struct kw_i2c_bus *b = bus->data;
 
     kw_drv_mutex_unlock(&b->lock);
@@ -96,7 +99,6 @@ int kw_i2c_bus_init(const struct kw_device *dev, uint32_t hz, uint32_t caps, uin
  * 전송 */
 int kw_i2c_transfer(const struct kw_device *bus, uint16_t addr, const struct kw_i2c_msg *msgs, uint32_t num)
 {
-    const struct kw_i2c_bus *b = bus->data;
     uint32_t i;
     int r;
 
@@ -105,6 +107,7 @@ int kw_i2c_transfer(const struct kw_device *bus, uint16_t addr, const struct kw_
     r = kw_i2c_lock(bus);
     if (r != KW_OK)
         return r;
+    const struct kw_i2c_bus *b = bus->data;
     /* The limits belong to the driver that serves the device now, so they are read under the lock.
      * 제한값은 현재 장치를 담당하는 드라이버의 값이므로 잠금을 잡고 읽는다. */
     if (b->max_msgs != 0u && num > b->max_msgs)
@@ -180,10 +183,10 @@ KW_EXPORT(i2c, kw_i2c_set_speed);
 
 int kw_i2c_set_timeout(const struct kw_device *bus, uint32_t ms)
 {
-    struct kw_i2c_bus *b = bus->data;
     int r = ms == 0u || ms > 60000u ? KW_EINVAL : kw_i2c_lock(bus);
 
     if (r == KW_OK) {
+        struct kw_i2c_bus *b = bus->data;
         b->timeout_ms = (uint16_t)ms;
         kw_i2c_unlock(bus);
     }

@@ -134,17 +134,20 @@ static void test_words(void)
  * 고려한다. */
 static void test_burst_code(void)
 {
-    static const uint8_t want[][2] = { { 0, 0 }, { 1, 0 }, { 3, 0 }, { 4, 1 }, { 7, 1 }, { 8, 2 }, { 16, 3 }, { 33, 4 }, { 64, 5 },
-                                       { 127, 5 }, { 128, 6 }, { 255, 6 } };
+    static const uint8_t threshold[] = { 4u, 8u, 16u, 32u, 64u, 128u };
     struct suite_bus b;
     uint32_t i;
 
     fresh(0u, 0u);
     claim(MEM, 16u);
     b = map_both(64u);
-    for (i = 0; i < sizeof want / sizeof want[0]; i++) {
-        CHECK(launch(MEM, KW_DMA_MEM_TO_MEM, &b, 1u, want[i][0], 0u) == KW_OK);
-        CHECK((pl080_hw.ch[MEM].ctrl >> 12 & 63u) == want[i][1] * 9u);
+    for (i = 0u; i < 256u; i++) {
+        uint32_t code = 0u;
+
+        while (code < sizeof threshold / sizeof threshold[0] && i >= threshold[code])
+            ++code;
+        CHECK(launch(MEM, KW_DMA_MEM_TO_MEM, &b, 1u, i, 0u) == KW_OK);
+        CHECK((pl080_hw.ch[MEM].ctrl >> 12 & 63u) == code * 9u);
         dma_bench_run();
     }
     CHECK(cb.calls == i);

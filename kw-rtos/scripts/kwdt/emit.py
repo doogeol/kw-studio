@@ -89,6 +89,7 @@ def emit(gen, src_name, src_dir='.'):
     soft_lines = sum(len(specs) for n, specs in gen.hw_irqs if 'trig_soft' in n.labels)
     rows.append(('KW_DT_NUM_HW_IRQS', '%d' % (len(hw_lines) - soft_lines), 'lines of hardware without a driver, the IPI apart'))
     if has_board:
+        rows.append(('KW_DT_HAS_REGISTRY', '1', 'device class checks use this image, even if no driver is enabled'))
         if gen.irq_bits is not None:
             rows.append(('KW_DT_IRQ_PRIO_BITS', '%d' % gen.irq_bits, gen.ctrl.path()))
         if gen.ctrl is not None:
@@ -167,6 +168,38 @@ def emit(gen, src_name, src_dir='.'):
     h.append('/* Devices of each class in this image, those that wait for a loadable driver included. */')
     h += _defs([('KW_DT_CLASS_' + name.upper(), '%d' % len([d for d in devs if d.binding['class'] == name]), None)
                 for name, _ in sorted(gen.classes.items(), key=lambda kv: kv[1]['id'])]) + ['']
+    # Compare addresses before touching a caller's pointer. Known objects fold to a constant, without a new device field.
+    # 호출자가 넘긴 포인터를 읽기 전에 주소부터 비교한다. 정적 장치는 필드 추가 없이 컴파일할 때 판정된다.
+    h.append('/* Membership by object identity. Use side-effect-free local arguments. */')
+    h.append('#define KW_DT_RESOLVE(kind, s) KW_DT_RESOLVE_##kind(s)')
+    shared_check = False
+    for name, _ in sorted(gen.classes.items(), key=lambda kv: kv[1]['id']):
+        members = [d for d in devs if d.binding['class'] == name]
+        checks = ['(d) == &' + d.sym for d in members]
+        # With Arm GCC 13.3 -Os on M0/M3, a call and a shared scan cost less than seven comparisons.
+        # M0/M3에서 Arm GCC 13.3 -Os로 빌드하면 주소 7개를 비교하는 코드가 공용 검사와 호출부를 합친 것보다 크다.
+        kind = name.upper()
+        if len(checks) <= 6:
+            h.append('#define KW_DT_IS_%s(d) (%s)' % (kind, ' || '.join(checks) or '0'))
+        else:
+            if not shared_check:
+                h.append('int kw_dt_has_class(const struct kw_device *dev, uint32_t class_id);')
+                shared_check = True
+            # A known address can still fold to a constant, even in a large class.
+            # 주소를 컴파일할 때 알면 장치가 많아도 상수로 판정할 수 있다.
+            h.append(f"#define KW_DT_MATCH_{kind}(d) ({' || '.join(checks)})")
+            h.append(f'#define KW_DT_IS_{kind}(d) (__builtin_constant_p(KW_DT_MATCH_{kind}(d)) ? '
+                     f'KW_DT_MATCH_{kind}(d) : kw_dt_has_class((d), KW_CLASS_{kind}))')
+        # Keep a known slot constant. A variable slot needs at most two inline comparisons.
+        # 슬롯이 상수이면 주소도 상수가 된다. 가변 슬롯은 인라인으로 최대 두 번 비교한다.
+        if members:
+            expr = ''.join('(s) == %du ? &%s : ' % (index[d] + 1, d.sym) for d in members) + 'NULL'
+            if len(members) > 2:
+                expr = f'__builtin_constant_p(s) ? ({expr}) : kw_dev_resolve_slot((s), KW_CLASS_{kind})'
+        else:
+            expr = '(void)(s), NULL'
+        h.append('#define KW_DT_RESOLVE_%s(s) (%s)' % (kind, expr))
+    h.append('')
     h.append('/* Highest DMA channel that an enabled node names in its dmas property + 1. */')
     h += ['#define KW_DT_DMA_SLOTS %d' % gen.dma_slots, '']
     if n_irqs:
@@ -178,12 +211,15 @@ def emit(gen, src_name, src_dir='.'):
     if gen.chosen_info['dev']:
         h.append('/* Devices picked in /chosen. */')
         h += _defs([('KW_DT_' + key, '(&%s)' % dev.sym, None) for key, dev in gen.chosen_info['dev']]) + ['']
-    h.append('/* Names for kw_dev_find() (from /aliases), sorted by name, and the class of each device. */')
+    h.append('/* Sorted /aliases and their zero-based indices in kw_devices[] and kw_dev_class[]. */')
     h.append('#define KW_DT_NUM_DEVNAMES %d' % len(gen.alias_list))
     if gen.alias_list:
-        h.append('extern const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES];')
-        h.append('extern const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES];')
+        h.append('extern const char *const kw_devnames[KW_DT_NUM_DEVNAMES];')
+        h.append('extern const uint8_t kw_devname_index[KW_DT_NUM_DEVNAMES];')
         h += _defs([('KW_DT_ALIAS_' + c_ident(name).upper(), '(&%s)' % dev.sym, None) for name, dev in gen.alias_list])
+        h.append('/* Typed aliases for KW_HANDLE(name) in kw/typed.h. */')
+        h += _defs([('KW_DT_HANDLE_' + c_ident(name).upper(), 'KW_MAKE_HANDLE(%s, %du)' % (dev.binding['class'], index[dev] + 1), None)
+                    for name, dev in gen.alias_list])
     h.append('')
     h.append('/* Devices that wait for a loadable driver, in probe order. */')
     h.append('#define KW_DT_NUM_UNBOUND %d' % len(waiting))
@@ -319,6 +355,13 @@ def emit(gen, src_name, src_dir='.'):
         c.append('const uint8_t kw_dev_class[KW_DT_NUM_DEVICES] = {')
         c += _cols([('    KW_CLASS_%s,' % d.binding['class'].upper(), '%2d %s' % (i, d.ident)) for i, d in enumerate(devs)])
         c += ['};', '']
+        if shared_check:
+            c += ['int kw_dt_has_class(const struct kw_device *dev, uint32_t class_id)', '{',
+                  '    if (dev == NULL)', '        return 0;',
+                  '    for (unsigned i = 0; i < KW_DT_NUM_DEVICES; i++)',
+                  '        if (kw_devices[i] == dev)',
+                  '            return kw_dev_class[i] == class_id;',
+                  '    return 0;', '}', '']
         ends, total = [], 0
         for d in devs:
             total += len(d.deps)
@@ -341,12 +384,14 @@ def emit(gen, src_name, src_dir='.'):
                  % ', '.join(str(irq_prio.get(n, 0)) for n in range(n_irqs)))
         c.append('')
     if gen.alias_list:
-        c.append('const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES] = {')
-        for name, dev in gen.alias_list:
-            c.append('    { "%s", &%s },' % (name, dev.sym))
+        # Separate arrays avoid padding and duplicate pointers. Slots are index + 1, leaving zero for an invalid handle.
+        # 배열을 나눠 패딩과 중복 포인터를 없앤다. 슬롯은 인덱스에 1을 더하며 0은 무효 핸들이다.
+        c.append('const char *const kw_devnames[KW_DT_NUM_DEVNAMES] = {')
+        for name, _ in gen.alias_list:
+            c.append('    "%s",' % name)
         c.append('};')
-        c.append('const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES] = {')
-        c.append('    %s,' % ', '.join('KW_CLASS_' + dev.binding['class'].upper() for _, dev in gen.alias_list))
+        c.append('const uint8_t kw_devname_index[KW_DT_NUM_DEVNAMES] = {')
+        c.append('    %s,' % ', '.join(str(index[dev]) for _, dev in gen.alias_list))
         c += ['};', '']
     if waiting:
         c.append('const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND] = {')

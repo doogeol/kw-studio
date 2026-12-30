@@ -234,8 +234,9 @@ static int pl080_start(const struct kw_device *dev, uint32_t chan, const struct 
     /* Burst code: the largest of 1, 4, 8 .. 128 that is not above x->burst. That of a peripheral is one of them: the class has
      * checked it.
      * 버스트 코드. 1, 4, 8 .. 128 중 x->burst 이하의 최댓값이다. 주변 장치의 값은 클래스가 이미 이 중 하나인지 확인했다. */
-    for (bcode = 0u; bcode < 7u && (4u << bcode) <= x->burst; bcode++)
-        ;
+    bcode = 0u;
+    for (uint32_t b = x->burst >> 2; b != 0u; b >>= 1)
+        ++bcode;
     /* One block holds 4,095 units. A transfer that needs several is cut into whole bursts: the controller serves the tail of a
      * block from a peripheral by single requests only, and a peripheral may raise none.
      * 블록 하나에 4,095단위가 들어간다. 여러 블록이 필요하면 버스트 단위로 나눈다. 컨트롤러는 주변 장치에서 오는 블록의

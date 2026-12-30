@@ -396,12 +396,13 @@ static uint32_t fake_hz;
 static uint32_t fake_freq(const struct kw_device *dev) { (void)dev; return fake_hz; }
 static const struct kw_timer_ops fake_api = { .get_freq = fake_freq };
 static struct kw_devstate fake_state = { .state = KW_DEV_READY };
-static const struct kw_device fake = { .api = &fake_api, .state = &fake_state };
+static const struct kw_device kw_test_timer_dev = { .api = &fake_api, .state = &fake_state };
+const struct kw_device *const kw_test_extra_device = &kw_test_timer_dev;
 
 static uint32_t counts(uint32_t hz, uint32_t us)
 {
     fake_hz = hz;
-    return kw_hwtimer_us_to_counts(&fake, us);
+    return kw_hwtimer_us_to_counts(&kw_test_timer_dev, us);
 }
 
 static uint32_t draw(void)                      /* numbers of every size / 모든 크기의 수 */

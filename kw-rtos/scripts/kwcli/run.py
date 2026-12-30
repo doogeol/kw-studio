@@ -120,7 +120,7 @@ class Context:
         elif not self.quiet:
             self.say('$ ' + shlex.join(cmd))
 
-    def run(self, cmd, limit=None, terminal=False, log=None, hide=False):
+    def run(self, cmd, limit=None, terminal=False, log=None, hide=False, cwd=None):
         """Shows and runs a command; returns its exit status, 128 + n if signal n ended it, LIMIT_REACHED after limit
         seconds. With -n it only shows it (0).
         terminal: the program may read the keyboard. It then shares the process group of kw, so that Ctrl-C and Ctrl-Z
@@ -133,7 +133,7 @@ class Context:
         keyboard = None if terminal and (shared or not sys.stdin.isatty()) else subprocess.DEVNULL
         pipe = {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if log or hide else {}
         with (open(log, 'wb') if log else contextlib.nullcontext()) as copy:
-            child = start(cmd, stdin=keyboard, start_new_session=not shared, **pipe)
+            child = start(cmd, stdin=keyboard, start_new_session=not shared, cwd=cwd, **pipe)
             before = signal.signal(signal.SIGINT, signal.SIG_IGN) if shared else None
             try:
                 kept = b''

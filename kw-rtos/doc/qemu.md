@@ -90,6 +90,8 @@ cmake --build build/host-make --target check-qemu             # 네 보드 모�
 
 테스트 레이블은 `qemu`, 빠른 묶음은 `qemu-quick`이다. `check-all`은 QEMU가 있을 때만 네 보드를 포함한다. QEMU는 한 번에 하나만, 화면과 네트워크 없이 돌고, CPU 시간 한도(20초)를 넘기면 프로세스 그룹 전체가 끝난다.
 
+힙 시험 `kern_malloc_list`와 `kern_malloc_tlsf`는 드라이버와 앱을 파일에서 읽는다. 펌웨어에는 `.kwm` 파일 이름만 들어간다. `kw run`과 CTest는 이미지 폴더의 `qemu-modules.txt`에 적힌 상대 경로에서 두 파일을 찾아 매번 새 임시 폴더에서 실행한다. 이미지를 다른 곳으로 옮겨 직접 실행할 때는 `images/`와 `tests/target/qemu/` 아래의 모듈 파일이 같은 빌드 트리 안에서 원래 상대 위치를 유지하도록 복사한다. CMake로 다시 빌드할 때는 옮긴 폴더에서 새로 구성한다.
+
 ## 무엇을 보여 주나
 
 | 테스트 | 확인하는 것 |

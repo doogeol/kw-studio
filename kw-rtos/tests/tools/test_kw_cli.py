@@ -418,6 +418,33 @@ class Runners(SmallTree):
         self.assertEqual(r.stdout, "['app', '--timeout', 'x']\n")
         self.expect(self.kw('run', 'base', '--timeout', '2', '--', 'slow'), 124, 'limit of 2 s')
 
+    def test_qemu_modules(self):
+        import kwqemu_build
+        from kwcli import runner
+
+        folder = self.image('base')
+        self.runner('base', 'RUN', '"qemu-system-arm -kernel {elf}"')
+        self.program('machine', 'from pathlib import Path\nassert Path("driver.kwm").read_bytes() == b"ok"\n'
+                                'assert not Path("other.kwm").exists()\n')
+        self.write('build/base-make/test inputs/driver.kwm', 'ok')
+        self.write('build/base-make/test inputs/other.kwm', 'unrelated')
+        self.write('build/base-make/test inputs/other.bin', 'wrong type')
+        self.write('build/other.kwm', 'outside the board tree')
+        manifest = os.path.join(folder, 'qemu-modules.txt')
+        args = argparse.Namespace(board='base', image='app', rest=[], timeout=30)
+        ctx = run.Context(self.tree, quiet=True)
+        with mock.patch.object(kwqemu_build, 'resolve', return_value=self.path('bin/machine')):
+            with open(manifest, 'w') as f:
+                f.write('../../test inputs/driver.kwm\n')
+            self.assertEqual(runner.run(ctx, args), 0)
+            for name in ('../../test inputs/missing.kwm', '../../../other.kwm', '../../test inputs/other.bin',
+                         self.path('build/base-make/test inputs/driver.kwm'),
+                         '../../test inputs/driver.kwm\n../../test inputs/driver.kwm'):
+                with open(manifest, 'w') as f:
+                    f.write(name + '\n')
+                with self.assertRaisesRegex(run.Stop, 'kwm|other.bin'):
+                    runner.run(ctx, args)
+
     def test_built_in_runner(self):
         folder = self.image('base')
         self.runner('base', 'RUN', 'kwemu')

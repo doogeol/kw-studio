@@ -98,7 +98,18 @@ class Run:
             return stage() > ECHO
         self.until(talk, 'the end of the echo')
         self.expect(hw.text()[before:] == bytes(b ^ 0xFF for b in data), 'the echo differs')
-        self.until(lambda: stage() == ASLEEP, 'the suspended devices', turns=200_000)
+
+        def asleep():
+            # The timer counts each new MATCH, including forced ones. The same event must not deliver a callback twice.
+            # 강제로 발생시킨 MATCH도 모델이 센다. 한 이벤트에서 콜백이 두 번 실행되면 안 된다.
+            state = stage()
+            if state == TIME:
+                callbacks, matches = m.var('periods'), hw.lib.drv_hw_timer_matches(hw.timer)
+                if callbacks > matches:
+                    raise EmuError(f'TIM0 callbacks {callbacks} exceed matches {matches}')
+            return state == ASLEEP
+
+        self.until(asleep, 'the suspended devices', turns=200_000)
         # Clock 7 stays on, and all others are off, because every user has given back what it took.
         # 사용자가 모두 빌려 간 것을 반납했으므로 클록 7만 켜져 있고 나머지는 모두 꺼져 있다.
         self.expect(hw.gates() == OWN, f'gates {hw.gates():#x} while all devices are suspended, expected {OWN:#x}')
@@ -165,15 +176,23 @@ def main():
     p.add_argument('--out', default='.')
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
     p.add_argument('--cc', default='arm-none-eabi-gcc', help='the compiler of the firmware: the limits measured with GCC 13.3 hold for that one')
-    p.add_argument('--handler', type=int)                   # default: 176 with GCC 13.3, else the 184 bytes that a priority level has
-                                                            # 기본값은 GCC 13.3에서 176바이트이며 나머지는 우선순위 한 단계에
-                                                            # 할당된 184바이트다.
-    p.add_argument('--stack', type=int, default=560)        # the figure of doc/drivers.md
-                                                            # doc/drivers.md의 수치
+    p.add_argument('--handler', type=int)
+    p.add_argument('--stack', type=int)
     p.add_argument('--records', type=int, default=12)
     p.add_argument('--fault', choices=('deaf', 'removed'))
     a = p.parse_args()
-    a.handler = a.handler or ratchet.pick(176, 184, a.cc)
+    # Use the same limits for the normal build and for the images relinked by planted_drv.py.
+    # 일반 빌드와 planted_drv.py가 다시 링크한 이미지에 같은 한도를 적용한다.
+    # Measured 2026-12-27, two-core Cortex-M0, GCC 10.3, 11.3, 12.3, 13.3, 14.3, 15.3: 552, 604, 548, 580, 572, 564 bytes;
+    # Cortex-M3: 520 to 536. The limit was 592, set from 13.3 alone: the 604 of 11.3 is how that compiler lays out the frames.
+    # 2026-12-27에 코어 2개인 Cortex-M0에서 측정했다. GCC 10.3, 11.3, 12.3, 13.3, 14.3, 15.3 순서로 552, 604, 548, 580, 572,
+    # 564바이트다. Cortex-M3에서는 520~536바이트였다. 기존 한도 592는 13.3만 기준으로 정했다. 11.3의 604는 해당 컴파일러의 프레임
+    # 배치 방식에서 나온다.
+    dma = os.path.basename(a.firmware) == 'drv_dma.elf'
+    if a.stack is None:
+        a.stack = 608 if dma else 560
+    if a.handler is None:
+        a.handler = 200 if dma else ratchet.pick(176, 184, a.cc)
     image, lib = Image(a.firmware), library(a.out)
     if lib is None:
         print('no C compiler of the host')

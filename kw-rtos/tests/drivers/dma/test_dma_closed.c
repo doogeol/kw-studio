@@ -408,17 +408,20 @@ static int between_start(const struct kw_device *dev, uint32_t chan, const struc
     }
     return between.answer;                      /* it has not asked at all / 검사를 전혀 요청하지 않았다. */
 }
+static struct kw_device middle;
+const struct kw_device *const kw_test_extra_device = &middle;
+
 static void test_pass(void)
 {
     static const int answers[] = { KW_OK, KW_EINVAL, KW_EBUSY, KW_ENOMEM, KW_EIO };
     static struct kw_dma_ops ops;
-    struct kw_device dev = *DMA;
     struct kw_dma_xfer x;
     uint32_t i;
 
     ops = *DIRECT;
     ops.start = between_start;
-    dev.api = &ops;
+    middle = *DMA;
+    middle.api = &ops;
     fresh();
     x = copy(from_bus, to_bus, 16u);
     CHECK(kw_dma_start(DMA, COPY, &x) == KW_OK && CTLR->pass == 0u);
@@ -430,7 +433,7 @@ static void test_pass(void)
     for (i = 0; i < sizeof answers / sizeof answers[0]; i++) {
         memset(&between, 0, sizeof between);
         between.answer = answers[i];
-        CHECK(kw_dma_start(&dev, COPY, &x) == answers[i] && between.calls == 1u);
+        CHECK(kw_dma_start(&middle, COPY, &x) == answers[i] && between.calls == 1u);
         if (answers[i] == KW_OK)
             CTLR->ch[COPY].state = KW_DMA_CH_IDLE;
         CHECK(CTLR->pass == 0u);
@@ -438,7 +441,7 @@ static void test_pass(void)
     }
     memset(&between, 0, sizeof between);
     between.ask = 1;
-    CHECK(kw_dma_start(&dev, COPY, &x) == KW_OK && between.results[2] == KW_OK);                /* the one that is meant still runs
+    CHECK(kw_dma_start(&middle, COPY, &x) == KW_OK && between.results[2] == KW_OK);                /* the one that is meant still runs
          * 원래 의도한 전송은 여전히 실행된다. */
     CHECK(between.results[0] == KW_EGUARD && between.results[1] == KW_EGUARD && trip().trips == 2u && trip().site == KW_GUARD_SITE_DMA_PASS);
     dma_bench_run();

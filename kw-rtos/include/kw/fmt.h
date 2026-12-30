@@ -148,10 +148,12 @@ typedef int (*kw_print_fn)(void *ctx, const char *buf, uint32_t len);
  * \~english @brief Formats, and hands the text to put(ctx, ...) in pieces of at most 32 characters: for a file, or for a protocol
  *           that wants '\n' unchanged.
  *             fmt, ap   as for kw_vfmt()
- *           Returns the length of the whole text, or the first negative result of put(); no piece follows it. Context: that of
+ *           If put is NULL, returns KW_EINVAL before formatting. Otherwise returns the length of the whole text
+ *           or the first negative result of put(). No piece follows an error. Context: that of
  *           put(). Stack on Cortex-M3: 184 bytes and put().
  * \~korean  @brief 서식을 적용하고 텍스트를 최대 32문자씩 put(ctx, ...)에 전달한다.
- *           파일이나 '\n'을 바꾸지 않아야 하는 프로토콜에 쓴다. fmt와 ap는 kw_vfmt()와 같다. 전체 텍스트 길이 또는 put()이 처음
+ *           파일이나 '\n'을 바꾸지 않아야 하는 프로토콜에 쓴다. fmt와 ap는 kw_vfmt()와 같다. put이 NULL이면 서식 처리 전에
+ *           KW_EINVAL을 반환한다. 그 외에는 전체 텍스트 길이 또는 put()이 처음
  *           반환한 음수를 반환한다. 음수가 나오면 다음 조각은 보내지 않는다. 실행 문맥은 put()과 같다. Cortex-M3 스택은 put()
  *           외에 184바이트다.
  */
@@ -167,7 +169,8 @@ int kw_vprint(kw_print_fn put, void *ctx, const char *fmt, va_list ap);
  *                 because one mutex for all ports is held for the whole call. A plain kw_serial_write() may fall in between. A
  *                 program that is unloaded meanwhile writes its piece to the end first; a thread that a fault ends in the call,
  *                 for example because of a bad pointer behind "%s", leaves a part of its piece at most, and the others go on.
- *                 Returns the length of the text (a CR is not counted), or the negative result of the write that failed:
+ *                 An invalid device returns KW_EINVAL before locking or formatting. Otherwise returns the length of the
+ *                 text (a CR is not counted), or the negative result of the write that failed:
  *                 KW_ENODEV, KW_ETIMEOUT. Any context except a fault handler. Stack on Cortex-M3: 248 bytes and
  *                 kw_serial_write(); a handler has them on the stack of KW_CFG_HANDLER_STACK_SIZE, of which one print call takes
  *                 about 400 bytes.
@@ -177,7 +180,8 @@ int kw_vprint(kw_print_fn put, void *ctx, const char *fmt, va_list ap);
  *           호출 한 번이 한 덩어리다. 호출 내내 모든 포트가 공유하는 mutex를 잡으므로 이 세 함수나 kw_serial_write_atomic()을
  *           호출한 스레드끼리는 텍스트가 섞이지 않는다. 일반 kw_serial_write()는 중간에 끼어들 수 있다. 출력 중 언로드되는
  *           프로그램은 자기 분량을 먼저 끝까지 쓴다. "%s" 뒤의 잘못된 포인터 등으로 호출 중 폴트가 나 스레드가 종료되면 그
- *           스레드의 출력은 일부만 남을 수 있고 다른 스레드는 계속 진행한다. 텍스트 길이(추가한 CR 제외) 또는 쓰기 실패로 받은
+ *           스레드의 출력은 일부만 남을 수 있고 다른 스레드는 계속 진행한다. 잘못된 장치라면 잠금과 서식 처리 전에
+ *           KW_EINVAL을 반환한다. 그 외에는 텍스트 길이(추가한 CR 제외) 또는 쓰기 실패로 받은
  *           음수 KW_ENODEV, KW_ETIMEOUT을 반환한다. 폴트 핸들러를 제외한 모든 문맥에서 호출할 수 있다. Cortex-M3 스택은
  *           kw_serial_write() 외에 248바이트다. 핸들러에서는 KW_CFG_HANDLER_STACK_SIZE 크기의 스택을 쓰며 출력 호출 한 번이 약
  *           400바이트를 차지한다.

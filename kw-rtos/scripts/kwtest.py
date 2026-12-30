@@ -4,6 +4,9 @@
   kwtest.py run --exe PATH --cores N [--timeout 150] [--hard-limit 600] [--expect fail|timeout]
                 [--lock-timeout 1500] [--lock FILE]
 
+Set KW_TEST_LOCK to one absolute file path in every terminal to keep the lock on a shared work volume.
+An explicit --lock takes precedence. An unusable path stops the test without switching lock files.
+
 The host tests depend on timing: two of them must never run at the same time, whichever build tree, terminal or
 agent starts them.  The wrapper holds an exclusive flock() on one file per user.  The test process inherits the
 lock, so a wrapper that is killed does not free it while its test still runs.  A failed test is never repeated.
@@ -42,6 +45,8 @@ OWN_LIMIT = re.compile(r'^TIMEOUT: no end after \d+ s$')     # last line of a te
 
 
 def default_lock():
+    if 'KW_TEST_LOCK' in os.environ:
+        return os.environ['KW_TEST_LOCK']
     # /tmp, not $TMPDIR: two terminals with different settings must meet at the same file
     # 설정이 다른 두 터미널도 같은 파일을 써야 하므로 $TMPDIR 대신 /tmp를 쓴다.
     folder = '/tmp' if os.path.isdir('/tmp') else tempfile.gettempdir()
@@ -252,8 +257,14 @@ def main():
     s.add_argument('--hard-limit', type=seconds)
     s.add_argument('--expect', choices=('fail', 'timeout'))
     s.add_argument('--lock-timeout', type=seconds, default=1500.0)
-    s.add_argument('--lock', default=default_lock())
+    s.add_argument('--lock', help='override the shared KW_TEST_LOCK file')
     a = p.parse_args()
+    if a.lock is None:
+        a.lock = default_lock()
+        # A relative path would give tests in different working directories separate locks.
+        # 상대 경로를 쓰면 작업 디렉터리마다 잠금 파일이 달라진다.
+        if not os.path.isabs(a.lock):
+            s.error('KW_TEST_LOCK must be an absolute path')
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:          # nohup stays in force
                                                                 # nohup의 효과는 유지된다.

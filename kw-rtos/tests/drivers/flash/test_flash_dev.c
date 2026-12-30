@@ -9,7 +9,6 @@
  * 같은 소스를 실행한다. */
 #include <stdio.h>
 #include <string.h>
-#include <kw/drivers/flash.h>
 #include <kw/guard.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
@@ -146,6 +145,37 @@ static void ready(const char *name)
 
 /* ---- probe ---------------------------------------------------------------------------------------------
  * probe 검사 */
+/* MX25L3233F answers 15h with one real configuration byte and one unused byte.
+ * Each of the two snapshots must be taken and compared before the caller can trust it.
+ * MX25L3233F의 15h 응답에서 설정 바이트 하나만 유효하다. 두 번 읽은 값이 같아야 사용할 수 있다. */
+static void test_status_snapshot(void)
+{
+    const struct kw_device *bus = nor_cfg(&kw_dev_nor2)->bus;
+    uint8_t sample[5] = { 0x37u, 0u, 0u, 0xFFu, 0x93u };
+    uint32_t first, i;
+    int r;
+
+    ready(fitted());
+    r = kw_spi_lock(bus);
+    CHECK(r == KW_OK);
+    if (r != KW_OK)
+        return;
+
+    first = third.count[0x15];
+    CHECK(nor_sr_read(&kw_dev_nor2, &sample[1]) == KW_OK);
+    CHECK(third.count[0x15] == first + 2u && sample[2] == third.vv[1] && sample[3] == 0u);
+    for (i = 0u; i < 2u; i++) {
+        third.seed = 3u;
+        third.misread = 2u + 3u * i;    /* first or second configuration byte / 첫 번째 또는 두 번째 설정값 */
+        CHECK(nor_sr_read(&kw_dev_nor2, &sample[1]) == KW_EIO);
+        CHECK(third.misread == 0u);
+    }
+    CHECK(nor_sr_read(&kw_dev_nor2, &sample[1]) == KW_OK);
+    CHECK(sample[0] == 0x37u && sample[3] == 0u && sample[4] == 0x93u);
+    kw_spi_unlock(bus);
+    CLEAN();
+}
+
 static void test_probe(void)
 {
     struct kw_flash_info fi;
@@ -1005,6 +1035,7 @@ int main(void)
                                                  * 부팅 slot은 쓰기가 금지된다. tests/subsys/storage/test_storage_guard.c를
                                                  * 참고한다. */
     test_probe();
+    test_status_snapshot();
     test_absent();
     test_busy_at_probe();
     test_arguments();

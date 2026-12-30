@@ -5,6 +5,13 @@
  * 많이 쓴다(tests/drivers/flash/test_flash_guard.c). 버스가 없으므로 올바른 읽기 요청 외에 여기로 명령을 보내면 실패다. 커널
  * 없이 main()에서 실행한다. */
 #include <string.h>
+#include "devicetree_generated.h"
+
+/* This image supplies one simulated flash and no real bus.
+ * 이 시험 이미지는 실제 버스 없이 모의 플래시 하나만 사용한다. */
+extern const struct kw_device range_flash;
+#undef KW_DT_IS_FLASH
+#define KW_DT_IS_FLASH(d) ((d) == &range_flash)
 #include "../../harness/kw_sweep.h"
 #include "../kernel/test_image.h"
 #include <kw/drivers/spi.h>
@@ -49,7 +56,7 @@ static void give(const struct kw_device *bus) { (void)bus; }
 static struct spi_nor_data chip;
 static const struct spi_nor_cfg cfg;
 static struct kw_devstate state;
-static const struct kw_device dev = { &spi_nor_api, &cfg, &chip, &state, &kw_drv_spi_nor };
+const struct kw_device range_flash = { &spi_nor_api, &cfg, &chip, &state, &kw_drv_spi_nor };
 static uint8_t data[4];
 
 static void check_array(uint32_t size)
@@ -81,19 +88,19 @@ static void check_array(uint32_t size)
             before = commands;
             memset(&kw_guard_record, 0, sizeof kw_guard_record);    /* as after a reset: a trip would refuse the rest
                  * 보호 검사에 한 번 걸리면 나머지 요청을 거부하므로 리셋 직후 상태로 돌린다 */
-            MUST(nor_ask(&dev, OP_WRITE, a, data, n) == (in && fits ? KW_OK : KW_EINVAL));
-            MUST(nor_ask(&dev, OP_ERASE, a, NULL, n) == (in && whole ? KW_OK : KW_EINVAL));
-            MUST(kw_flash_read(&dev, a, data, n) == (in && fits ? KW_OK : KW_EINVAL) && commands == before + (in && fits));
+            MUST(nor_ask(&range_flash, OP_WRITE, a, data, n) == (in && fits ? KW_OK : KW_EINVAL));
+            MUST(nor_ask(&range_flash, OP_ERASE, a, NULL, n) == (in && whole ? KW_OK : KW_EINVAL));
+            MUST(kw_flash_read(&range_flash, a, data, n) == (in && fits ? KW_OK : KW_EINVAL) && commands == before + (in && fits));
             MUST(!(in && fits) || (sent.addr == a && sent.len == n));
             if (n == 0u)
                 continue;
             before = commands;
-            MUST(nor_addr_io(&dev, NOR_CMD(0x0B, 3, 8, 0), a, data, n) == (in ? KW_OK : KW_EGUARD) && commands == before + in);
-            MUST(nor_issue(&dev, nor_writes[0], a, n) == (in && a % 256u + (uint64_t)n <= 256u ? KW_OK : KW_EGUARD));
+            MUST(nor_addr_io(&range_flash, NOR_CMD(0x0B, 3, 8, 0), a, data, n) == (in ? KW_OK : KW_EGUARD) && commands == before + in);
+            MUST(nor_issue(&range_flash, nor_writes[0], a, n) == (in && a % 256u + (uint64_t)n <= 256u ? KW_OK : KW_EGUARD));
             refused += !in;
         }
         for (j = 0; j < 3u; j++)
-            MUST(nor_issue(&dev, erases[j].cmd, a, 0) ==
+            MUST(nor_issue(&range_flash, erases[j].cmd, a, 0) ==
                  (kw_sweep_in(a, erases[j].touched, size) && a % erases[j].touched == 0u ? KW_OK : KW_EGUARD));
     }
 }
@@ -115,10 +122,10 @@ static void check_registers(void)
             const int in = n != 0u && kw_sweep_in(off, n, 3072), one = in && off % 1024u + n <= 1024u;
 
             before = commands;
-            MUST(kw_flash_sec_read(&dev, off, data, n) == (in ? KW_OK : KW_EINVAL) && (commands != before) == in);
+            MUST(kw_flash_sec_read(&range_flash, off, data, n) == (in ? KW_OK : KW_EINVAL) && (commands != before) == in);
             before = commands;
-            MUST(kw_flash_sec_write(&dev, off, data, n) == (in ? KW_EPERM : KW_EINVAL) && commands == before);
-            MUST(nor_sec_ask(&dev, SEC_ERASE, off, n, 2) != KW_OK || (one && off == 1024u && n == 1024u));
+            MUST(kw_flash_sec_write(&range_flash, off, data, n) == (in ? KW_EPERM : KW_EINVAL) && commands == before);
+            MUST(nor_sec_ask(&range_flash, SEC_ERASE, off, n, 2) != KW_OK || (one && off == 1024u && n == 1024u));
             refused += !in;
         }
     chip.fam = NULL;
@@ -136,9 +143,9 @@ int main(void)
     check_array(0x10000u);
     check_array(0x400000u);
     check_array(0x01000000u);
-    MUST(nor_issue(&dev, nor_reads[0], 0x01000000u, 1) == KW_EGUARD);
+    MUST(nor_issue(&range_flash, nor_reads[0], 0x01000000u, 1) == KW_EGUARD);
     kw_guard_get(&t);
-    MUST(t.trips != 0u && t.latched == 1u && kw_flash_write(&dev, 0, data, 4) == KW_EGUARD);
+    MUST(t.trips != 0u && t.latched == 1u && kw_flash_write(&range_flash, 0, data, 4) == KW_EGUARD);
     memset(&kw_guard_record, 0, sizeof kw_guard_record);
     check_registers();
     kw_guard_get(&t);

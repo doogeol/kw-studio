@@ -636,6 +636,11 @@ static void test_refused_units(void)
 
     CHECK(kw_i2c_port_bind(&P, BUS, &as, NULL, 8) == KW_EINVAL && kw_i2c_port_bind(&P, BUS, &as, room, 1) == KW_EINVAL);
     CHECK(kw_i2c_port_bind(&P, BUS, &as, room, 0x10000) == KW_EINVAL);
+    static struct kw_i2c_port unused;
+    CHECK(kw_i2c_port_bind(&unused, &kw_dev_clks, &as, room, 8) == KW_EINVAL);
+    CHECK(kw_i2c_port_bind(NULL, BUS, &as, room, 8) == KW_EINVAL);
+    CHECK(kw_i2c_port_bind(&unused, BUS, NULL, room, 8) == KW_EINVAL);
+    CHECK(unused.bus == NULL && unused.f.b == NULL);
     CHECK(kw_i2c_port_bind(&P, BUS, &(struct kw_i2c_target){ .addr = 0x148 }, room, 8) == KW_EINVAL);
     fresh(7);                                                       /* DEV+W SUB DEV+R and 4 bytes / DEV+W SUB DEV+R과 4바이트 */
     for (i = 0; i < 14; i++) {

@@ -67,7 +67,14 @@ static __attribute__((noinline)) int xspi_new_setup(const struct kw_device *dev,
     return KW_OK;
 }
 
-static int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
+/* On Armv6-M with NOR, avoid another frame across the clock lookup. Otherwise share the check between the two callers.
+ * NOR를 쓰는 Armv6-M에서는 클록 조회 중 스택 프레임이 하나 더 남지 않도록 한다. 다른 구성에서는 두 호출부가 코드를 공유한다. */
+#if defined(__ARM_ARCH_6M__) && defined(XSPI_ANY_FLASH_CS) && XSPI_ANY_FLASH_CS
+static inline __attribute__((always_inline))
+#else
+static
+#endif
+int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
 {
     struct xspi_data *d = dev->data;
 

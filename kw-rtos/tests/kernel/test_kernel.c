@@ -249,8 +249,8 @@ static void test_evt(void)
 
 /* ---- 6. strict priority preemption on one core -------------------------
  * 6. 단일 코어에서 우선순위에 따른 엄격한 선점 */
-static volatile int stop_flag;
-static volatile uint32_t low_progress;
+static _Atomic int stop_flag;
+static _Atomic uint32_t low_progress;
 static kw_sem_t go;
 static volatile int high_ok, high_ran;
 
@@ -570,7 +570,8 @@ static void test_join_states(void)
 
 /* ---- 14. core migration ------------------------------------------------
  * 14. 코어 이동 */
-static volatile uint32_t mig_core_seen;
+static kw_sem_t mig_ack;
+static _Atomic uint32_t mig_core_seen;
 static volatile int mig_bad;
 
 static void self_migrator(void *arg)
@@ -588,10 +589,18 @@ static void self_migrator(void *arg)
 
 static void mig_spinner(void *arg)
 {
+    uint32_t last = UINT32_MAX;
+
     (void)arg;
     while (!stop_flag) {
+        uint32_t current = kw_core_id();
+
+        if (current != last) {
+            last = current;
+            mig_core_seen = current;
+            kw_sem_give(&mig_ack);
+        }
         (void)kw_tick_get();
-        mig_core_seen = kw_core_id();
     }
     kw_sem_give(&done);
 }
@@ -615,10 +624,16 @@ static void test_migration(void)
     /* Move a thread that is busy running on some other core.
      * 다른 코어에서 계속 실행 중인 스레드를 옮긴다. */
     stop_flag = 0;
+    kw_sem_init(&mig_ack, 0, 1);
     t = spawn("mig-run", mig_spinner, NULL, 14, KW_CORE(0));
     for (c = 0; c < NCORES; c++) {
         CHECK(kw_thread_migrate(t, c) == KW_OK);
-        kw_thread_sleep(4);
+        /* The mask changes now. Verify that the remote thread itself ran on
+         * that core, independently of how fast the host advances virtual ticks.
+         * 허용 마스크는 즉시 바뀐다. 호스트의 가상 틱 속도와 무관하게
+         * 대상 스레드가 직접 새 코어에서 실행된 것도 확인한다. */
+        CHECK(kw_thread_get_affinity(t) == KW_CORE(c));
+        CHECK(kw_sem_take(&mig_ack, 2000) == KW_OK);
         CHECK(mig_core_seen == c);
         kw_thread_get_info(t, &info);
         CHECK(info.cpu == c && info.affinity == KW_CORE(c));
@@ -688,7 +703,8 @@ static void test_ipi_call(void)
 /* ---- 16. events preempt, from thread and from interrupt ----------------
  * 16. 스레드와 인터럽트에서 발생한 이벤트로 선점 */
 static kw_evt_t pre_evt;
-static volatile uint32_t pre_hits;
+static kw_sem_t pre_ack;
+static _Atomic uint32_t pre_hits;
 static uint32_t pre_core;
 
 static void pre_waiter(void *arg)
@@ -698,6 +714,7 @@ static void pre_waiter(void *arg)
     for (i = 0; i < 2; i++) {
         kw_evt_wait(&pre_evt, 1, KW_EVT_CLEAR, KW_FOREVER, NULL);
         pre_hits++;
+        kw_sem_give(&pre_ack);
     }
     kw_sem_give(&done);
 }
@@ -706,20 +723,30 @@ static void pre_isr(void *arg) { (void)arg; kw_evt_set(&pre_evt, 1); }
 
 static void test_event_preempt(void)
 {
+    kw_thread_t *high;
     uint32_t i;
     pre_core = NCORES - 1;
     kw_evt_init(&pre_evt);
+    kw_sem_init(&pre_ack, 0, 1);
     pre_hits = 0;
     stop_flag = 0;
     spawn("pre-low", low_spinner, NULL, 20, KW_CORE(pre_core));
-    spawn("pre-high", pre_waiter, NULL, 3, KW_CORE(pre_core));
-    kw_thread_sleep(5);
+    high = spawn("pre-high", pre_waiter, NULL, 3, KW_CORE(pre_core));
     for (i = 1; i <= 2; i++) {
+        uint32_t before = low_progress;
+        kw_tick_t start = kw_tick_get();
+
+        /* Each event must preempt a busy thread and wake a blocked waiter.
+         * 양쪽 이벤트 모두 실행 중인 저우선순위 스레드를 선점하고 대기자를 깨워야 한다. */
+        while ((kw_thread_state(high) != KW_THREAD_BLOCKED || low_progress == before) &&
+               kw_tick_get() - start < 2000u)
+            kw_thread_sleep(1);
+        CHECK(kw_thread_state(high) == KW_THREAD_BLOCKED && low_progress != before);
         if (i == 1)
             kw_evt_set(&pre_evt, 1);                    /* from a thread / 스레드에서 발생 */
         else
             kw_sim_isr(pre_core, pre_isr, NULL);        /* from an ISR / ISR에서 발생 */
-        kw_thread_sleep(3);
+        CHECK(kw_sem_take(&pre_ack, 2000) == KW_OK);
         CHECK(pre_hits == i);       /* ran although the spinner never yields / 계속 도는 스레드가 양보하지 않아도 실행됐다 */
     }
     stop_flag = 1;

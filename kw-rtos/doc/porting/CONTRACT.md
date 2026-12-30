@@ -93,6 +93,7 @@ Files of `soc/<soc>/`. A derived chip provides only what differs from its base.
 | `soc.has_mpu` | macro `KW_SOC_HAS_MPU` in `kw_soc.h` | 2 | `arch=arm`, `KW_CFG_MPU_STACK_GUARD` | fault.stack | Defined if the cores were built with an MPU. |
 | `soc.has_shared_counter` | macro `KW_SOC_HAS_SHARED_COUNTER` in `kw_soc.h` | 2 | `arch=arm`, `KW_CFG_TICKLESS` | tick.tickless | Defined if there is a counter that all cores share. |
 | `soc.has_systick` | macro `KW_SOC_HAS_SYSTICK` in `kw_soc.h` | 2 | `arch=arm` | tick.rate | Optional. Defined as 0 if the cores have no SysTick, which is optional in a Cortex-M0 and M0+. |
+| `soc.continuous_cyccnt` | macro `KW_SOC_CONTINUOUS_CYCCNT` in `kw_soc.h` | 2 | `arch=arm`, `KW_CFG_ARM_SYSTICK`, `!KW_CFG_TICK_FROM_SYSTIMER`, `!KW_CFG_TICKLESS` | tick.rate | Optional. On Armv7-M and Armv7E-M, set to 1 only if CYCCNT counts at the SysTick clock rate through sleep without resets. A board time source takes precedence. |
 | `soc.clock_ticks` | `kw_soc_clock_ticks` in `kw_soc.h` | 2 | `arch=arm`, `KW_CFG_TICKLESS` | tick.tickless | The contract of kw_arch_clock_ticks(). Any context. |
 | `soc.alarm_set` | `kw_soc_alarm_set` in `kw_soc.h` | 2 | `arch=arm`, `KW_CFG_TICKLESS` | tick.tickless | The contract of kw_arch_alarm_set(). Kernel lock held, any core. |
 | `soc.clock_start` | macro `kw_soc_clock_start` in `kw_soc.h` | 2 | `arch=arm` | tick.rate | Optional. kw_soc_clock_start(): starts a counter that does not run by itself, or a tick that is not the timer of the CPU. Boot, core 0, masked. |

@@ -220,6 +220,7 @@ static void t_hold_expired(void *arg)
 
 int kw_i2c_target_reply(const struct kw_device *bus, uint32_t token, int verdict, void *buf, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(I2C, bus);
     struct kw_i2c_bus *b = bus->data;
     int r = KW_ENOENT;
     uint32_t key;
@@ -245,6 +246,7 @@ KW_EXPORT(i2c, kw_i2c_target_reply);
 
 int kw_i2c_target_cut(const struct kw_device *bus, const struct kw_i2c_target *t)
 {
+    KW_DEVICE_REQUIRE(I2C, bus);
     struct kw_i2c_bus *b = bus->data;
     int r = KW_ENOENT;
     uint32_t key;
@@ -263,6 +265,7 @@ KW_EXPORT(i2c, kw_i2c_target_cut);
 
 int kw_i2c_target_get_stats(const struct kw_device *bus, struct kw_i2c_tstat *out)
 {
+    KW_DEVICE_REQUIRE(I2C, bus);
     struct kw_i2c_bus *b = bus->data;
     uint32_t key;
 
@@ -324,6 +327,7 @@ static int t_general(const struct kw_i2c_target *t)
 
 int kw_i2c_target_register(const struct kw_device *bus, const struct kw_i2c_target *t)
 {
+    KW_DEVICE_REQUIRE(I2C, bus);
     struct kw_i2c_bus *b = bus->data;
     uint32_t i, slot, key;
     int r;
@@ -407,6 +411,7 @@ static int t_drop(const struct kw_device *bus, const struct kw_i2c_target *one, 
 
 int kw_i2c_target_unregister(const struct kw_device *bus, const struct kw_i2c_target *t)
 {
+    KW_DEVICE_REQUIRE(I2C, bus);
     int n = t != NULL ? t_drop(bus, t, 0u, 0u) : 0;
 
     return n > 0 ? KW_OK : n < 0 ? n : KW_ENOENT;

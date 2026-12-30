@@ -136,7 +136,7 @@ class BuildSystem:
         return self.build(tree, 'build.ninja' if self.generator == NINJA else 'cmake_check_build_system')
 
     @contextlib.contextmanager
-    def edit(self, name, append='', swap=()):
+    def edit(self, name, append='', swap=(), *, prepend=''):
         """A file of the copy with another text, inside the with block only."""
         path = os.path.join(self.src, name)
         with open(path, encoding='utf-8') as f:
@@ -145,7 +145,7 @@ class BuildSystem:
         for a, b in swap:
             self.assertTrue(a in new, f'{name} no longer contains "{a}": adapt this test')
             new = new.replace(a, b)
-        self.put(path, new + append)
+        self.put(path, prepend + new + append)
         try:
             yield
         finally:
@@ -350,15 +350,17 @@ class ConfigureRefused(BuildSystem):
             self.expect(self.configure('emu_m0'), 0)
 
     def test_declarations_of_host_tests(self):
+        # Invalid declarations can fail before CMake generates the hundreds of unrelated host object sets.
+        # 잘못된 선언을 앞에 두면 관련 없는 호스트 오브젝트 세트 수백 개를 생성하기 전에 오류를 확인할 수 있다.
         for pattern, text in (
-                (r"no variant 'c05'", 'x SOURCES test_ipc.c VARIANTS c05'),
-                (r'an area name is lower case', 'x.y SOURCES test_ipc.c'),
-                (r'CONFIG needs COMPONENTS', 'x SOURCES test_ipc.c CONFIG KW_CFG_FS=0'),
-                (r"EXPECT is FAIL or TIMEOUT, not 'PASS'", 'x SOURCES test_ipc.c EXPECT PASS'),
-                (r"EXPECT is FAIL or TIMEOUT, not ''", 'x SOURCES test_ipc.c EXPECT'),
-                (r'DEFINES needs COMPONENTS: the shared sets are fixed', 'x SOURCES test_ipc.c DEFINES KW_SIM_NO_TOKEN'),
-                (r'NO_HARNESS needs COMPONENTS: the shared sets are fixed', 'x SOURCES test_ipc.c NO_HARNESS')):
-            with self.subTest(text), self.edit('tests/kernel/CMakeLists.txt', f'kw_add_host_test({text})\n'):
+                (r"no variant 'c05'", 'x SOURCES kernel/test_ipc.c VARIANTS c05'),
+                (r'an area name is lower case', 'x.y SOURCES kernel/test_ipc.c'),
+                (r'CONFIG needs COMPONENTS', 'x SOURCES kernel/test_ipc.c CONFIG KW_CFG_FS=0'),
+                (r"EXPECT is FAIL or TIMEOUT, not 'PASS'", 'x SOURCES kernel/test_ipc.c EXPECT PASS'),
+                (r"EXPECT is FAIL or TIMEOUT, not ''", 'x SOURCES kernel/test_ipc.c EXPECT'),
+                (r'DEFINES needs COMPONENTS: the shared sets are fixed', 'x SOURCES kernel/test_ipc.c DEFINES KW_SIM_NO_TOKEN'),
+                (r'NO_HARNESS needs COMPONENTS: the shared sets are fixed', 'x SOURCES kernel/test_ipc.c NO_HARNESS')):
+            with self.subTest(text), self.edit('tests/CMakeLists.txt', prepend=f'kw_add_host_test({text})\n'):
                 self.refuse(pattern, 'sim')
 
     def test_expected_failures(self):
@@ -497,7 +499,8 @@ class ConfigureAccepted(BuildSystem):
                  '--generator', self.generator, '-j', JOBS])
         self.expect(r, 0, r'kwbuild: ref_rv32 +(PASS|FRONT END ONLY .* [1-9]\d+ sources parsed|NOT BUILT)')
         if 'NOT BUILT' not in r.text:
-            self.assertRegex(r.text, r'arch/riscv\s+has\s+never\s+been\s+assembled')
+            self.assertIn('Experimental RISC-V port. The reference board has not been validated on hardware.',
+                          ' '.join(r.text.split()))
 
 
 class BuildRefused(BuildSystem):

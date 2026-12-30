@@ -100,6 +100,8 @@ int kw_sup_start(const struct kw_device *wdt, uint32_t period_ms)
     if (wdt != NULL) {
         uint32_t limit;
 
+        KW_DEVICE_REQUIRE(WATCHDOG, wdt);
+
         if (kw_wdt_trial_hold())        /* the watchdog belongs to the loader until the trial is confirmed: no access
                                          * 시험 부팅이 확정될 때까지 watchdog은 로더 소유이므로 접근하지 않는다 */
             return KW_EPERM;
@@ -108,7 +110,8 @@ int kw_sup_start(const struct kw_device *wdt, uint32_t period_ms)
             return KW_EINVAL;
     }
 #else
-    (void)wdt;
+    if (wdt != NULL)
+        return KW_EINVAL;
 #endif
     key = kw_spin_lock(&sup.lock);
     if (sup.period_ms != 0u)

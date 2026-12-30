@@ -21,6 +21,7 @@
 #include <kw/drivers/watchdog.h>
 #include <kw/emmc.h>
 #include <kw/storage.h>
+#include <kw/typed.h>
 #include "pathdev.h"
 #include "pathmmc.h"
 #include "paths.h"
@@ -54,6 +55,8 @@ static uint32_t woken;
 
 static const char text[] = "0123456789abcdef";
 static uint8_t bytes[256];
+static kw_flash_t selected_flash;
+static const struct kw_device *selected_dev;
 static uint32_t copy_from[16], copy_to[16];
 static struct kw_dma_xfer copy = { .len = sizeof copy_to, .width = 4u };
 static volatile uint32_t received;
@@ -117,6 +120,9 @@ PATH(run_byte, __asm volatile("nop"))           /* a byte arrives; the thread th
 PATH(run_spi, (void)kw_spi_transfer(&kw_dev_spi0, &spi_cfg, spi_bufs, 1))
 PATH(run_spi_held, (void)kw_spi_transfer_held(&kw_dev_spi0, &spi_cfg, spi_bufs, 1))
 PATH(run_flash16, (void)kw_flash_read(&kw_dev_nor0, 0x100000u, bytes, 16))
+PATH(run_fixed16, (void)kw_flash_read(KW_HANDLE(NOR0), 0x100000u, bytes, 16))
+PATH(run_raw16, (void)kw_flash_read(selected_dev, 0x100000u, bytes, 16))
+PATH(run_slot16, (void)kw_flash_read(selected_flash, 0x100000u, bytes, 16))
 PATH(run_flash256, (void)kw_flash_read(&kw_dev_nor0, 0x100000u, bytes, 256))
 PATH(run_quad256, (void)kw_flash_read(&kw_dev_nor1, 0x100000u, bytes, 256))
 PATH(run_part16, (void)kw_part_read(&kw_partitions[KW_PART_NOR_DATA], 0, bytes, 16))
@@ -168,6 +174,14 @@ static void before_flash(void)
     (void)kw_flash_read(&kw_dev_nor0, 0, bytes, 1);     /* as before_spi() / before_spi()와 같다 */
     (void)kw_flash_read(&kw_dev_nor1, 0, bytes, 1);
     bytes[15] = bytes[255] = 0;
+}
+/* Resolve the name once, outside the measured read, just as an application does at startup.
+ * 앱이 시작할 때처럼 이름은 한 번만 찾고 읽기에 걸리는 시간만 잰다. */
+static void before_selected(void)
+{
+    selected_dev = kw_dev_find_class("nor0", KW_CLASS_FLASH);
+    selected_flash = kw_flash_find("nor0");
+    before_flash();
 }
 static int after_16(void) { return bytes[15] == 0xFFu && bytes[255] == 0u; }
 static int after_256(void) { return bytes[15] == 0xFFu && bytes[255] == 0xFFu; }
@@ -245,6 +259,9 @@ static const struct path rows[] = {
     { "kw_spi_transfer 4 B",         before_spi,    run_spi,      after_spi },
     { "kw_spi_transfer_held 4 B",    before_held,   run_spi_held, after_held },
     { "kw_flash_read 16 B",          before_flash,  run_flash16,  after_16 },
+    { "kw_flash_read 16 B, fixed",   before_flash,  run_fixed16,  after_16 },
+    { "kw_flash_read 16 B, pointer", before_selected, run_raw16,    after_16 },
+    { "kw_flash_read 16 B, handle",  before_selected, run_slot16,   after_16 },
     { "kw_flash_read 256 B",         before_flash,  run_flash256, after_256 },
     { "kw_flash_read 256 B, quad",   before_flash,  run_quad256,  after_256 },
     { "kw_part_read 16 B",           before_flash,  run_part16,   after_16 },

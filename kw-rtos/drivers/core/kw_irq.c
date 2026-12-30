@@ -54,39 +54,48 @@ static void irq_flag(const struct kw_device *dev, uint32_t on)
 {
     uint32_t key = kw_spin_lock(&kw_core_lock);
 
-    dev->state->flags = (uint8_t)((dev->state->flags & ~KW_DEV_F_IRQ) | on);
+    if (on)
+        dev->state->flags |= KW_DEV_F_IRQ;
+    else
+        dev->state->flags &= (uint8_t)~KW_DEV_F_IRQ;
     kw_spin_unlock(&kw_core_lock, key);
 }
 
-/* what: 0 disable, 1 enable, 2 wait for running handlers, 3 only count. Returns
- * the number of lines of the device, or the first error of an enable.
- * what은 0이면 끄기, 1이면 켜기, 2면 실행 중인 핸들러 대기, 3이면 개수만 세기다. 장치 라인 수 또는 켜는 중 발생한 첫 오류를
- * 반환한다. */
-static int irq_lines(const struct kw_device *dev, uint32_t what)
+enum line_action { LINES_DISABLE, LINES_ENABLE, LINES_SYNC, LINES_FIRST };
+
+/* Scan once per action. LINES_FIRST returns the first line plus one, or zero for none. LINES_ENABLE
+ * returns one for success, zero for no lines, or the first error. Keep masking and draining separate.
+ * 한 작업마다 한 번씩 순회한다. LINES_FIRST는 첫 라인에 1을 더해 반환하고 없으면 0이다.
+ * LINES_ENABLE은 성공 시 1, 라인이 없으면 0, 실패 시 첫 오류를 반환한다. 차단과 완료 대기는 분리한다. */
+static __attribute__((noinline)) int irq_lines(const struct kw_device *dev, enum line_action what)
 {
     int n = 0;
 #if KW_DT_NUM_IRQS > 0
     uint32_t line;
 
     for (line = 0; line < KW_DT_NUM_IRQS; line++) {
-        int e = KW_OK;
-
         if (kw_irq_devs[line] != dev)
             continue;
-        if (what == 1u) {
+        if (what == LINES_ENABLE) {
+            int e;
+
             /* What was polled in probe() or resume() may still be pending at the controller: one empty
              * run for each time the line goes on, which must not add up over many suspends.
              * probe()나 resume()에서 폴링으로 처리해도 컨트롤러에는 아직 대기 중일 수 있다. 라인을 켤 때마다 한 번씩 빈 실행이
              * 생길 수 있으므로 여러 번 일시 중지해도 이 횟수가 쌓이지 않게 한다. */
             idle_count[line] = 0;
             e = kw_arch_irq_enable(line, kw_irq_prio[line]);
-        } else if (what == 0u) {
+
+            if (e < 0)
+                return e;
+            n = 1;
+        } else if (what == LINES_DISABLE) {
             kw_arch_irq_disable(line);
-        } else if (what == 2u) {
+        } else if (what == LINES_SYNC) {
             kw_arch_irq_sync(line);
+        } else {
+            return (int)line + 1;
         }
-        if (n >= 0)
-            n = e < 0 ? e : n + 1;
     }
 #else
     (void)dev; (void)what;
@@ -94,30 +103,25 @@ static int irq_lines(const struct kw_device *dev, uint32_t what)
     return n;
 }
 
-int kw_core_has_lines(const struct kw_device *dev) { return irq_lines(dev, 3u) != 0; }
+#if KW_CFG_DRIVER_MODULES && KW_DT_NUM_UNBOUND > 0
+int kw_core_has_lines(const struct kw_device *dev) { return irq_lines(dev, LINES_FIRST) != 0; }
+#endif
 
 void kw_core_lines_off(const struct kw_device *dev)
 {
     if (!(dev->state->flags & KW_DEV_F_IRQ))
         return;
-    (void)irq_lines(dev, 0u);
-    (void)irq_lines(dev, 2u);
+    (void)irq_lines(dev, LINES_DISABLE);
+    (void)irq_lines(dev, LINES_SYNC);
     irq_flag(dev, 0u);
 }
 
 void kw_core_line_pend(const struct kw_device *dev)
 {
-#if KW_DT_NUM_IRQS > 0
-    uint32_t line;
+    int first = irq_lines(dev, LINES_FIRST);
 
-    for (line = 0; line < KW_DT_NUM_IRQS; line++) {
-        if (kw_irq_devs[line] == dev) {
-            kw_arch_irq_pend(line);
-            return;
-        }
-    }
-#endif
-    (void)dev;
+    if (first != 0)
+        kw_arch_irq_pend((uint32_t)first - 1u);
 }
 
 int kw_core_lines_on(const struct kw_device *dev)
@@ -126,7 +130,7 @@ int kw_core_lines_on(const struct kw_device *dev)
 
     irq_flag(dev, KW_DEV_F_IRQ);    /* first: while the flag is clear a wait polls the handler itself
                                      * 먼저 처리한다. 플래그가 꺼져 있는 동안 대기 함수가 직접 핸들러를 폴링한다. */
-    n = irq_lines(dev, 1u);
+    n = irq_lines(dev, LINES_ENABLE);
     if (n > 0)
         return KW_OK;
     kw_core_lines_off(dev);         /* the device has no line, or one was refused / 장치에 라인이 없거나 라인 하나가 거부됐다. */

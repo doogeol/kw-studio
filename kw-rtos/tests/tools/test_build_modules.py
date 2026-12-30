@@ -137,6 +137,15 @@ class Modhost(ModuleBuild):
         shutil.copytree(self.at('t', SDK), os.path.join(top, 'sdk'))
         for name in ('hello_drv.c', 'counter_app.c'):
             shutil.copy(os.path.join(self.src, 'samples/modules', name), top)
+        shutil.copy(os.path.join(self.src, 'doc/examples/flash_read.c'), top)
+        self.put(os.path.join(top, 'read_main.c'), '''#include <stdint.h>
+int read_named(const char *name, uint8_t buf[16]);
+int main(int argc, char **argv)
+{
+    uint8_t buf[16];
+    return read_named(argc > 1 ? argv[1] : "nor0", buf);
+}
+''')
         self.put(os.path.join(top, 'headers.c'), '''#include <string.h>
 #include <kw/drivers/i2c.h>
 #include <kw/kw_arch.h>
@@ -153,11 +162,14 @@ project(mine C ASM)
 include(sdk/module.cmake)
 kw_add_module(hello_drv   SDK sdk SOURCES hello_drv.c)
 kw_add_module(counter_app SDK sdk SOURCES counter_app.c)
+kw_add_module(read16      SDK sdk SOURCES read_main.c flash_read.c KIND app STACK 1024 PRIO 5 VERSION 1)
 kw_add_module(headers     SDK sdk SOURCES headers.c INCLUDES "my headers" KIND app STACK 512 PRIO 5 VERSION 7)
 ''')
         out = os.path.join(top, 'b')
         self.expect(run(['cmake', '-S', top, '-B', out, '-G', self.generator, '--toolchain', os.path.join(top, 'arm.cmake')]), 0)
         self.expect(self.build(out), 0)
+        sdk = os.path.join(top, 'sdk')
+        self.check(os.path.join(out, 'read16.kwm'), sdk, built=sdk)
         for name in ('hello_drv', 'counter_app'):
             self.assertEqual(self.bytes_of(out, name + '.kwm'), self.bytes_of('old', name + '.kwm'))
         gcc = os.path.join(top, 'gcc-10.2')                     # a compiler that says it is too old

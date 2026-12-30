@@ -35,10 +35,11 @@ void kw_spmi_bus_unlock(const struct kw_device *dev)
     kw_drv_mutex_unlock(&b->lock);
 }
 
-/* Takes the lock of a bus that is ready. KW_OK, KW_ENODEV, KW_EISR.
- * 준비된 버스의 잠금을 잡는다. KW_OK, KW_ENODEV 또는 KW_EISR을 반환한다. */
+/* Takes the lock of a bus that is ready. KW_OK, KW_EINVAL, KW_ENODEV, KW_EISR.
+ * 준비된 버스의 잠금을 잡는다. KW_OK, KW_EINVAL, KW_ENODEV 또는 KW_EISR을 반환한다. */
 static int spmi_enter(const struct kw_device *bus)
 {
+    KW_DEVICE_REQUIRE(SPMI, bus);
     int r;
 
     /* Before the lock: a controller that was never probed has no mutex yet, only zeroed memory. After it: suspend() and

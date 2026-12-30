@@ -775,7 +775,8 @@ int kw_i2c_port_bind(struct kw_i2c_port *p, const struct kw_device *bus, const s
 {
     int r;
 
-    if (buf == NULL || cap < 2u || cap > 0xFFFFu)
+    KW_DEVICE_REQUIRE(I2C, bus);
+    if (p == NULL || as == NULL || buf == NULL || cap < 2u || cap > 0xFFFFu)
         return KW_EINVAL;
     memset(p, 0, sizeof *p);
     p->f.b = buf;

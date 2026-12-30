@@ -14,6 +14,7 @@
 
 #define TM      (&kw_dev_st0)
 #define ROUNDS  10000u
+#define BATCH   1000u
 
 const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
@@ -60,6 +61,12 @@ static void canceller(void *arg)
 
     (void)arg;
     for (i = 0; i < ROUNDS; i++) {
+        /* Report progress only between attempts. A slow host must not stop the
+         * timer while the other core is still waiting for its callback.
+         * 취소 시도 사이에서만 진행을 알린다. 호스트가 느리더라도 다른 코어가
+         * 콜백을 기다리는 동안 타이머를 정지하지 않는다. */
+        if (i != 0u && i % BATCH == 0u)
+            (void)kw_sem_give(&done);
         before = GET(calls);
         if (kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 2u, again, NULL) != KW_OK) {
             INC(errors);
@@ -88,7 +95,7 @@ static void test_cancel_against_callback(void)
     CHECK(kw_sim_bus_map(&r) == KW_OK && kw_dev_init(0) == 0 && kw_dev_init(1) == 0);
     spawn("time", time_passes, NULL, 12, KW_CORE(0));
     spawn("cancel", canceller, NULL, 12, KW_CORE(1));
-    wait_done(1);
+    wait_done((ROUNDS + BATCH - 1u) / BATCH);
     PUT(stop, 1u);
     wait_done(1);
     printf("%u calls, %u refused  ", calls, refused);

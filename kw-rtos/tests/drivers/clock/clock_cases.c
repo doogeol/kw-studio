@@ -500,7 +500,8 @@ static struct clk_reg_clocks_row rows[10];
 static struct clk_reg_cfg cfg;
 static struct clk_reg_data data;
 static struct kw_devstate state;
-static const struct kw_device dev = { &clk_reg_api, &cfg, &data, &state, &kw_drv_clk_reg };
+static const struct kw_device kw_test_clock_dev = { &clk_reg_api, &cfg, &data, &state, &kw_drv_clk_reg };
+const struct kw_device *const kw_test_extra_device = &kw_test_clock_dev;
 
 static void rows_reset(uint32_t n)
 {
@@ -521,7 +522,7 @@ static int probe(void)
 
     memset(&data, 0, sizeof data);
     state.state = KW_DEV_STARTING;
-    r = dev.drv->probe(&dev);
+    r = kw_test_clock_dev.drv->probe(&kw_test_clock_dev);
     state.state = r == KW_OK ? KW_DEV_READY : KW_DEV_FAILED;
     return r;
 }
@@ -582,13 +583,13 @@ void test_chains(void)
         rows[i].gate_reg = 0x30;
         rows[i].gate_bit = (uint8_t)i;
     }
-    CHECK(probe() == KW_OK && kw_clkdev_enable(&dev, 7) == KW_OK && clk_reg_model_get(&m0, 0x30) == 0xFFu);
-    CHECK(kw_clkdev_get_rate(&dev, 7) == 24000000u);
-    CHECK(kw_clkdev_enable(&dev, 8) == KW_EINVAL && kw_clkdev_get_rate(&dev, 8) == 0u);         /* nine clocks: too long
+    CHECK(probe() == KW_OK && kw_clkdev_enable(&kw_test_clock_dev, 7) == KW_OK && clk_reg_model_get(&m0, 0x30) == 0xFFu);
+    CHECK(kw_clkdev_get_rate(&kw_test_clock_dev, 7) == 24000000u);
+    CHECK(kw_clkdev_enable(&kw_test_clock_dev, 8) == KW_EINVAL && kw_clkdev_get_rate(&kw_test_clock_dev, 8) == 0u);         /* nine clocks: too long
          * 클록 아홉 개는 너무 길다. */
-    CHECK(kw_clkdev_disable(&dev, 7) == KW_OK && clk_reg_model_get(&m0, 0x30) == 0u);
+    CHECK(kw_clkdev_disable(&kw_test_clock_dev, 7) == KW_OK && clk_reg_model_get(&m0, 0x30) == 0u);
     rows[0].parent0 = 7;                                        /* a ring ends, too / 순환이 있어도 끝난다. */
-    CHECK(probe() == KW_OK && kw_clkdev_enable(&dev, 3) == KW_EINVAL && clk_reg_model_get(&m0, 0x30) == 0u);
+    CHECK(probe() == KW_OK && kw_clkdev_enable(&kw_test_clock_dev, 3) == KW_EINVAL && clk_reg_model_get(&m0, 0x30) == 0u);
     /* 1 << 31 is the largest divisor of a power of two; a rate of 0 comes out of it
      * 2의 거듭제곱인 분주값 중 가장 큰 1 << 31을 적용하면 속도가 0이 된다. */
     rows_reset(2);
@@ -598,10 +599,10 @@ void test_chains(void)
     rows[1].parent0 = 0;
     rows[1].div_reg = 0x38;
     rows[1].div_width = 1;
-    CHECK(probe() == KW_OK && kw_clkdev_set_rate(&dev, 0, 1) == KW_OK && clk_reg_model_get(&m0, 0x34) == 25u);
+    CHECK(probe() == KW_OK && kw_clkdev_set_rate(&kw_test_clock_dev, 0, 1) == KW_OK && clk_reg_model_get(&m0, 0x34) == 25u);
     clk_reg_model_set(&m0, 0x34, 31);
-    CHECK(kw_clkdev_get_rate(&dev, 0) == 0u && kw_clkdev_get_rate(&dev, 1) == 0u);
-    CHECK(kw_clkdev_set_rate(&dev, 1, 1) == KW_EINVAL);         /* the parent's rate is unknown
+    CHECK(kw_clkdev_get_rate(&kw_test_clock_dev, 0) == 0u && kw_clkdev_get_rate(&kw_test_clock_dev, 1) == 0u);
+    CHECK(kw_clkdev_set_rate(&kw_test_clock_dev, 1, 1) == KW_EINVAL);         /* the parent's rate is unknown
                                                                  * 상위 클록의 속도를 알 수 없다. */
     /* critical: the child has the lower number, both are enabled once by the controller, nobody can close them
      * 필수 클록이다. 하위 클록 번호가 더 낮다. 컨트롤러가 둘 다 한 번씩 켜며 아무도 끌 수 없다. */
@@ -614,13 +615,13 @@ void test_chains(void)
     rows[0].parent0 = 1;
     rows[2].parent0 = 1;
     CHECK(probe() == KW_OK && clk_reg_model_get(&m0, 0x30) == 3u);
-    CHECK(kw_clkdev_disable(&dev, 0) == KW_EINVAL && kw_clkdev_disable(&dev, 1) == KW_EINVAL);
-    CHECK(kw_clkdev_enable(&dev, 2) == KW_OK && kw_clkdev_disable(&dev, 2) == KW_OK && clk_reg_model_get(&m0, 0x30) == 3u);
+    CHECK(kw_clkdev_disable(&kw_test_clock_dev, 0) == KW_EINVAL && kw_clkdev_disable(&kw_test_clock_dev, 1) == KW_EINVAL);
+    CHECK(kw_clkdev_enable(&kw_test_clock_dev, 2) == KW_OK && kw_clkdev_disable(&kw_test_clock_dev, 2) == KW_OK && clk_reg_model_get(&m0, 0x30) == 3u);
     /* the input of a critical clock is a clock that does not exist: the controller fails
      * 필수 클록의 입력이 존재하지 않는 클록이면 컨트롤러가 실패한다. */
     rows[1] = plain;
     rows[1].flags = CLK_REG_CLOCKS_F_CRITICAL;
     cfg.res.clk = (struct kw_clk_ref){ CLK1, 77 };
-    CHECK(probe() == KW_EINVAL && kw_clkdev_enable(&dev, 2) == KW_ENODEV);
+    CHECK(probe() == KW_EINVAL && kw_clkdev_enable(&kw_test_clock_dev, 2) == KW_ENODEV);
     CHECK(kw_sim_violations == 0u);
 }

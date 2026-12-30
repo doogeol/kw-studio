@@ -292,6 +292,7 @@ static void test_arguments(void)
 #define REFUSED(result, ...) \
     (x = good, __VA_ARGS__, kw_dma_start(DMA, x.dir == KW_DMA_MEM_TO_MEM ? MEM_CHAN : DEV_CHAN, &x) == (result))
 #define FROM_DEV x.dir = KW_DMA_DEV_TO_MEM, x.src = KW_DT_DMADEV0_REG_BASE
+    CHECK(kw_dma_start(DMA, MEM_CHAN, NULL) == KW_EINVAL);
     CHECK(REFUSED(KW_EINVAL, x.len = 0u));
     CHECK(REFUSED(KW_EINVAL, x.len = 6u));
     CHECK(REFUSED(KW_EINVAL, x.src = 0xFFFFFFE0u));
@@ -300,7 +301,10 @@ static void test_arguments(void)
     (void)kw_dma_stop(DMA, MEM_CHAN, NULL);
     CHECK(REFUSED(KW_EINVAL, x.src += 1u, x.width = 2u) && REFUSED(KW_EINVAL, x.dst += 1u, x.width = 2u));
     CHECK(REFUSED(KW_EINVAL, x.src += 2u) && REFUSED(KW_EINVAL, x.dst += 2u));
-    CHECK(REFUSED(KW_EINVAL, x.width = 0u) && REFUSED(KW_EINVAL, x.width = 3u, x.len = 63u) && REFUSED(KW_EINVAL, x.width = 16u));
+    for (v = 0u; v < 256u; v++)
+        if (v != 1u && v != 2u && v != 4u && v != 8u)
+            CHECK(REFUSED(KW_EINVAL, x.width = (uint8_t)v));
+    CHECK(REFUSED(KW_EINVAL, x.width = 3u, x.len = 63u));
     CHECK(REFUSED(KW_EINVAL, x.dir = 3u) && REFUSED(KW_EINVAL, x.dir = 255u));
     for (v = 2u; v < 256u; v++)
         if (kw_dma_burst(DMA, 4u, v) != v)

@@ -106,14 +106,27 @@ int kw_storage_attach(void)
     return first;
 }
 
+/* Check the address before any p-> access. Subtracting pointers into unrelated objects is undefined.
+ * p의 필드를 읽기 전에 주소부터 검사한다. 서로 다른 객체의 포인터를 빼는 연산은 정의되지 않는다. */
+static uint32_t partition_index(const struct kw_partition *p)
+{
+    uintptr_t offset = (uintptr_t)p - (uintptr_t)kw_partitions;
+
+    if (offset >= sizeof(kw_partitions) || offset % sizeof(*p) != 0u)
+        return KW_DT_NUM_PARTITIONS;
+    return (uint32_t)(offset / sizeof(*p));
+}
+
 /* KW_OK: p is a partition of this image, and it lies inside its device.
  * KW_OK이면 p는 이 이미지의 파티션이며 장치 범위 안에 있다. */
-static int attached(const struct kw_partition *p)
+static int attached(const struct kw_partition *p, int writing)
 {
-    uint32_t i = (uint32_t)(p - kw_partitions);
+    uint32_t i = partition_index(p);
 
     if (i >= KW_DT_NUM_PARTITIONS)
         return KW_EINVAL;
+    if (writing && (p->flags & KW_PART_RO))
+        return KW_EPERM;
     return kw_atomic_test_bit(part_good, i) ? KW_OK : attach(i);
 }
 
@@ -133,9 +146,9 @@ static int part_issue(const struct kw_partition *p, uint32_t *unit, uint32_t cou
 
 /* The window. KW_OK: *unit is a unit of the device now.
  * 접근 구간이다. KW_OK이면 *unit은 이제 장치 기준 단위 번호다. */
-static int inside(const struct kw_partition *p, uint32_t *unit, uint32_t count)
+static int inside(const struct kw_partition *p, uint32_t *unit, uint32_t count, int writing)
 {
-    int r = attached(p);
+    int r = attached(p, writing);
 
     if (r != KW_OK)
         return r;
@@ -144,11 +157,11 @@ static int inside(const struct kw_partition *p, uint32_t *unit, uint32_t count)
 
 int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
 {
-    const struct kw_device *dev = kw_storage[p->storage];
-    int r = inside(p, &unit, count);
+    int r = inside(p, &unit, count, 0);
 
     if (r != KW_OK)
         return r;
+    const struct kw_device *dev = kw_storage[p->storage];
     switch (kw_storage_class[p->storage]) {
 #if KW_DT_CLASS_FLASH > 0
     case KW_CLASS_FLASH: return kw_flash_read(dev, unit, buf, count);
@@ -165,11 +178,11 @@ int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_
 
 int kw_part_write(const struct kw_partition *p, uint32_t unit, const void *buf, uint32_t count)
 {
-    const struct kw_device *dev = kw_storage[p->storage];
-    int r = p->flags & KW_PART_RO ? KW_EPERM : inside(p, &unit, count);
+    int r = inside(p, &unit, count, 1);
 
     if (r != KW_OK)
         return r;
+    const struct kw_device *dev = kw_storage[p->storage];
     switch (kw_storage_class[p->storage]) {
 #if KW_DT_CLASS_FLASH > 0
     case KW_CLASS_FLASH: return kw_flash_write(dev, unit, buf, count);
@@ -187,7 +200,7 @@ int kw_part_write(const struct kw_partition *p, uint32_t unit, const void *buf, 
 
 int kw_part_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
 {
-    int r = p->flags & KW_PART_RO ? KW_EPERM : inside(p, &unit, count);
+    int r = inside(p, &unit, count, 1);
 
     if (r != KW_OK)
         return r;
@@ -207,7 +220,7 @@ int kw_part_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
 
 int kw_part_sync(const struct kw_partition *p)
 {
-    int r = attached(p);
+    int r = attached(p, 0);
 
     if (r != KW_OK)
         return r;
@@ -227,7 +240,7 @@ int kw_part_sync(const struct kw_partition *p)
 
 int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g)
 {
-    int r = attached(p);
+    int r = attached(p, 0);
 
     if (r == KW_OK)
         r = device_geometry(p, g);
@@ -308,6 +321,9 @@ int kw_blockdev_from_partition(const struct kw_partition *p, struct kw_part_bloc
 {
     struct kw_storage_geometry g;
     uint32_t units, erase;
+
+    if (partition_index(p) == KW_DT_NUM_PARTITIONS || pb == NULL)
+        return KW_EINVAL;
     int r = device_geometry(p, &g);
 
     if (r != KW_OK)

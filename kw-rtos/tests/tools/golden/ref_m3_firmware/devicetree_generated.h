@@ -80,6 +80,37 @@ extern const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES];
 #define KW_DT_CLASS_HWLOCK   0
 #define KW_DT_CLASS_TEST     0
 
+/* Membership by object identity. Use side-effect-free local arguments. */
+#define KW_DT_RESOLVE(kind, s) KW_DT_RESOLVE_##kind(s)
+#define KW_DT_IS_NONE(d) ((d) == &kw_dev_pmic)
+#define KW_DT_RESOLVE_NONE(s) ((s) == 5u ? &kw_dev_pmic : NULL)
+#define KW_DT_IS_CLOCK(d) ((d) == &kw_dev_clkc)
+#define KW_DT_RESOLVE_CLOCK(s) ((s) == 1u ? &kw_dev_clkc : NULL)
+#define KW_DT_IS_TIMER(d) ((d) == &kw_dev_timer0)
+#define KW_DT_RESOLVE_TIMER(s) ((s) == 10u ? &kw_dev_timer0 : NULL)
+#define KW_DT_IS_SERIAL(d) ((d) == &kw_dev_uart0)
+#define KW_DT_RESOLVE_SERIAL(s) ((s) == 2u ? &kw_dev_uart0 : NULL)
+#define KW_DT_IS_I2C(d) ((d) == &kw_dev_i2c0)
+#define KW_DT_RESOLVE_I2C(s) ((s) == 4u ? &kw_dev_i2c0 : NULL)
+#define KW_DT_IS_SPI(d) ((d) == &kw_dev_spi0)
+#define KW_DT_RESOLVE_SPI(s) ((s) == 8u ? &kw_dev_spi0 : NULL)
+#define KW_DT_IS_SPMI(d) ((d) == &kw_dev_spmi0)
+#define KW_DT_RESOLVE_SPMI(s) ((s) == 11u ? &kw_dev_spmi0 : NULL)
+#define KW_DT_IS_DMA(d) ((d) == &kw_dev_dma0)
+#define KW_DT_RESOLVE_DMA(s) ((s) == 7u ? &kw_dev_dma0 : NULL)
+#define KW_DT_IS_MMC(d) ((d) == &kw_dev_emmc_dw)
+#define KW_DT_RESOLVE_MMC(s) ((s) == 6u ? &kw_dev_emmc_dw : NULL)
+#define KW_DT_IS_FLASH(d) ((d) == &kw_dev_nor0)
+#define KW_DT_RESOLVE_FLASH(s) ((s) == 9u ? &kw_dev_nor0 : NULL)
+#define KW_DT_IS_BLOCK(d) (0)
+#define KW_DT_RESOLVE_BLOCK(s) ((void)(s), NULL)
+#define KW_DT_IS_WATCHDOG(d) ((d) == &kw_dev_wdt0)
+#define KW_DT_RESOLVE_WATCHDOG(s) ((s) == 3u ? &kw_dev_wdt0 : NULL)
+#define KW_DT_IS_HWLOCK(d) (0)
+#define KW_DT_RESOLVE_HWLOCK(s) ((void)(s), NULL)
+#define KW_DT_IS_TEST(d) (0)
+#define KW_DT_RESOLVE_TEST(s) ((void)(s), NULL)
+
 /* Highest DMA channel that an enabled node names in its dmas property + 1. */
 #define KW_DT_DMA_SLOTS 4
 
@@ -91,16 +122,23 @@ extern const uint8_t kw_irq_prio[KW_DT_NUM_IRQS];
 /* Devices picked in /chosen. */
 #define KW_DT_CONSOLE (&kw_dev_uart0)
 
-/* Names for kw_dev_find() (from /aliases), sorted by name, and the class of each device. */
+/* Sorted /aliases and their zero-based indices in kw_devices[] and kw_dev_class[]. */
 #define KW_DT_NUM_DEVNAMES 6
-extern const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES];
-extern const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES];
+extern const char *const kw_devnames[KW_DT_NUM_DEVNAMES];
+extern const uint8_t kw_devname_index[KW_DT_NUM_DEVNAMES];
 #define KW_DT_ALIAS_I2C0  (&kw_dev_i2c0)
 #define KW_DT_ALIAS_MMC0  (&kw_dev_emmc_dw)
 #define KW_DT_ALIAS_NOR0  (&kw_dev_nor0)
 #define KW_DT_ALIAS_SPMI0 (&kw_dev_spmi0)
 #define KW_DT_ALIAS_UART0 (&kw_dev_uart0)
 #define KW_DT_ALIAS_WDT0  (&kw_dev_wdt0)
+/* Typed aliases for KW_HANDLE(name) in kw/typed.h. */
+#define KW_DT_HANDLE_I2C0  KW_MAKE_HANDLE(i2c, 4u)
+#define KW_DT_HANDLE_MMC0  KW_MAKE_HANDLE(mmc, 6u)
+#define KW_DT_HANDLE_NOR0  KW_MAKE_HANDLE(flash, 9u)
+#define KW_DT_HANDLE_SPMI0 KW_MAKE_HANDLE(spmi, 11u)
+#define KW_DT_HANDLE_UART0 KW_MAKE_HANDLE(serial, 2u)
+#define KW_DT_HANDLE_WDT0  KW_MAKE_HANDLE(watchdog, 3u)
 
 /* Devices that wait for a loadable driver, in probe order. */
 #define KW_DT_NUM_UNBOUND 1

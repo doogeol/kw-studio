@@ -6,11 +6,13 @@
 #include <devicetree_generated.h>
 #include <kw/guard.h>
 #include <kw/drivers/flash.h>
+#include <kw/typed.h>
 #include <kw/kw_fs.h>
 #include <kw/storage.h>
 #include "kw_sim_bus.h"
 #include "nor_chip_model.h"
 #include "spi_world.h"
+#include "../../../doc/examples/flash_read.c"
 
 const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware
@@ -66,10 +68,156 @@ static uint32_t count_of(const uint8_t *p, uint32_t len, uint8_t v)
 
 static void test_not_ready(void)
 {
+    CHECK(read_fixed(buf) == KW_ENODEV);
     CHECK(kw_part_read(b, 0, buf, 1) == KW_ENODEV && kw_part_geometry(b, &g) == KW_ENODEV && kw_part_geometry(ram, &g) == KW_ENODEV);
     CHECK(kw_blockdev_from_partition(b, &pb, 0) == KW_ENODEV);
     CHECK(kw_storage_attach() == KW_ENODEV);
     CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_nor0) && kw_dev_is_ready(&kw_dev_nor1) && kw_dev_is_ready(&kw_dev_ramdisk0));
+}
+
+/* Use the published app unchanged. Make both the chip and the byte offset observable.
+ * 문서의 앱을 그대로 실행한다. 어느 칩의 어느 오프셋에서 읽었는지 값으로 확인한다. */
+static void test_read_example(void)
+{
+    struct settings_reader reader = {0};
+    uint8_t saved[16], *data = array0 + 0x1000u;
+    kw_flash_t flash = KW_HANDLE(NOR0);
+    uint32_t i, held = 0u;
+    uint32_t refs = kw_dev_nor0.state->refs, other = kw_dev_nor1.state->refs;
+
+    memcpy(saved, data, sizeof saved);
+    for (i = 0; i < sizeof saved; i++)
+        data[i] = (uint8_t)(0x40u + i);
+    memset(buf, 0xa5, 17u);
+    _Static_assert(sizeof(struct settings_reader) == 1u, "one-byte reader");
+    CHECK(settings_select(NULL, "nor0") == KW_EINVAL);
+    CHECK(read16(reader.flash, buf) == KW_ENODEV);
+    CHECK(settings_select(&reader, "nor0") == KW_OK && kw_dev_nor0.state->refs == refs);
+    CHECK(read16(reader.flash, buf) == KW_OK && memcmp(buf, data, 16u) == 0 && buf[16] == 0xa5u);
+    CHECK(read16(reader.flash, buf) == KW_OK && kw_dev_nor0.state->refs == refs);
+    memset(buf, 0xa5, 17u);
+    CHECK(settings_select(&reader, "nor1") == KW_ENODEV && reader.flash.slot == 0u);
+    CHECK(read16(reader.flash, buf) == KW_ENODEV && count_of(buf, 17u, 0xa5) == 17u);
+    CHECK(settings_select(&reader, "nor0") == KW_OK && settings_select(&reader, NULL) == KW_ENODEV);
+    CHECK(read16(reader.flash, buf) == KW_ENODEV && count_of(buf, 17u, 0xa5) == 17u);
+    CHECK(settings_select(&reader, "nor0") == KW_OK && settings_select(&reader, "ram0") == KW_ENODEV);
+    CHECK(read16(reader.flash, buf) == KW_ENODEV && count_of(buf, 17u, 0xa5) == 17u);
+    CHECK(kw_dev_nor0.state->refs == refs && kw_dev_nor1.state->refs == other);
+    CHECK(read_named(NULL, buf) == KW_ENODEV && read_named("", buf) == KW_ENODEV);
+    CHECK(read_named("missing", buf) == KW_ENODEV && read_named("ram0", buf) == KW_ENODEV);
+    CHECK(read16((kw_flash_t){ KW_HANDLE(RAM0).slot }, buf) == KW_ENODEV);
+    CHECK(read16((kw_flash_t){ UINT8_MAX }, buf) == KW_ENODEV);
+    CHECK(read_only_nor0("nor1", buf) == KW_ENODEV && count_of(buf, 17u, 0xa5) == 17u);
+    CHECK(read_named("nor1", buf) == KW_OK && memcmp(buf, array1 + 0x1000u, 16u) == 0);
+    CHECK(read_fixed(buf) == KW_OK && memcmp(buf, data, 16u) == 0 && buf[16] == 0xa5u);
+    CHECK(read_named("nor0", NULL) == KW_EINVAL && kw_dev_nor0.state->refs == refs);
+    CHECK(kw_dev_nor1.state->refs == other);
+
+    /* Reach the limit through the API. A failed get must never put another caller's reference.
+     * API로 참조 수를 채운다. 획득에 실패한 호출이 다른 호출자의 참조를 반납하면 안 된다. */
+    while (held < UINT8_MAX && kw_dev_get(flash) == KW_OK)
+        held++;
+    memset(buf, 0xa5, 17u);
+    CHECK(refs + held == UINT8_MAX && read_only_nor0("nor0", buf) == KW_EBUSY);
+    CHECK(kw_dev_nor0.state->refs == UINT8_MAX && count_of(buf, 17u, 0xa5) == 17u);
+    for (; held != 0u; held--)
+        kw_dev_put(flash);
+    CHECK(read_only_nor0("nor0", buf) == KW_OK && memcmp(buf, data, 16u) == 0 && buf[16] == 0xa5u);
+    CHECK(kw_dev_nor0.state->refs == refs && kw_dev_nor1.state->refs == other);
+    memcpy(data, saved, sizeof saved);
+}
+
+/* No wrong-class or foreign object may reach a method, even through the raw ABI.
+ * 기존 포인터 API에서도 다른 종류의 장치 또는 등록되지 않은 객체로 드라이버를 호출할 수 없다. */
+static void test_device_types(void)
+{
+    struct kw_device copy_dev = kw_dev_nor0;
+    struct kw_partition copy_part = *b;
+    const struct kw_device *bad[] = { NULL, &kw_dev_ramdisk0, &kw_dev_spi0, &copy_dev };
+    kw_flash_t flash = KW_HANDLE(NOR0);
+    kw_flash_t dynamic = kw_flash_find("nor0");
+    kw_flash_t selected[] = { flash, KW_HANDLE(NOR1) };
+    const struct kw_spi_config cfg = { .hz = 1000000u, .bits = 8u };
+    const struct kw_spi_buf tx = { .tx = buf, .len = 1u };
+    const struct kw_spi_mem_op op = { 0 };
+    kw_block_t disk = KW_HANDLE(RAM0);
+    int (*raw)(const struct kw_device *, uint32_t, void *, uint32_t) = kw_flash_read;
+    uint32_t i;
+
+    _Static_assert(sizeof(kw_flash_t[16]) == 16u, "compact flash handles");
+    CHECK(kw_dev_get(flash) == KW_OK);
+    CHECK(kw_flash_read(flash, 0, buf, 1) == KW_OK && buf[0] == array0[0]);
+    CHECK(kw_flash_read(dynamic, 0, buf, 1) == KW_OK && buf[0] == array0[0]);
+    i = 0;
+    CHECK(kw_flash_read(selected[i++], 0, buf, 1) == KW_OK && i == 1u);
+    kw_dev_put(flash);
+    CHECK(kw_dev_resolve_slot(flash.slot, KW_CLASS_FLASH) == &kw_dev_nor0);
+    CHECK(kw_dev_resolve_slot(flash.slot, KW_CLASS_SPI) == NULL);
+    CHECK(kw_dev_resolve_slot(0u, KW_CLASS_FLASH) == NULL);
+    CHECK(kw_dev_resolve_slot(256u + flash.slot, KW_CLASS_FLASH) == NULL);
+    CHECK(kw_dev_resolve_slot(UINT32_MAX, KW_CLASS_FLASH) == NULL);
+    CHECK(kw_block_read(disk, 0, buf, 1) == KW_OK);
+    /* Three disks use the shared resolver. The object must still be the exact one selected.
+     * 공통 검색 경로에서도 장치 세 개 중 선택한 장치에만 접근한다. */
+    kw_block_t first = kw_block_find("ram1"), second = kw_block_find("ram2");
+    CHECK(kw_block_unwrap(first) == &kw_dev_ramdisk1 && kw_block_unwrap(second) == &kw_dev_ramdisk2);
+    CHECK(kw_block_bind(first, &kw_dev_ramdisk2).slot == 0u);
+    CHECK(kw_block_bind(second, &kw_dev_ramdisk2).slot == KW_HANDLE(RAM2).slot);
+    memset(buf, 0xa5, 512u);
+    CHECK(kw_block_write(first, 0, buf, 1) == KW_OK);
+    memset(buf, 0x5a, 512u);
+    CHECK(kw_block_write(second, 0, buf, 1) == KW_OK);
+    CHECK(kw_block_read(KW_HANDLE(RAM1), 0, buf, 1) == KW_OK && count_of(buf, 512u, 0xa5) == 512u);
+    CHECK(kw_block_read(KW_HANDLE(RAM2), 0, buf, 1) == KW_OK && count_of(buf, 512u, 0x5a) == 512u);
+    CHECK(kw_flash_find("ram0").slot == 0u && kw_flash_find(NULL).slot == 0u);
+    CHECK(kw_flash_find("missing").slot == 0u && kw_flash_find("nor1").slot == KW_HANDLE(NOR1).slot);
+    CHECK(kw_flash_bind(flash, kw_dev_find("nor0")).slot == flash.slot);
+    CHECK(kw_flash_bind(flash, kw_dev_find("nor1")).slot == 0u);
+    CHECK(kw_dev_get(NULL) == KW_EINVAL && kw_dev_get(&copy_dev) == KW_EINVAL);
+    kw_dev_put(NULL);
+    kw_dev_put(&copy_dev);
+
+    buf[0] = 0x5a;
+    CHECK(kw_flash_read(kw_flash_bind(flash, &kw_dev_nor1), 0, buf, 1) == KW_EINVAL);
+    CHECK(kw_block_read(&kw_dev_nor0, 0, buf, 1) == KW_EINVAL);
+    CHECK(kw_spi_lock(&kw_dev_nor0) == KW_EINVAL);
+    kw_spi_unlock(&kw_dev_nor0);
+    CHECK(kw_spi_transfer(&copy_dev, &cfg, &tx, 1u) == KW_EINVAL);
+    CHECK(kw_spi_transfer_held(&kw_dev_nor0, &cfg, &tx, 1u) == KW_EINVAL);
+    CHECK(kw_spi_mem(&copy_dev, &cfg, &op) == KW_EINVAL);
+    CHECK(kw_spi_mem_held(NULL, &cfg, &op) == KW_EINVAL);
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK(raw(bad[i], 0, buf, 1) == KW_EINVAL);
+        CHECK(kw_flash_write(bad[i], 0, buf, 1) == KW_EINVAL);
+        CHECK(kw_flash_erase(bad[i], 0, 0x1000) == KW_EINVAL);
+        CHECK(kw_flash_geometry(bad[i], &g) == KW_EINVAL);
+    }
+    for (i = 0; i <= UINT8_MAX; i++) {
+        kw_flash_t forged = { (uint8_t)i };
+        kw_block_t block = { (uint8_t)i };
+
+        if (i != disk.slot && i != first.slot && i != second.slot) {
+            CHECK(kw_block_unwrap(block) == NULL);
+            CHECK(kw_block_read(block, 0, buf, 1) == KW_EINVAL);
+        }
+        if (i == KW_HANDLE(NOR0).slot || i == KW_HANDLE(NOR1).slot)
+            continue;
+        CHECK(kw_dev_get(forged) == KW_EINVAL);
+        CHECK(kw_dev_resolve_slot(i, KW_CLASS_FLASH) == NULL);
+        CHECK(!kw_dev_is_ready(forged));
+        CHECK(kw_dev_state(forged) == KW_DEV_UNBOUND && kw_dev_error(forged) == KW_EINVAL);
+        CHECK(kw_flash_read(forged, 0, buf, 1) == KW_EINVAL);
+        CHECK(kw_flash_write(forged, 0, buf, 1) == KW_EINVAL);
+    }
+    copy_part.storage = 255;
+    CHECK(kw_part_read(&copy_part, 0, buf, 1) == KW_EINVAL);
+    CHECK(kw_part_read(NULL, 0, buf, 1) == KW_EINVAL);
+    CHECK(kw_blockdev_from_partition(&copy_part, &pb, 0) == KW_EINVAL);
+    CHECK(kw_blockdev_from_partition(NULL, &pb, 0) == KW_EINVAL);
+    CHECK(kw_part_write(NULL, 0, buf, 1) == KW_EINVAL);
+    CHECK(kw_part_erase(NULL, 0, 1) == KW_EINVAL);
+    CHECK(kw_part_sync(&copy_part) == KW_EINVAL && kw_part_geometry(&copy_part, &g) == KW_EINVAL);
+    CHECK(buf[0] == 0x5a);
 }
 
 static void test_find(void)
@@ -408,6 +556,8 @@ static void test_clean(void)
 
 KW_TESTS_BEGIN
     KW_TEST(test_not_ready)
+    KW_TEST(test_read_example)
+    KW_TEST(test_device_types)
     KW_TEST(test_find)
     KW_TEST(test_attach)
     KW_TEST(test_window)

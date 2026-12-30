@@ -171,18 +171,22 @@ KW_THIN uint32_t kw_wdt_status(const struct kw_device *dev);
 #ifndef KW_MODULE_BUILD
 KW_THIN int kw_wdt_start(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(WATCHDOG, dev);
     return KW_API(dev, struct kw_watchdog_ops)->start(dev);
 }
 KW_THIN int kw_wdt_feed(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(WATCHDOG, dev);
     return KW_API(dev, struct kw_watchdog_ops)->feed(dev);
 }
 KW_THIN int kw_wdt_set_timeout(const struct kw_device *dev, uint32_t ms)
 {
+    KW_DEVICE_REQUIRE(WATCHDOG, dev);
     return KW_API(dev, struct kw_watchdog_ops)->set_timeout(dev, ms);
 }
 KW_THIN int kw_wdt_stop(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(WATCHDOG, dev);
 #if KW_CFG_WDT_NOWAYOUT                 /* here and so in the real function, too: no module can stop it either
                                          * 여기와 실제 함수에 모두 적용하므로 모듈도 멈출 수 없다. */
     (void)dev;
@@ -195,18 +199,24 @@ KW_THIN int kw_wdt_stop(const struct kw_device *dev)
 }
 KW_THIN uint32_t kw_wdt_get_timeout(const struct kw_device *dev)
 {
+    if (!KW_DEVICE_IS(WATCHDOG, dev))
+        return 0u;
     const struct kw_watchdog_ops *ops = KW_API(dev, struct kw_watchdog_ops);
 
     return ops->get_timeout != NULL ? ops->get_timeout(dev) : 0u;
 }
 KW_THIN uint32_t kw_wdt_time_left(const struct kw_device *dev)
 {
+    if (!KW_DEVICE_IS(WATCHDOG, dev))
+        return 0u;
     const struct kw_watchdog_ops *ops = KW_API(dev, struct kw_watchdog_ops);
 
     return ops->time_left != NULL ? ops->time_left(dev) : 0u;
 }
 KW_THIN uint32_t kw_wdt_status(const struct kw_device *dev)
 {
+    if (!KW_DEVICE_IS(WATCHDOG, dev))
+        return 0u;
     const struct kw_watchdog_ops *ops = KW_API(dev, struct kw_watchdog_ops);
 
     return ops->status != NULL ? ops->status(dev) : 0u;

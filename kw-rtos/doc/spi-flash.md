@@ -18,28 +18,67 @@
 
 ## 프로그램에서 쓰기
 
-펌웨어 안의 코드, 드라이버 모듈, 프로그램이 같은 소스를 쓴다.
+[앱에 포함해 빌드하는 예제](examples/flash_read.c)는 `ref_m3` 보드의 NOR에서 바이트 오프셋 `0x1000`부터 16바이트를 읽는다. `buf`에는 쓸 수 있는 16바이트 이상의 버퍼를 전달한다. 다음 두 함수는 펌웨어와 모듈에서 모두 쓸 수 있다.
 
 ```c
-#include <kw/drivers/flash.h>
+#include <kw/typed.h>
 
-int demo(void)
+static int read16(const kw_flash_t flash, uint8_t buf[16])
 {
-    const struct kw_device *nor = kw_dev_find("nor0");      /* 펌웨어 안에서는 KW_DT_ALIAS_NOR0 */
-    struct kw_flash_info fi;
-    uint8_t buf[256];
-    int r;
+    const struct kw_device *const dev = kw_flash_unwrap(flash);
+    int rc;
 
-    if (nor == NULL || kw_flash_info(nor, &fi) != KW_OK)
+    if (dev == NULL)
         return KW_ENODEV;
-    r = kw_flash_read(nor, 0x3F0000, buf, sizeof buf);      /* 물리 주소 */
-    if (r == KW_OK)
-        r = kw_flash_erase(nor, 0x3F0000, 0x10000);         /* 64 KiB 명령 하나 */
-    if (r == KW_OK)
-        r = kw_flash_write(nor, 0x3F00F0, buf, sizeof buf); /* 페이지 경계에서 나누는 것은 드라이버가 한다 */
-    return r;
+    rc = kw_dev_get(dev);
+    if (rc != KW_OK)
+        return rc;
+    rc = kw_flash_read(flash, 0x1000u, buf, 16u);
+    kw_dev_put(dev);
+    return rc;
+}
+
+/* Built-in apps and modules. Names of other classes return KW_ENODEV.
+ * 펌웨어에 포함된 앱과 동적 모듈 모두 쓸 수 있다. 다른 종류의 장치 이름에는 KW_ENODEV를 반환한다. */
+int read_named(const char *name, uint8_t buf[16])
+{
+    return read16(kw_flash_find(name), buf);
 }
 ```
+
+| 장치를 정하는 조건 | 같은 예제 파일에서 호출하는 방법 |
+|---|---|
+| 펌웨어에서 NOR0로 고정 | `read16(KW_HANDLE(NOR0), buf)` |
+| 펌웨어나 모듈에서 실행 중에 선택 | `read_named("nor0", buf)` |
+| 펌웨어에서 입력한 이름이 NOR0일 때만 허용 | `read16(kw_flash_bind(KW_HANDLE(NOR0), kw_dev_find(name)), buf)` |
+
+`read16(KW_HANDLE(UART0), buf)`는 컴파일할 수 없다. `read_named("uart0", buf)`는 `KW_ENODEV`를 반환한다. 보드에 플래시가 둘이면 두 이름 모두 `kw_flash_find()`를 통과하므로 한 장치만 허용할 때는 [대상 검사](drivers.md#클래스를-쓰는-법)를 사용한다.
+
+같은 장치를 여러 번 읽는다면 `kw_flash_t nor = kw_flash_find(name);`으로 얻은 핸들을 보관하고 `read16(nor, buf)`를 호출한다. 핸들만 보관해도 장치의 참조 수는 늘지 않는다. `read16()`은 검증한 포인터 하나로 참조를 얻고 반납한다. 읽기 자체가 실패해도 참조를 반납한다.
+
+#### NOR0를 한 번 확인하고 여러 번 읽기
+
+이름을 입력받지만 설정은 반드시 NOR0에서 읽어야 한다면, 펌웨어 초기화 때 다음 함수를 사용한다. `settings_reader`는 플래시 핸들 1바이트만 보관한다. 이름 문자열이나 참조를 계속 가지고 있을 필요가 없다.
+
+```c
+struct settings_reader {
+    kw_flash_t flash;
+};
+
+static inline int settings_select(struct settings_reader *reader, const char *name)
+{
+    if (reader == NULL)
+        return KW_EINVAL;
+    reader->flash = kw_flash_bind(KW_HANDLE(NOR0), kw_dev_find(name));
+    return reader->flash.slot != 0u ? KW_OK : KW_ENODEV;
+}
+```
+
+`struct settings_reader reader = {0};`로 시작해 `settings_select(&reader, name)`이 `KW_OK`를 반환하면 이후 `read16(reader.flash, buf)`를 반복 호출한다. 이름이 바뀌어 재선택에 실패하면 슬롯은 0이 된다. 이전 대상도 읽히지 않는다. 여러 스레드에서 공유하려면 시작 전에 선택을 끝내거나 재선택과 읽기를 같은 잠금으로 보호한다. 핸들을 저장 장치에 기록하지 않는다.
+
+### 쓰기 전 확인
+
+지우거나 쓰기 전에는 `struct kw_flash_info fi;`를 준비하고 `kw_flash_info(nor, &fi)`가 성공했는지 확인한다. 지울 구간에 보존할 데이터가 없는지 먼저 확인한다.
 
 - 쓰기는 지우지 않는다. 지우지 않은 곳에 쓰면 각 비트는 "옛 값 AND 새 값"이 된다. 지우기의 단위는 `fi.erase_min`이다.
 - 지우기는 그 주소에서 쓸 수 있는 가장 큰 명령(64 KiB, 32 KiB, 4 KiB, 칩에 따라 256바이트)을 고른다.

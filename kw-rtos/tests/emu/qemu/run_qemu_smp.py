@@ -85,6 +85,12 @@ def check_wiring(image):
                 raise ValueError(f'{image.name}: {MACHINE} console IRQ 0 on CPU 0, image uses IRQ {line} on CPU {cpu}')
 
 
+def qemu_for(image):
+    check_wiring(image)
+    return find_qemu(packet='KW_DT_IPI_IRQ_COUNT' in image.facts, frame='KW_DT_VSYNC_IRQ' in image.facts,
+                     vblank='KW_DT_VBLANK_REG_BASE' in image.facts)
+
+
 def command(qemu, image, stub, options, shift):
     facts = image.facts
     machine = (f'{MACHINE},code-ram-size={facts["KW_DT_CODE_RAM_SIZE"]},data-ram-size={facts["KW_DT_DATA_RAM_SIZE"]},'
@@ -268,12 +274,10 @@ def main(args):
         return 2
     image, bad = Image(args[0]), 0
     try:
-        check_wiring(image)
+        qemu = qemu_for(image)
     except ValueError as error:
         print(f'kwqemu: {error}', file=sys.stderr)
         return 1
-    qemu = find_qemu(packet='KW_DT_IPI_IRQ_COUNT' in image.facts, frame='KW_DT_VSYNC_IRQ' in image.facts,
-                     vblank='KW_DT_VBLANK_REG_BASE' in image.facts)
     with tempfile.TemporaryDirectory(prefix='kwqemu-') as folder:
         stub = make_stub(folder)
         if not options:

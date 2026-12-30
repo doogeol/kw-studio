@@ -24,7 +24,7 @@ struct kw_device;
 /**
  * \~english @brief Starts supervision: a kernel timer every period_ms milliseconds, 1..60000.
  *           wdt: the watchdog to start, and to feed while no client is late; NULL: supervision without one. KW_OK; KW_EINVAL: the
- *           period, or the time-out of wdt is known and below 3 periods; KW_EBUSY: started already; KW_EPERM: wdt is not NULL and
+ *           period, an invalid watchdog, or a known time-out below 3 periods; KW_EBUSY: started already; KW_EPERM: wdt is not NULL and
  *           this start is a trial whose watchdog runs (kw_wdt_trial_hold()), confirm first; else the result of kw_wdt_start(). At
  *           recovery level KW_RECOVERY_LAST the watchdog is not started; one that runs already is stopped, or fed if it cannot be
  *           stopped. The result is KW_OK all the same. A firmware whose loader may have armed the watchdog calls it in main(),
@@ -32,7 +32,7 @@ struct kw_device;
  *           timer runs once the kernel does.
  * \~korean  @brief period_ms밀리초(1..60000)마다 커널 타이머로 감시를 시작한다.
  *           wdt는 시작할 watchdog이며 늦은 클라이언트가 없을 때만 갱신한다. NULL이면 watchdog 없이 감시한다. 성공하면 KW_OK,
- *           주기가 잘못됐거나 알려진 wdt 타임아웃이 3주기 미만이면 KW_EINVAL, 이미 시작했으면 KW_EBUSY다. wdt가 NULL이 아니고
+ *           주기나 워치독이 잘못됐거나 알려진 wdt 타임아웃이 3주기 미만이면 KW_EINVAL, 이미 시작했으면 KW_EBUSY다. wdt가 NULL이 아니고
  *           시험 시작용 watchdog이 동작 중이면(kw_wdt_trial_hold()) KW_EPERM이므로 먼저 확정한다. 그 밖에는 kw_wdt_start() 결과를
  *           반환한다. KW_RECOVERY_LAST 수준에서는 watchdog을 시작하지 않는다. 이미 동작 중이면 중지하고 중지할 수 없으면
  *           갱신한다. 이때도 KW_OK다. 로더가 watchdog을 켰을 수 있는 펌웨어는 main()에서 kw_dev_init(0)과 kw_kernel_start()

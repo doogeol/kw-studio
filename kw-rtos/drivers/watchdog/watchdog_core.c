@@ -67,11 +67,12 @@ static void feeder(void *arg)
 
 int kw_wdt_service_start(const struct kw_device *dev, uint32_t period_ms, void *stack, uint32_t stack_size, uint8_t prio)
 {
+    KW_DEVICE_REQUIRE(WATCHDOG, dev);
     int r;
 
     if (kw_wdt_trial_hold())
         return KW_EPERM;
-    if (dev == NULL || period_ms == 0u || period_ms > 0x7FFFFFFFu / KW_CFG_TICK_HZ)
+    if (period_ms == 0u || period_ms > 0x7FFFFFFFu / KW_CFG_TICK_HZ)
         return KW_EINVAL;
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;

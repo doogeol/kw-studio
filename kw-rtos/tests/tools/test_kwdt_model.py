@@ -536,6 +536,15 @@ def generate(parts, swap=None, bindings=BINDINGS, **kw):
     return gen, emit(gen, 't.dts')
 
 
+def extra_clocks(count):
+    nodes = []
+    for n in range(count):
+        reg = 0x40002000 + 4096 * n
+        nodes.append(f'clk{n}: clock-controller@{reg:x} {{ compatible = "kw,placeholder-clkc"; '
+                     f'reg = <0x{reg:x} 0x1000>; #clock-cells = <1>; clocks = <&osc>; }};')
+    return ''.join(nodes)
+
+
 def board_message(parts, more=None, **kw):
     if more:
         r = with_bindings(more, lambda roots: generate(parts, bindings=load_bindings(roots, CLASSES), **kw))
@@ -725,7 +734,7 @@ class Boards(unittest.TestCase):
         f = generate((root, '', IPI % 'interrupts = <31 7>;'))[1]['devicetree_facts.h']
         d = dict(re.findall(r'#define (\w+) +(\S+)', f))
         self.assertEqual(d, {
-            'KW_DT_PLACEHOLDER': '1',
+            'KW_DT_HAS_REGISTRY': '1', 'KW_DT_PLACEHOLDER': '1',
             'KW_DT_CODE_RAM_BASE': '0x10000000', 'KW_DT_CODE_RAM_SIZE': '0x00020000', 'KW_DT_LOADER_RAM_SIZE': '0x00004000',
             'KW_DT_NUM_CPUS': '1', 'KW_DT_IRQ_LINES': '32', 'KW_DT_NUM_IRQS': '2', 'KW_DT_NUM_HW_IRQS': '0', 'KW_DT_IRQ_PRIO_BITS': '3', 'KW_DT_IRQ_PRIO_LEVELS': '8', 'KW_DT_IRQ_PRIO_MIN': '2',
             'KW_DT_IRQ_DEV_LEVELS': '1',
@@ -1341,8 +1350,12 @@ class Boards(unittest.TestCase):
 
         def values(text):
             c = make(text)[1]['devicetree_generated.c']
-            self.assertIn('    { "con", &kw_dev_uart0 },\n    { "zz", &kw_dev_uart0 },\n};', c)      # an alias may name another one
-                # 별칭이 다른 별칭을 가리킬 수 있다.
+            # One alias may name another. Both entries must resolve to the UART's registry index.
+            # 한 별칭이 다른 별칭을 가리켜도 둘 다 UART의 장치 목록 인덱스를 사용해야 한다.
+            self.assertIn('kw_devnames[KW_DT_NUM_DEVNAMES] = {\n    "con",\n    "zz",\n};', c)
+            devices = c[c.index('kw_devices[KW_DT_NUM_DEVICES] = {'):c.index('kw_dev_class[')]
+            uart = re.findall(r'^    &kw_dev_(\w+),', devices, re.M).index('uart0')
+            self.assertIn('kw_devname_index[KW_DT_NUM_DEVNAMES] = {\n    %d, %d,\n};' % (uart, uart), c)
             return dict(re.findall(r'\.(\w+) = (.*?),(?: +/\*.*)?\n', c[c.index('many_cfg = {'):c.index('many_state')]))
         self.assertEqual(values(node % ('', '')), {
             'res': '{ .base = 0x50000000u, .clk = { NULL, 0u } }', 'fifo': '0u', 'irq_clk': '{ NULL, 0u }', 'base': '0x50000000u',
@@ -1426,6 +1439,21 @@ class Boards(unittest.TestCase):
             self.assertRegex(outs['devicetree_generated.c'], r'NULL, +/\* 14 \*/\n};')
         with self.assertRaisesRegex(DtError, 'less urgent than the inter-processor'):
             generate(('', '', node % 7 + IPI % 'interrupts = <31 6>;'))
+
+    def test_class_membership_size(self):
+        """Only large classes share a registry walk. Smaller classes still use direct comparisons."""
+        def render(count):
+            extra = extra_clocks(count - 1)
+            out = generate(('', '', extra))[1]
+            return out['devicetree_generated.h'], out['devicetree_generated.c']
+
+        small, code = render(6)
+        self.assertNotIn('kw_dt_has_class', small + code)
+        for count in (7, 253):   # one more device, the UART
+            header, code = render(count)
+            self.assertIn('kw_dt_has_class((d), KW_CLASS_CLOCK)', header)
+            self.assertIn('#define KW_DT_IS_SERIAL(d) ((d) == &kw_dev_uart0)', header)
+            self.assertEqual(code.count('int kw_dt_has_class('), 1)
 
     def test_devices_of_a_class(self):
         def counts(**kw):

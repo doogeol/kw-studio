@@ -15,6 +15,7 @@
 #define KW_DT_IRQ_LINES       32           /* lines of the interrupt controller */
 #define KW_DT_NUM_IRQS        11           /* highest line used by this image + 1, without the IPI */
 #define KW_DT_NUM_HW_IRQS     0            /* lines of hardware without a driver, the IPI apart */
+#define KW_DT_HAS_REGISTRY    1            /* device class checks use this image, even if no driver is enabled */
 #define KW_DT_IRQ_PRIO_BITS   3            /* /soc/interrupt-controller@e000e100 */
 #define KW_DT_IRQ_PRIO_LEVELS 8            /* priorities 0 (most urgent) .. 7 */
 #define KW_DT_IRQ_PRIO_MIN    2            /* most urgent priority of a line of this image */

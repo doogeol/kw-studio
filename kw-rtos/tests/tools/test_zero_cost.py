@@ -166,7 +166,7 @@ class SpiGuard(BuildSystem):
         for image, limits in self.SIZES.items():
             symbols = [s for s in Elf(self.at('t', 'images', image, image + '.elf')).symbols if s.shndx]
             self.assertEqual({s.name for s in symbols} & self.NAMES, self.NAMES if image == 'with_flash' else set())
-            for pattern, limit in zip((r'kw_spi_(?!dma|flash)|spi_(check|entry|mem|is)', 'xspi_'), limits):
+            for pattern, limit in zip((r'kw_spi_(?!dma|flash)|spi_(check|entry|mem|is|lock_ready|ctlr_transfer)', 'xspi_'), limits):
                 size = sum(s.size for s in symbols if s.type == STT_FUNC and re.match(pattern, s.name))
                 with self.subTest(image=image, functions=pattern, size=size):
                     self.assertGreater(size, limit // 2)
@@ -179,11 +179,13 @@ class EmmcGuard(BuildSystem):
     IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_emmc.c'
     NAMES = {'kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_pass', 'kw_mmc_life', 'kw_mmc_hosts', 'mmc_doors', 'mmc_rules', 'mmc_switches'}
     # Bytes on ref_m3: functions and constants of mmc_core.c; the operations of the host; kw_dma_start(), on a
-    # board with a flash: what class DmaGuard is about is in it.
-    # ref_m3에서 mmc_core.c의 함수와 상수, 호스트 연산, 플래시가 있는 보드의 kw_dma_start()가 차지하는 바이트 수다. DmaGuard
-    # 클래스가 다루는 부분이 여기에 들어 있다.
+    # board with a flash. Count the validation helper even if the compiler specializes it.
+    # ref_m3에서 mmc_core.c의 함수와 상수, 호스트 연산, 플래시가 있는 보드의 kw_dma_start()가 차지하는 바이트 수다.
+    # 컴파일러가 검사 함수를 특수화한 경우에도 그 크기를 합산한다.
     SIZES = {'none': (0, 0, 480), 'dw': (1227, 744, 480), 'sdhci': (1227, 932, 480)}
-    PARTS = (r'kw_mmc_|mmc_(rules|switches|judge|row|enter|open|close)', r'(dw_mshc|dwcmshc)_(request|set_ios|hw_reset)$', '(kw_dma_start|dma_run)$')
+    PARTS = (r'kw_mmc_|mmc_(rules|switches|judge|row|enter|open|close)',
+             r'(dw_mshc|dwcmshc)_(request|set_ios|hw_reset)$',
+             r'(kw_dma_start|dma_run|dma_shape)(?:\.|$)')
 
     def test_size(self):
         os.makedirs(self.at('app'))

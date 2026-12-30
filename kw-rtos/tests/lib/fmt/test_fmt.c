@@ -106,6 +106,17 @@ static int print_piece(void *ctx, const char *buf, uint32_t len)
     return (int)len;                                            /* a positive result is no error / 양수 결과는 오류가 아니다. */
 }
 
+static int no_writer(const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = kw_vprint(NULL, NULL, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
 static int print_text(const char *fmt, ...)
 {
     va_list ap;
@@ -335,6 +346,7 @@ static void test_text_calls(void)
     size_t size;
     uint32_t i, n;
 
+    CHECK(no_writer("") == KW_EINVAL && no_writer("data") == KW_EINVAL);
     for (size = 0; size < 24; size++) {
         memset(have, GUARD, sizeof(have));
         memset(want, GUARD, sizeof(want));

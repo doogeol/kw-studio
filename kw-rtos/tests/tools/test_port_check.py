@@ -334,6 +334,16 @@ class Contract(ToolTest):
             self.assertTrue(hooks)
             self.assertEqual({h for h in hooks if h not in names and not h.startswith('KW_SOC_ERRATUM')}, set())
 
+    def test_continuous_cycle_counter(self):
+        """Only periodic Arm SysTick images may opt into the sleep-safe cycle count."""
+        item = self.items['soc.continuous_cyccnt']
+        self.assertIn(item['id'], kwport.may_be_absent(self.items))
+        self.assertEqual(item['name'], 'KW_SOC_CONTINUOUS_CYCCNT')
+        facts = {'arch': 'arm', 'KW_CFG_ARM_SYSTICK': '1', 'KW_CFG_TICK_FROM_SYSTIMER': '0', 'KW_CFG_TICKLESS': '0'}
+        self.assertTrue(kwport.holds(item['when'], facts))
+        for key, value in [('arch', 'riscv'), ('KW_CFG_ARM_SYSTICK', '0'), ('KW_CFG_TICK_FROM_SYSTIMER', '1'), ('KW_CFG_TICKLESS', '1')]:
+            self.assertFalse(kwport.holds(item['when'], {**facts, key: value}), key)
+
     def test_names_exist(self):
         """And the table names nothing that no header knows, no option and no devicetree name that there is not."""
         text = ''

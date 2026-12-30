@@ -47,6 +47,7 @@ int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, co
 
 int kw_emmc_read(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t count)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     int r = kw_emmc_begin(dev, area, block, buf, count, EMMC_OP_READ);
 
     if (r != KW_OK)
@@ -60,6 +61,7 @@ KW_EXPORT(mmc, kw_emmc_read);
 
 int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     uint32_t op = EMMC_OP_WRITE;
     int r = kw_emmc_begin(dev, area, block, buf, count, op);
 
@@ -78,6 +80,7 @@ KW_EXPORT(mmc, kw_emmc_write);
 #if KW_CFG_EMMC_RELIABLE
 int kw_emmc_write_reliable(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     int r = kw_emmc_begin(dev, area, block, buf, count, EMMC_OP_WRITE_REL);
 
     if (r != KW_OK)
@@ -94,6 +97,7 @@ KW_EXPORT(mmc, kw_emmc_write_reliable);
 
 int kw_emmc_sync(const struct kw_device *dev)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, dev, 0, EMMC_OP_READ);
 
     if (r != KW_OK)
@@ -106,6 +110,7 @@ KW_EXPORT(mmc, kw_emmc_sync);
 
 int kw_emmc_get_info(const struct kw_device *dev, struct kw_emmc_info *info)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     const struct kw_mmc_host *h = dev->data;
     const struct kw_emmc_card *c = &h->card;
     int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, info, 0, EMMC_OP_READ);
@@ -129,6 +134,7 @@ KW_EXPORT(mmc, kw_emmc_get_info);
 
 int kw_emmc_get_ext_csd(const struct kw_device *dev, void *buf)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     uint32_t left = KW_CFG_EMMC_RETRIES;
     /* As if it were block 0: a block long is what goes to buf.
      * 블록 0과 마찬가지로 buf에 블록 하나 분량을 넣는다. */
@@ -150,6 +156,7 @@ KW_EXPORT(mmc, kw_emmc_get_ext_csd);
 
 int kw_emmc_get_status(const struct kw_device *dev, uint32_t *status)
 {
+    KW_DEVICE_REQUIRE(MMC, dev);
     uint32_t left = KW_CFG_EMMC_RETRIES;
     int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, status, 0, EMMC_OP_READ);
 

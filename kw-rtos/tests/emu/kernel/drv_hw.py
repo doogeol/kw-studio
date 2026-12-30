@@ -50,7 +50,7 @@ class DrvHw:
         for name, result, *args in (
                 ('drv_hw_nor_peek', None, 'p', 'u', 'b', 'u'), ('drv_hw_nor_count', 'u', 'p', 'u'),
                 ('drv_hw_nor_remove', None, 'p'), ('drv_hw_wdt_expired', 'u', 'p'), ('drv_hw_wdt_feeds', 'u', 'p'),
-                ('drv_hw_gate_bit', 'u', 'u', 'u'), ('xuart_model_feed', 'u', 'p', 'b', 'u'),
+                ('drv_hw_timer_matches', 'u', 'p'), ('drv_hw_gate_bit', 'u', 'u', 'u'), ('xuart_model_feed', 'u', 'p', 'b', 'u'),
                 ('pl080_model_get', 'u', 'p', 'u'), ('xuart_model_room', 'u', 'p'), ('xuart_model_take', 'u', 'p', 'b', 'u'), ('clk_reg_model_get', 'u', 'p', 'u')):
             kind = {'p': ctypes.c_void_p, 'u': ctypes.c_uint32, 'b': ctypes.c_char_p, None: None}
             getattr(lib, name).argtypes, getattr(lib, name).restype = [kind[a] for a in args], kind[result]

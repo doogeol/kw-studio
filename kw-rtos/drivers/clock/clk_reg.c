@@ -78,8 +78,9 @@ static int clk_up(const struct kw_device *dev, uint32_t id, uint32_t own)
 
     if (n == 0u)
         return KW_EINVAL;
-    r = kw_clk_enable(in);              /* another controller: before the lock, so that no two locks are nested
-                                         * 다른 컨트롤러는 잠금을 두 개 중첩하지 않도록 잠그기 전에 처리한다. */
+    /* Fixed inputs need no call to the shared clock core. Request another controller before locking our own.
+     * 고정 입력은 공용 클록 코어를 호출하지 않는다. 다른 컨트롤러는 이 컨트롤러를 잠그기 전에 요청한다. */
+    r = in->dev != NULL ? kw_clk_enable(in) : KW_OK;
     if (r != KW_OK)
         return r;
     key = kw_drv_spin_lock(&d->lock);
@@ -92,7 +93,7 @@ static int clk_up(const struct kw_device *dev, uint32_t id, uint32_t own)
     if (r == KW_OK)
         d->own[id] = (uint8_t)(d->own[id] + own);       /* never above count[id] / count[id]를 넘지 않는다. */
     kw_drv_spin_unlock(&d->lock, key);
-    if (r != KW_OK)
+    if (r != KW_OK && in->dev != NULL)
         (void)kw_clk_disable(in);
     return r;
 }
@@ -125,7 +126,8 @@ static int clk_reg_disable(const struct kw_device *dev, uint32_t id)
         if (--d->count[chain[k]] == 0u)
             clk_gate(cfg, chain[k], 0u);
     kw_drv_spin_unlock(&d->lock, key);
-    (void)kw_clk_disable(in);
+    if (in->dev != NULL)
+        (void)kw_clk_disable(in);
     return KW_OK;
 }
 

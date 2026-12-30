@@ -10,6 +10,7 @@
 #define KW_TEST_SUP_SOURCE "../../../subsys/diag/kw_sup.c"
 #endif
 #include KW_TEST_SUP_SOURCE
+#include <kw/typed.h>
 
 /* ---- stand-ins -------------------------------------------------------------------------------------------
  * 대체 구현 */
@@ -92,6 +93,11 @@ static void test_arguments(void)
 {
     world(0);
     CHECK(kw_sup_register("early", 100) == KW_EINVAL);
+    /* An invalid handle must not opt into supervision without a watchdog.
+     * 잘못된 핸들이 워치독 없이 감시하겠다는 요청으로 바뀌어서는 안 된다. */
+    CHECK(kw_sup_start(kw_watchdog_find("missing"), 100) == KW_EINVAL);
+    CHECK(kw_sup_start((kw_watchdog_t){ 255u }, 100) == KW_EINVAL);
+    CHECK(kw_sup_start(&kw_dev_clkc, 100) == KW_EINVAL && sup.period_ms == 0u);
     CHECK(kw_sup_start(NULL, 0) == KW_EINVAL && kw_sup_start(NULL, 60001) == KW_EINVAL);
     CHECK(begin(NULL, 60000) == KW_OK && kw_sup_start(NULL, 100) == KW_EBUSY);
     world(0);

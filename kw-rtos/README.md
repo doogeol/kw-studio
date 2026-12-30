@@ -540,6 +540,12 @@ kw_shell_register(&led);
 
 **주의**: 쉘에는 인증이 없다. `kill`, `insmod`를 누구나 쓸 수 있으므로 양산 제품의 외부 포트에 그대로 노출하면 안 된다.
 
+## 앱에서 플래시 읽기
+
+[`flash_read.c`](doc/examples/flash_read.c)의 `read_fixed(buf)`는 `ref_m3` 보드의 NOR0에서 오프셋 `0x1000`부터 16바이트를 읽는다. 장치를 이름으로 고를 때는 `read_named(name, buf)`를 쓴다. 이름이 반드시 NOR0를 가리켜야 한다면 `read_only_nor0(name, buf)`를 쓴다. 세 함수는 이 예제에서 정의한다.
+
+[`<kw/typed.h>` 사용법](doc/spi-flash.md#프로그램에서-쓰기)에서는 잘못된 장치 종류를 컴파일할 때와 실행할 때 각각 어떻게 거부하는지 설명한다. [클래스별 핸들](doc/drivers.md#클래스를-쓰는-법)은 하나에 1바이트이며 현재 펌웨어에서만 유효하다.
+
 ## 파일 시스템 (littlefs)
 
 SPI 플래시 등에 파일을 저장한다. 파일 시스템 본체는 [littlefs](https://github.com/littlefs-project/littlefs) v2.11.3을 `third_party/littlefs`에 그대로 넣었고 (BSD-3-Clause, 수정 없음), kw-rtos 쪽은 연결 계층이다 (`kw/kw_fs.h`).

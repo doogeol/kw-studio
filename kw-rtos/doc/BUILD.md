@@ -125,7 +125,7 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `KW_CFG_<X>`, `<이미지>_KW_CFG_<X>` | 없음 | 설정 옵션 |
 | `CMAKE_C_FLAGS` | 없음 | C와 어셈블리에 더할 플래그. 옵션(`KW_CFG_`)은 안 된다 |
 | `KW_CROSS_BOARD` | `ref_m3` | 호스트 트리: `arm`, `modules`, `test-modules-unicorn`, `export-report`의 보드 |
-| `KW_TEST_LOCK` | 없음 | 호스트 트리: 테스트를 하나씩 돌리는 데 쓰는 잠금 파일 |
+| `KW_TEST_LOCK` | 없음 | 호스트 시험에 공통으로 쓰는 잠금 파일. CMake에서 지정하지 않으면 실행 시 같은 이름의 환경 변수로 절대 경로를 줄 수 있다. 모든 터미널에서 같은 파일을 지정한다. |
 
 ## kw 명령
 

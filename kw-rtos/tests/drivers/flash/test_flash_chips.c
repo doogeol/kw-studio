@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <kw/drivers/flash.h>
 #include <kw/guard.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"

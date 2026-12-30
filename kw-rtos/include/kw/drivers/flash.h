@@ -658,84 +658,99 @@ KW_THIN int kw_flash_cmd(const struct kw_device *dev, const struct kw_flash_cmd 
  */
 KW_THIN int kw_flash_read(const struct kw_device *dev, uint32_t off, void *buf, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     return KW_API(dev, struct kw_flash_ops)->read(dev, off, buf, len);
 }
 KW_THIN int kw_flash_geometry(const struct kw_device *dev, struct kw_storage_geometry *g)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     return KW_API(dev, struct kw_flash_ops)->geometry(dev, g);
 }
 KW_THIN int kw_flash_info(const struct kw_device *dev, struct kw_flash_info *fi)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     return KW_API(dev, struct kw_flash_ops)->info(dev, fi);
 }
 KW_THIN int kw_flash_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->write != NULL ? ops->write(dev, off, buf, len) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_erase(const struct kw_device *dev, uint32_t off, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->erase != NULL ? ops->erase(dev, off, len) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_protect(const struct kw_device *dev, struct kw_flash_range *r, uint32_t how)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->protect != NULL ? ops->protect(dev, r, how) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_protection(const struct kw_device *dev, struct kw_flash_prot *p)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->protection != NULL ? ops->protection(dev, p) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_sreg(const struct kw_device *dev, uint32_t reg, uint32_t mask_val, uint8_t *now)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->sreg != NULL ? ops->sreg(dev, reg, mask_val, now) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_seal(const struct kw_device *dev, uint32_t what, uint32_t key)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->seal != NULL ? ops->seal(dev, what, key) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_sec_read(const struct kw_device *dev, uint32_t off, void *buf, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->sec_read != NULL ? ops->sec_read(dev, off, buf, len) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_sec_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->sec_write != NULL ? ops->sec_write(dev, off, buf, len) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_sec_erase(const struct kw_device *dev, uint32_t off, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->sec_erase != NULL ? ops->sec_erase(dev, off, len) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_sec_unlock(const struct kw_device *dev, uint32_t reg, uint32_t key)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->sec_unlock != NULL ? ops->sec_unlock(dev, reg, key) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_uid(const struct kw_device *dev, uint8_t *buf, uint32_t len)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->uid != NULL ? ops->uid(dev, buf, len) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_cmd(const struct kw_device *dev, const struct kw_flash_cmd *c)
 {
+    KW_DEVICE_REQUIRE(FLASH, dev);
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->cmd != NULL ? ops->cmd(dev, c) : KW_ENOTSUP;

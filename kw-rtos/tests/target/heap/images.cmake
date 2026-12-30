@@ -14,12 +14,18 @@ foreach(tlsf 0 1)
   kw_add_image(kern_malloc_${engine} COMPONENTS ${components} libgcc module SOURCES ../heap/malloc.c ../heap/heap_app.c
     CONFIG KW_CFG_SYS_HEAP=1 KW_CFG_HEAP_TLSF=${tlsf} KW_CFG_MODULES=1 KW_CFG_DRIVER_MODEL=0
     PIN ${KW_PINS_ONE_CORE} EXPORTS ALL)
+  get_property(image_dir GLOBAL PROPERTY KW_SET_kern_malloc_${engine}_DIR)
   foreach(module heap_drv heap_app)
     kw_add_module(${module}_${engine} FIRMWARE kern_malloc_${engine} SOURCES ../heap/${module}.c)
     add_dependencies(kern_malloc_${engine} ${module}_${engine})     # the program reads the file while it runs
         # 실행 중에 프로그램이 파일을 읽는다
-    get_target_property(file_${module} ${module}_${engine} KW_MODULE_FILE)
+    get_target_property(kwm ${module}_${engine} KW_MODULE_FILE)
+    get_filename_component(file_${module} "${kwm}" NAME)
+    file(RELATIVE_PATH path_${module} "${image_dir}" "${kwm}")
   endforeach()
+  # Only basenames go into the firmware. The runners stage these two files in a private directory.
+  # 펌웨어에는 파일 이름만 넣고 실행기가 두 모듈을 실행별 임시 폴더에 복사한다.
+  file(GENERATE OUTPUT "${image_dir}/qemu-modules.txt" CONTENT "${path_heap_drv}\n${path_heap_app}\n")
   qemu_defines(kern_malloc_${engine} "DRIVER_FILE=\"${file_heap_drv}\"" "PROGRAM_FILE=\"${file_heap_app}\"")
   qemu_test(kern_malloc_${engine} kern_malloc_${engine} shift=5,6 expect=failed_at:0,loaded:4,heap_bytes:+)
 endforeach()

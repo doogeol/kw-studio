@@ -3,6 +3,13 @@
 #include <kw/drivers/clock.h>
 #include <kw/kw_export.h>
 
+#if defined(KW_DT_CLASS_CLOCK) && KW_DT_CLASS_CLOCK > 0
+extern inline __typeof__(kw_clk_enable) kw_clk_enable;
+extern inline __typeof__(kw_clk_disable) kw_clk_disable;
+extern inline __typeof__(kw_clk_get_rate) kw_clk_get_rate;
+extern inline __typeof__(kw_clk_set_rate) kw_clk_set_rate;
+#endif
+
 #if KW_CFG_DRIVER_MODULES
 /* A function of its own, so that its export key covers struct kw_clock_ops.
  * 내보내기 키에 struct kw_clock_ops를 포함하도록 함수를 따로 둔다. */
