@@ -9,6 +9,13 @@
 #include <kw/kw_trig.h>
 #include <kw/kw_work.h>
 
+/* The QEMU SMP board reserves the vsync label for a pair of physical frame timers.
+ * QEMU SMP 보드에서 vsync 라벨은 프레임 타이머 한 쌍을 선택한다. */
+#ifdef KW_DT_DOC_VSYNC_IRQ
+#define KW_DT_VSYNC_IRQ KW_DT_DOC_VSYNC_IRQ
+#define KW_DT_VSYNC_IRQ_PRIO KW_DT_DOC_VSYNC_IRQ_PRIO
+#endif
+
 /* What the functions of the page have to do is their name. All of them run in handlers of one core.
  * 페이지의 각 함수 이름이 할 일을 나타낸다. 모두 한 코어의 핸들러에서 실행한다. */
 static const char *row[8];

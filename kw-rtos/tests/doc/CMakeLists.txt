@@ -21,6 +21,9 @@ if(NOT KW_ARCH STREQUAL "sim" AND NOT "emu_m0" IN_LIST KW_SOC_CHAIN AND NOT "mps
                                                      # ref_m3에서는 페이지에 바이트 수가 나오는 이미지만 쓴다.
 endif()
 set(KW_DOC_BASE kernel work arch arch_kernel arch_common soc fmt)
+if(KW_RUNNER_RUN MATCHES "run_qemu_smp[.]py")
+  set(KW_DOC_QEMU_SMP ON)
+endif()
 function(kw_doc_snippet name)
   cmake_parse_arguments(A "HOST_ONLY" "CORES" "CONFIG;COMPONENTS;SOURCES;DT_OVERLAYS" ${ARGN})
   set(sources ${CMAKE_CURRENT_SOURCE_DIR}/snip/${name}.c ${CMAKE_CURRENT_SOURCE_DIR}/doc_snip.c ${A_SOURCES})
@@ -74,7 +77,12 @@ function(kw_doc_snippet name)
   foreach(target ${targets})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   endforeach()
-  if(machine)
+  if(KW_DOC_QEMU_SMP)
+    # A packet IPI image needs the QEMU mailbox even though its base SoC also runs on kwemu.
+    # 기반 SoC는 kwemu에서도 실행되지만 패킷 IPI를 사용하는 이미지에는 QEMU 메일박스가 필요하다.
+    add_test(NAME doc.${name} COMMAND ${run} --qemu-smp ${KW_DOC_STUB} $<TARGET_FILE:${image}.elf>)
+    set_tests_properties(doc.${name} PROPERTIES LABELS qemu TIMEOUT 600 RUN_SERIAL ON RESOURCE_LOCK kw_qemu)
+  elseif(machine)
     find_program(KW_QEMU_ARM qemu-system-arm)
     if(KW_QEMU_ARM)
       add_test(NAME doc.${name} COMMAND ${run} --qemu ${machine} $<TARGET_FILE:${image}.elf>)

@@ -101,4 +101,7 @@ for name in deadline planted_deadline pressure_icount policy_icount urgent_icoun
             vblank_recover vblank_recover_mt routes_icount irq_shell fan fan_mt cost; do
     grep -E "qemu[.]smp_$name +[.]+ +Passed" build/qemu16.log
 done
+for name in sem irq locks trig; do
+    grep -E "doc[.]$name +[.]+ +Passed" build/qemu16.log
+done
 grep -F '100% tests passed' build/qemu16.log

@@ -196,6 +196,15 @@ python3 -B tests/emu/qemu/check_smp_vectors.py build/qemu_m3_c16/images
 | `smp_planted_no_lock` | 스핀락을 생략한 이미지가 카운터 오류를 보고하는지 확인한다 |
 | `smp_planted` | 정상 소프트웨어 잠금을 먼저 실행하고, 배리어·작은 번호 검사·큰 번호 대기 중 하나씩 생략한 세 가지 구현에서 실제 동시 진입을 확인한다 |
 | `smp_demo_*` | 예제가 콘솔에 샘플을 계속 출력한다 |
+| `doc.*` | 문서 예제 23개가 종료 코드 0과 함께 각 페이지에서 보여 주는 출력 전체를 생성하는지 확인한다 |
+
+이 보드에서 `check-qemu`는 SMP 시험 61개와 문서 예제 23개를 함께 실행한다. 패킷 IPI를 쓰는 예제는 같은 계열의 일반 에뮬레이터에서 메일박스에 접근할 수 없으므로 `kw-emu-m3`에서 실행한다. 전체 빌드 후 예제만 확인하려면 다음 명령을 쓴다.
+
+```sh
+ctest --test-dir build/qemu_m3_c16 -L '^qemu$' -R '^doc[.]' --no-tests=error --output-on-failure -j1
+```
+
+`doc.trig`는 CPU 0의 IRQ 16과 32에 소프트웨어로 인터럽트를 요청해 트리거의 순서를 검사한다. 프레임 타이머의 하드웨어 IRQ 3과 11은 `smp_vsync*`와 `smp_vblank*`가 검사한다.
 
 `smp_planted`는 임시 빌드에만 [소유자 검사](../tests/target/qemu_smp/watch_swlock.c)를 넣는다. 진입할 때 이미 소유자가 있으면 `0xf061`, 잠금을 풀기 전에 소유자가 바뀌었으면 `0xf062`다. 종료 코드와 해당 CPU가 RAM에 남긴 단계·소유자 값이 모두 맞아야 결함을 검출한 것으로 센다. 시간 초과와 QEMU 실행 오류는 시험 실패다. 실제 펌웨어에는 이 검사에 드는 RAM과 명령이 추가되지 않는다.
 

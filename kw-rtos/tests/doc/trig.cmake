@@ -3,6 +3,8 @@
 set(chip ${KW_ROOT}/samples/trig_vsync/sim.overlay.dts)
 if("mps2" IN_LIST KW_SOC_CHAIN)
   set(chip ${KW_ROOT}/samples/trig_vsync/mps2.overlay.dts)
+elseif(KW_DOC_QEMU_SMP)
+  set(chip ${CMAKE_CURRENT_SOURCE_DIR}/snip/trig.qemu.overlay.dts)
 elseif("emu_m0" IN_LIST KW_SOC_CHAIN)
   set(chip ${CMAKE_CURRENT_SOURCE_DIR}/snip/trig.emu.overlay.dts)
 endif()

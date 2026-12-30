@@ -1,0 +1,18 @@
+/* The example pends both lines in software on CPU 0. It never starts a timer. Leave the hardware VSYNC and capture
+ * lines of kw-emu-m3 free.
+ * 예제가 소프트웨어로 CPU 0의 두 라인에 인터럽트를 요청한다. 타이머를 시작하지 않으며 kw-emu-m3의 하드웨어 VSYNC와
+ * 캡처 라인은 쓰지 않는다. */
+/ {
+	soc {
+		doc_vsync: timer@40011000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40011000 0x1000>;
+			interrupts = <16 1>;
+		};
+
+		trig_soft: trig-soft {
+			compatible = "kw,trig-soft";
+			interrupts = <32 3>;
+		};
+	};
+};
