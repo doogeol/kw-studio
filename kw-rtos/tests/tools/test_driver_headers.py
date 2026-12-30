@@ -105,8 +105,10 @@ class Compile(ToolTest):
         return found
 
     def sizes(self, obj):
+        # Keep compiler-generated variants such as ref_change.constprop.0 in the byte count.
+        # ref_change.constprop.0처럼 컴파일러가 만든 함수도 크기에 포함한다.
         text = subprocess.run(['arm-none-eabi-nm', '-S', obj], capture_output=True, text=True, check=True).stdout
-        return {m[1]: int(m[0], 16) for m in re.findall(r'^\w+ (\w+) [tT] (\w+)$', text, re.M)}
+        return {m[1]: int(m[0], 16) for m in re.findall(r'^\w+ (\w+) [tT] (\S+)$', text, re.M)}
 
 
 class Headers(Compile):

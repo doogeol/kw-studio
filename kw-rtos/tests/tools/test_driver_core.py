@@ -109,10 +109,12 @@ class Core(headers.Compile):
     # kw_device.c와 kw_irq.c의 코드 바이트 수다(GCC 13.3, -Os, 코어 하나, 로드 가능한 드라이버 하나를 둔 ref_m3).
     FUNCTIONS = {
         'cortex-m0': {'kw_dev_init': 84, 'start_one': 104, 'deps_ready': 64, 'kw_dev_get': 64, 'kw_dev_get_from': 112,
+                      'ref_change': 180,
                       'kw_dev_put': 44, 'kw_dev_put_from': 96, 'kw_dev_hold_mark': 96, 'kw_dev_purge': 96, 'kw_dev_cb_purge': 168,
                       'kw_dev_find_class': 72, 'kw_irq_dispatch': 72, 'kw_pm_suspend': 148, 'kw_pm_resume': 60,
                       'kw_driver_register': 268, 'unbind': 456, 'kw_drv_class_part': 56},
         'cortex-m3': {'kw_dev_init': 80, 'start_one': 100, 'deps_ready': 64, 'kw_dev_get': 56, 'kw_dev_get_from': 124,
+                      'ref_change': 192,
                       'kw_dev_put': 36, 'kw_dev_put_from': 96, 'kw_dev_hold_mark': 80, 'kw_dev_purge': 92, 'kw_dev_cb_purge': 164,
                       'kw_dev_find_class': 72, 'kw_irq_dispatch': 72, 'kw_pm_suspend': 148, 'kw_pm_resume': 64,
                       'kw_driver_register': 264, 'unbind': 444, 'kw_drv_class_part': 52},
@@ -134,7 +136,9 @@ class Core(headers.Compile):
                 sizes = {}
                 for source in SOURCES:
                     sizes.update(self.sizes(self.accepted(kind, source, *flags)))
-                if name == 'no devices':
+                if name != 'no devices':
+                    self.assertIn('ref_change', {symbol.partition('.')[0] for symbol in sizes})
+                else:
                     sizes = {f: n for f, n in sizes.items() if f in ('kw_dev_init', 'kw_irq_dispatch')}
                 total = sum(sizes.values())
                 print(f'driver core, {kind}, {name}: {total} bytes, budget {limit}')
