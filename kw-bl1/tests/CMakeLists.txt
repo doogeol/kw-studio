@@ -72,6 +72,7 @@ ${sysroot}compile=$<JOIN:$<TARGET_PROPERTY:host_dw,COMPILE_OPTIONS>,
 compile=>
 compile=-D$<JOIN:$<TARGET_PROPERTY:host_dw,COMPILE_DEFINITIONS>,
 compile=-D>
+compile=-I${KW_BL1_DIR}/subsys/boot
 compile=-I$<JOIN:$<TARGET_PROPERTY:host_dw,INCLUDE_DIRECTORIES>,
 compile=-I>
 link=$<JOIN:$<TARGET_PROPERTY:host_dw,LINK_OPTIONS>,

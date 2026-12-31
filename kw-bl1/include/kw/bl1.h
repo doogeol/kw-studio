@@ -25,6 +25,10 @@
  *           kw_soc.h 또는 kw_board.h에서 구현한 훅은 같은 이름의 매크로로 지정하고 나머지는 이 기본값을 쓴다. 여기에 없는 훅은
  *           없다.
  */
+/* A chip or board can forbid recovery I/O before any UART access. */
+#ifndef soc_stream_allowed
+#define soc_stream_allowed()  1
+#endif
 /**
  * \~english @brief soc_fixups(rom): first call of bl1_main(): every work-around whose range of ROM versions holds rom (0 =
  *           unknown).

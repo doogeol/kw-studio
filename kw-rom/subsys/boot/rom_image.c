@@ -4,17 +4,11 @@
  * kw-rom의 이미지 처리다. 헤더를 규약 2.3의 순서로 검사하고 한 쌍의 두 복사본에 순위를 매긴 뒤(규약 4.1) 페이로드를 RAM의 지정
  * 위치에 로드해 검사하고 시작한다. 칩이 서명 훅을 지정하지 않으면 무결성(CRC-32)만 확인한다. 그 결과를 절대 보안 부팅이라고
  * 부르면 안 된다. */
-#include <kw/rom.h>
+#include "rom_internal.h"
 
 uint8_t rom_blk[512] __attribute__((aligned(4)));
 
-struct cand {
-    struct kw_img_hdr h;                /* the header as it was checked: no field is read from the medium twice
-                                         * 검사한 그대로의 헤더다. 매체에서 같은 필드를 두 번 읽지 않는다. */
-    uint8_t conf, rank;                 /* rank: 0 unusable, 1 unconfirmed, 2 confirmed, 3 requested
-                                         * 순위 0은 사용 불가, 1은 미확정, 2는 확정, 3은 요청된 이미지 */
-};
-
+#define KIMG_PAYLOAD_BLOCK 8u
 #define RND(x) (((uint32_t)(x) + 511u) & ~511u)
 
 static void set_rej(uint32_t slot, uint32_t code)
@@ -23,16 +17,23 @@ static void set_rej(uint32_t slot, uint32_t code)
         SHARE->reject[slot - 1u] = (uint8_t)code;
 }
 
-KW_HOST_STATIC uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t type)
+/* A nonzero block is supplied only by a board decoder that checked its wire format.
+ * 보드가 자체 헤더를 검사한 뒤에도 장치, 버전과 주소 범위 검사는 동일하게 적용한다. */
+KW_HOST_STATIC uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t type, uint32_t custom_block)
 {
     uint32_t i, max, total;
 
-    if (h->magic != KW_IMG_MAGIC)
-        return KW_RJ_MAGIC;
-    if (h->hdr_version != 1)
-        return KW_RJ_HDR_VERSION;
-    if (kw_crc32(h, 124) != h->hdr_crc)
-        return KW_RJ_HDR_CRC;
+#ifndef board_boot_policy
+    custom_block = 0;  /* standard boards always verify the KIMG header */
+#endif
+    if (!custom_block) {
+        if (h->magic != KW_IMG_MAGIC)
+            return KW_RJ_MAGIC;
+        if (h->hdr_version != 1)
+            return KW_RJ_HDR_VERSION;
+        if (kw_crc32(h, 124) != h->hdr_crc)
+            return KW_RJ_HDR_CRC;
+    }
     if ((type && h->type != type) || h->type - 1u > 1u)
         return KW_RJ_TYPE;
     if (h->flags_req)
@@ -46,7 +47,15 @@ KW_HOST_STATIC uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t type)
             (!h->ids[i].board || !board_id() || h->ids[i].board == board_id()))
             break;
     }
-    max = (h->type == KW_IMG_TYPE_BL1 ? KW_SLOT_BL1 : KW_SLOT_FW) - 4096u;
+    max = (h->type == KW_IMG_TYPE_BL1 ? KW_SLOT_BL1 : KW_SLOT_FW) - (KIMG_PAYLOAD_BLOCK << 9);
+#ifdef board_boot_policy
+    if (custom_block) {
+        uint32_t size = h->type == KW_IMG_TYPE_BL1 ? KW_SLOT_BL1 : KW_SLOT_FW;
+        if (custom_block >= (size >> 9))
+            return KW_RJ_RANGE;
+        max = size - (custom_block << 9);
+    }
+#endif
     if (h->payload_size - 8u > max - 8u || h->sig_size > 4096u)
         return KW_RJ_RANGE;
     total = RND(h->payload_size) + RND(h->sig_size);
@@ -77,7 +86,7 @@ static uint32_t examine(uint32_t type, uint32_t slot, uint32_t want, struct cand
     if (medium_read(slot, 0, 1, rom_blk))
         return KW_RJ_READ_HDR;
     memcpy(&c->h, rom_blk, sizeof(c->h));
-    r = hdr_check(&c->h, type);
+    r = hdr_check(&c->h, type, 0);
     if (r)
         return r;
     if (medium_repeats(slot, &c->h))
@@ -94,7 +103,7 @@ static uint32_t examine(uint32_t type, uint32_t slot, uint32_t want, struct cand
     return KW_RJ_USABLE;
 }
 
-KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h)
+KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h, uint32_t block)
 {
     uint32_t total = RND(h->payload_size) + RND(h->sig_size);
     uint8_t *p;
@@ -109,7 +118,7 @@ KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h)
         ((h->load_addr | h->entry) & 3u) || h->payload_size < 8u || h->entry - h->load_addr > h->payload_size - 8u)
         return KW_RJ_RANGE;
     p = ram_ptr(h->load_addr);
-    if (medium_read(slot, 8, total >> 9, p))
+    if (medium_read(slot, block, total >> 9, p))
         return KW_RJ_READ_PAYLOAD;
     if (kw_crc32(p, h->payload_size) != h->payload_crc)
         return KW_RJ_PAYLOAD_CRC;
@@ -165,10 +174,22 @@ uint32_t rom_boot_pair(uint32_t type, uint32_t slot0, uint32_t nslots, uint32_t 
         i = first ^ k;
         if (c[i].rank < minrank)
             continue;
-        r = load(slot0 + i, &c[i].h);
+        r = load(slot0 + i, &c[i].h, KIMG_PAYLOAD_BLOCK);
         if (!r)
             start(slot0 + i, &c[i]);
         set_rej(slot0 + i, r);
     }
     return r;
 }
+
+#ifdef board_boot_policy
+uint32_t rom_start_decoded(uint32_t slot, struct cand *c, uint32_t block)
+{
+    uint32_t r = hdr_check(&c->h, slot <= 2u ? KW_IMG_TYPE_BL1 : KW_IMG_TYPE_FW, block);
+    if (!r)
+        r = load(slot, &c->h, block);
+    if (!r)
+        start(slot, c);
+    return r;
+}
+#endif

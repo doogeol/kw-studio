@@ -39,6 +39,8 @@ void     host_fail_signal(void);        /**<
  *                                            h->sig_size; sig_size 0 = no block, the hook decides
  *             int board_strap_recovery(void) 1 = a strap asks for the stream instead of storage; read in every round
  *             void board_fail_signal(void)   nothing could be started, or an exception in the ROM: LED, pin
+ *             void board_boot_policy(uint32_t medium)
+ *                                            optional search for this open medium (kw/boot_policy.h)
  *             uint32_t board_media(void)     order of the storage media, first in bits 7:0, 0 ends; for a board with a strap, the
  *             others
  *                                            say it in the devicetree

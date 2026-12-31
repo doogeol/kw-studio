@@ -37,10 +37,12 @@ endif()
 # 이 세 테스트는 ROM을 직접 빌드하므로 호스트 테스트 빌드에서 한 번만 실행하면 된다. 크로스 컴파일러가 없으면 ctest가 건너뛴
 # 것으로 보고한다. "alone" 레이블 덕분에 복사본에서는 자신을 만든 테스트를 제외할 수 있다.
 if(NOT CMAKE_TOOLCHAIN_FILE)
+    add_test(NAME tools.board_main COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_board_main.py")
+    add_test(NAME tools.custom_pack COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_custom_pack.py")
     add_test(NAME tools.freeze COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_freeze.py" ref_m0)
     add_test(NAME tools.later_files COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_later_files.py")
     add_test(NAME tools.alone COMMAND ${KW_PYTHON} "${PROJECT_SOURCE_DIR}/scripts/check_alone.py")
-    set_tests_properties(tools.freeze tools.later_files tools.alone PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 14400)  # wall clock
+    set_tests_properties(tools.board_main tools.freeze tools.later_files tools.alone PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 14400)  # wall clock
         # 실제 경과 시간
     set_tests_properties(tools.alone PROPERTIES LABELS alone)
 endif()

@@ -96,14 +96,36 @@ _Static_assert(KW_ROM_NOR_CEIL == 0x100000u, "medium_repeats(): the partner of a
 
 /* A NOR ignores the address bits above its size: one of 512 KiB or less shows every block again 0x80000 bytes further on.
  * NOR는 용량보다 높은 주소 비트를 무시한다. 512 KiB 이하이면 모든 블록이 0x80000바이트 뒤에서 다시 보인다. */
+static int read_partner(uint32_t slot)
+{
+    return slot - 1u > 3u || kw_flash_read(KW_HANDLE(BOOT_FLASH), slot_blk[slot] ^ 1024u, 0, rom_blk);
+}
+
+#ifdef board_boot_policy
+/* No fixed magic or CRC position in a product header. Let the adapter compare the whole block. */
+int medium_read_partner(uint32_t slot)
+{
+    if (!(KW_DT_BOOT_NOR && medium_cur() == KW_MEDIUM_NOR))
+        return 0;
+    return read_partner(slot) ? -1 : 1;
+}
+#endif
+
 int medium_repeats(uint32_t slot, const struct kw_img_hdr *h)
 {
     const uint32_t *w = (const void *)rom_blk;
 
+#ifdef board_boot_policy
+    int probe = medium_read_partner(slot);
+    if (probe <= 0)
+        return probe != 0;
+#else
     if (!(KW_DT_BOOT_NOR && medium_cur() == KW_MEDIUM_NOR))
         return 0;
-    return slot - 1u > 3u || kw_flash_read(KW_HANDLE(BOOT_FLASH), slot_blk[slot] ^ 1024u, 0, rom_blk) ||
-           (w[0] == h->magic && w[31] == h->hdr_crc);
+    if (read_partner(slot))
+        return 1;
+#endif
+    return w[0] == h->magic && w[31] == h->hdr_crc;
 }
 
 void medium_close(void)

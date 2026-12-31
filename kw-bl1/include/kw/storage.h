@@ -44,6 +44,9 @@ int  medium_mark(uint32_t slot, uint32_t off);
  *           확인할 수 없어도 1이다. 그 밖의 경우와 NOR가 아닌 매체는 0이다. bl1_blk를 덮어쓴다.
  */
 int  medium_repeats(uint32_t slot, const struct kw_img_hdr *h);
+/* Read the NOR alias probe for a product image into bl1_blk.
+ * -1: failure, 0: other medium, 1: block available. */
+int  medium_read_partner(uint32_t slot);
 uint32_t medium_close(void);            /**<
      * \~english @brief Close without acknowledging a stream. Idle the card and return the medium for handoff.
      * \~korean  @brief 스트림에 응답하지 않고 매체를 닫는다. 카드를 유휴 상태로 두고 인계할 매체 번호를 반환한다.

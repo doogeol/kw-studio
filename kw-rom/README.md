@@ -6,6 +6,26 @@ start it takes an image over a UART. It never writes to storage.
 
 The check is a CRC-32: it finds damage, not an attacker. This is not secure boot.
 
+## Porting an existing product
+
+Use `direct_m0` for a firmware-only product. It never starts a BL1, even on a request or UART recovery.
+`custom_m0` can start the same firmware directly or use a requested loader for one reset.
+Both presets build from this folder alone.
+
+Define `rom_main()` in [your board's main.c](boards/custom_m0/main.c) and select it with
+`set(KW_BOARD_MAIN main.c)` in `board.cmake`. The reset code calls this entry directly.
+[제품별 진입점과 잠금 정책](doc/board-main.ko.md) covers startup, lock handling, media, recovery and retries.
+
+Keep the factory header, parameters and search order in the board directory.
+[양산 이미지와 부팅 순서 포팅 가이드](doc/custom-boot.ko.md) walks through the
+[custom_m0 example](boards/custom_m0/) and the [policy interface](include/kw/boot_policy.h).
+The per-medium `board_boot_policy` is independent of the entry point. Standard boards retain the KIMG contract.
+The example owns its storage format. Standard updaters must be adapted before they may write its product slot.
+
+    cmake --preset custom_m0
+    cmake --build --preset custom_m0 -j2
+    ctest --preset custom_m0 -R '^sim.product$' -V
+
 ## The rule of separation
 
 The ROM code, the BL1 and the firmware are three separate projects that share nothing: no source, header, build file,
@@ -41,6 +61,8 @@ A preset has the name of its board, a directory of `boards/`; the board names it
 | `ref_m0`, `ref_m0_h` | Cortex-M0 with each of the two eMMC hosts | emulator |
 | `ref_m0_s` | a derived chip on the reference board: one core, less RAM, DWC_mshc at another address | emulator, also against its base |
 | `ref_m0_n` | the reference chip on a derived board (SPI NOR only) | emulator, also on the base of the board |
+| `direct_m0` | PRD1 and firmware KIMG only, including recovery | emulator with both BL1 slots populated |
+| `custom_m0` | same hardware as `ref_m0_n`, product-defined PRD1 header, factory fallback, KIMG recovery | emulator, including the product packer |
 | `ref_m0_s_n` | the derived chip on the derived board | emulator, also against both bases |
 | `ref_m0_r2` | a silicon revision with an erratum | emulator, also against its base |
 | `ref_m0_t` | a test chip with hooks and another reset clock, on a board with straps | emulator, also against both bases |
@@ -59,7 +81,7 @@ the `arm-none-eabi-gcc` that comes first in `PATH` when a build directory is con
 builds and tests every board with each of these toolchains, directories with `bin/arm-none-eabi-gcc`, and prints a line for each.
 `--host` adds the tests that build and freeze ROMs of their own; `--help` tells the rest.
 
-Used bytes for the ten Cortex-M boards on 2026-12-30. Each column uses the same devicetree across all six compiler versions.
+Used bytes for the ten standard Cortex-M boards on 2026-12-30. Each column uses the same devicetree across all six compiler versions.
 
 | "used" with GCC | `ref_m0` | `ref_m0_h` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_t` | `ref_m3` | `ref_m4f` | `ref_m7f` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -89,7 +111,7 @@ compiler. None of the limits was raised.
 
 | Layer | Interface | Responsibility |
 |---|---|---|
-| Boot policy | `kw/rom.h` | Choose and check an image, then transfer control |
+| Boot policy | `kw/rom.h`, optional `kw/boot_policy.h` | Choose and check an image, then transfer control |
 | Storage | `kw/storage.h` | Open one medium, map a slot to blocks, close the medium |
 | eMMC and recovery | `kw/emmc.h`, `kw/stream.h` | Card protocol and the serial request and reply sequence |
 | Device classes | `kw/typed.h`, `kw/drivers/*.h` | Check the class and device before calling an operation |

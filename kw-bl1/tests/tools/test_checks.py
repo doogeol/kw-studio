@@ -294,7 +294,7 @@ class Names(unittest.TestCase):
 class Chain(unittest.TestCase):
     """cmake/kw_chain.cmake with small trees of SoCs and boards."""
 
-    def config(self, socs, boards, board='x', soc=''):
+    def config(self, socs, boards, board='x', soc='', board_files=()):
         """(exit status, output) of kw_chain(); socs and boards: {name: lines of its cmake file}"""
         with tempfile.TemporaryDirectory() as d:
             for folder, kind, tree in (('soc', 'soc', socs), ('boards', 'board', boards)):
@@ -302,13 +302,18 @@ class Chain(unittest.TestCase):
                     os.makedirs(os.path.join(d, folder, name))
                     with open(os.path.join(d, folder, name, kind + '.cmake'), 'w') as f:
                         f.write(lines)
+            for rel in board_files:
+                path = os.path.join(d, 'boards', *rel.split('/'))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, 'w'):
+                    pass
             os.makedirs(os.path.join(d, 'include', 'kw'))
             with open(os.path.join(d, 'include', 'kw', 'kw_config.h'), 'w') as f:
                 f.write('/* KW_CFG_D */\n' + ''.join('#ifndef KW_CFG_%s\n#define KW_CFG_%s  0\n#endif\n' % (x, x) for x in 'ABC'))
             script = os.path.join(d, 'run.cmake')
             with open(script, 'w') as f:
                 f.write('cmake_minimum_required(VERSION 3.21)\nset(KW_CHAIN_ROOT "%s")\ninclude("%s/cmake/kw_chain.cmake")\nkw_chain(T "%s" %s)\n'
-                        'foreach(v INCLUDES SOURCES CPU ARCH BOARD SOC CONFIG FILES)\n  message("${v}=${T_${v}}")\nendforeach()\n'
+                        'foreach(v INCLUDES SOURCES CPU ARCH BOARD SOC CONFIG FILES BOARD_MAIN)\n  message("${v}=${T_${v}}")\nendforeach()\n'
                         % (d.replace('\\', '/'), ROOT.replace('\\', '/'), board, soc))
             status, text = run([CMAKE, '-P', script])
             return status, text.replace(d.replace('\\', '/') + '/', '')
@@ -323,6 +328,25 @@ class Chain(unittest.TestCase):
                          (0, ['INCLUDES=soc/a;soc/b;soc/c;soc;boards/x;boards/y;boards;arch/arm/include;include',
                               'SOURCES=soc/c/f.c;soc/b/g.c;boards/y/i.c;boards/x/h.c', 'CPU=c3', 'ARCH=arm', 'BOARD=x', 'SOC=a', 'CONFIG=',
                               'FILES=boards/x/board.cmake;boards/y/board.cmake;soc/a/soc.cmake;soc/b/soc.cmake;soc/c/soc.cmake']))
+
+    def test_nearest_board_main(self):
+        base = 'set(KW_SOC a)\nset(KW_BOARD_SOURCES boot.c)\nset(KW_BOARD_MAIN main.c)\n'
+        for entry, chosen in (('', 'y/main.c'), ('set(KW_BOARD_MAIN user.c)', 'x/user.c')):
+            boards = {'x': 'set(KW_BOARD_BASE y)\n' + entry, 'y': base}
+            status, text = self.config({'a': self.ROOT_SOC}, boards, board_files=('x/user.c', 'y/main.c'))
+            self.assertEqual(status, 0, text)
+            self.assertIn('BOARD_MAIN=boards/' + chosen, text.splitlines())
+            self.assertIn('SOURCES=soc/a/f.c;boards/y/boot.c;boards/' + chosen, text.splitlines())
+            self.assertIn('CONFIG=KW_BOARD_HAS_MAIN=1', text.splitlines())
+
+    def test_bad_board_main(self):
+        files = ('x/main.c', 'x/folder.c/readme', 'x/other.c', 'y/base.c')
+        for entry in ('missing.c', '../y/base.c', 'folder.c', 'board.cmake', 'main.c other.c', 'other.c'):
+            with self.subTest(entry=entry):
+                board = 'set(KW_SOC a)\nset(KW_BOARD_SOURCES other.c)\nset(KW_BOARD_MAIN %s)' % entry
+                status, text = self.config({'a': self.ROOT_SOC}, {'x': board}, board_files=files)
+                self.assertNotEqual(status, 0, text)
+                self.assertIn('KW_BOARD_MAIN', text)
 
     def test_the_soc_of_a_board(self):
         """The level nearest to the board names it; a third argument replaces it."""

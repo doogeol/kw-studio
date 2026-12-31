@@ -5,9 +5,9 @@ storage, and checks what the boot contract 1.0 promises: which image starts, the
 request, the state words on the medium, the release of the second core. It is the place where a mistake in one of the separate copies of the chip's numbers
 shows.
 
-It belongs to none of the three projects and shares nothing with them. It takes their finished files as arguments, and nothing in
-this folder refers to a place outside of it. "[4.1]" in the sources is a section of the boot contract, the file `boot-contract.md`
-in the `docs` folder of the repository.
+It takes the projects' finished files as arguments. Its checks are independent of their sources and directory layout.
+For the optional product test, `--pack` also lets you run a supplied packer to create the firmware fixture.
+"[4.1]" in the sources is a section of the boot contract, the file `boot-contract.md` in the `docs` folder of the repository.
 
 **On the Cortex-M3 chip `kwref_arm_m3` the firmware is kw-rtos**: its sample `boot_shell`, the file that its build leaves, with the real
 drivers for UART, eMMC and SPI NOR. The chip has no test port, so nothing else can pass there: a state word gets onto the medium
@@ -90,6 +90,45 @@ are what the program `scripts/toolchains.py` of the ROM and of the BL1 project l
 `--across` also combines the oldest ROM with the newest BL1 and firmware and the reverse. A start of the program with `--help` says the
 rest.
 
+## Optional custom_m0 product chain
+
+Use Python 3.8 or later. Set `PACK` to the ROM board's trusted `custom_m0` packer `pack.py`, which both ROM
+presets share. Put `arm-none-eabi-gcc` and `arm-none-eabi-objcopy` on `PATH`. Run these commands from this directory.
+
+**Firmware only, direct_m0 (21 cases).** Set `DIRECT_ROM` to this preset's `rom.bin`. The first command needs
+no BL1 source, build or image. The optional second command installs the supplied confirmed BL1 in both NOR
+slots and tests that the ROM still ignores it. Even explicit `KRQ1` requests for slots 1 and 2 must leave
+both BL1 status bytes zero. Only the NOR mirror check for slot 4 may touch the BL1 region. In UART recovery
+the ROM must reject a BL1 header with `E14` and accept the next firmware. Without `--bl1` the test generates
+a minimal BL1 test record in memory for this rejection check.
+
+```sh
+python3 product_chain.py --direct-only --rom "$DIRECT_ROM" --pack "$PACK"
+python3 product_chain.py --direct-only --rom "$DIRECT_ROM" --bl1 "$BL1" --pack "$PACK"
+```
+
+**Selectable BL1, custom_m0.** Set `ROM` to this preset's `rom.bin`. The first command runs 20 cases with
+both BL1 slots empty. Requests for either slot report absent images and fall through to the PRD1 firmware.
+For 22 cases with a loader present, set `BL1` to the `custom_m0` loader's `bl1.img`. On the same chip, a normal
+boot must run firmware directly, a valid `KRQ1` command 1 must select BL1 once, and the following reset must
+run firmware directly again. Additional cases cover a valid, missing or damaged BL1 in slot 2.
+
+```sh
+python3 product_chain.py --rom "$ROM" --pack "$PACK"
+python3 product_chain.py --rom "$ROM" --bl1 "$BL1" --pack "$PACK"
+```
+
+With `--pack` the test runs `standin/make_fw.py` for `kwref_arm` (version 7, 5,001 bytes), extracts the raw firmware
+and runs the specified Python packer with `--version 7 --block 2`. Temporary firmware files are removed on exit.
+With existing KIMG and PRD1 files containing the same unpadded firmware payload, replace `--pack "$PACK"` with
+`--fw fw.img --product product.img` in any command above. This requires only Python and the finished binaries.
+
+The test observes the CPU at every jump and SPI reads to distinguish identical firmware payloads. It checks
+the shared block and CRC, request consumption before media access, second-core startup and unchanged flash.
+Cases cover PRD1 alone, both slot boundaries, bad header and payload CRCs, product ID mismatch, invalid block ranges,
+factory fallback and a standard KIMG version comparison. It exits at the first failure. The firmware is the
+Cortex-M0 stand-in. The regular `run.py` scenarios remain independent.
+
 ## Files
 
 | File | Content |
@@ -99,6 +138,7 @@ rest.
 | `hosts.py` | registers of the DW MSHC, the DWC_mshc, and the PLACEHOLDER SPI controller, UART and clock controller |
 | `cmsim/` | the simulator of Cortex-M0 and Cortex-M3 |
 | `bench.py` | chip and board put together; the watch over every rule that holds in every scenario |
+| `product_chain.py` | direct firmware boot and optional BL1 with the custom_m0 PRD1 format |
 | `scenarios.py`, `run.py` | the scenarios; command line and report |
 | `chips/*.json` | the virtual chips: one more copy of the numbers |
 | `standin/` | the stand-in firmware and the program that makes it |
@@ -214,3 +254,16 @@ A new chip is a new file in `chips/`; another controller is a class in `hosts.py
   of its image.
 - `--medium emmc-user` needs a ROM built for that layout, and no board of the ROM project has it. Take a copy of that project with
   `kw,boot-media = <2 3>` in `boards/ref_m0/board.dts`, and the BL1 of board `ref_m0_user`.
+
+## Product firmware on the Cortex-M3
+
+For the SPI NOR `ref_m3_n` model use the finished Cortex-M3 product binaries and the matching `boot_shell`.
+The factory KIMG and the product PRD1 must carry the same firmware. Omit `--bl1` to test direct boot alone.
+
+```sh
+python3 -B product_shell.py --rom "$ROM" --bl1 "$BL1" --fw "$FW" --product "$PRODUCT" --check-read-only
+```
+
+The test checks both cores, the UART `boot` response and fallback after payload corruption in simulated flash.
+`--check-read-only` also requires the firmware's slot 4 protection to deny simulated upload and revoke requests.
+The stock updater only recognizes KIMG and may report the running PRD1 slot as invalid.

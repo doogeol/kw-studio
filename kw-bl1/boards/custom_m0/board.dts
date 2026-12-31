@@ -1,0 +1,8 @@
+/* Keep ref_m0_n's SPI NOR and board ID, and enable the recovery UART.
+ * ref_m0_n의 SPI NOR와 보드 ID를 유지하고 복구 UART를 켠다. */
+#include <ref_m0_n/board.dts>
+
+/ {
+    chosen { kw,recovery-uart = &uart0; };
+};
+&uart0 { status = "okay"; };

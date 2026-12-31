@@ -5,19 +5,9 @@
  * 구분한다(규약 4.1). 이어서 시험 시작을 기록하고 적재 후 실행한다. 헤더 CRC가 일치해야 헤더 필드를 쓰며 RAM에서 페이로드
  * CRC가 일치하기 전에는 아무것도 시작하지 않는다. */
 #include <kw/bl1.h>
+#include "bl1_internal.h"
 
 uint8_t bl1_blk[512] __attribute__((aligned(4)));
-
-struct cand {
-    struct kw_img_hdr h;                /* the header as it was checked: no field is read from the medium twice
-                                         * 검사한 그대로의 헤더다. 매체에서 같은 필드를 두 번 읽지 않는다. */
-    uint8_t conf, rank, mark;           /* rank: 0 unusable, 1 unconfirmed, 2 confirmed, 3 on trial; mark: tried word to set
-                                         * rank는 0 사용 불가, 1 미확정, 2 확정, 3 시험 중이다. mark는 설정할 시도 표시 워드다. */
-};
-
-/* Bytes of the 512-byte blocks that hold x bytes; the callers bound x first, so it does not wrap.
- * x바이트를 담는 512바이트 블록들의 총 바이트 수다. 호출자가 먼저 x의 범위를 제한해 값이 넘치지 않는다. */
-#define RND(x) (((uint32_t)(x) + 511u) & ~511u)
 
 static void set_rej(uint32_t slot, uint32_t code)
 {
@@ -27,16 +17,25 @@ static void set_rej(uint32_t slot, uint32_t code)
 
 /* The checks 0x11..0x1B of contract 2.3 for a firmware image: 0, or the code of the first check that fails.
  * 펌웨어 이미지에 규약 2.3의 0x11..0x1B 검사를 적용한다. 0 또는 처음 실패한 검사의 코드를 반환한다. */
-KW_HOST_STATIC uint32_t hdr_check(const struct kw_img_hdr *h)
+KW_HOST_STATIC uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t offset)
 {
     uint32_t i, max = KW_SLOT_FW - 4096u, total;
 
-    if (h->magic != KW_IMG_MAGIC)
-        return KW_RJ_MAGIC;
-    if (h->hdr_version != 1)
-        return KW_RJ_HDR_VERSION;
-    if (kw_crc32(h, 124) != h->hdr_crc)
-        return KW_RJ_HDR_CRC;
+#if !defined(board_boot_policy) && !defined(KW_BOARD_HAS_MAIN)
+    offset = 0;                          /* KIMG only */
+#endif
+    if (offset) {                        /* the board has checked the original record */
+        if (offset > KW_SLOT_FW - 8u)
+            return KW_RJ_RANGE;
+        max = KW_SLOT_FW - offset;
+    } else {
+        if (h->magic != KW_IMG_MAGIC)
+            return KW_RJ_MAGIC;
+        if (h->hdr_version != 1)
+            return KW_RJ_HDR_VERSION;
+        if (kw_crc32(h, 124) != h->hdr_crc)
+            return KW_RJ_HDR_CRC;
+    }
     if (h->type != KW_IMG_TYPE_FW)
         return KW_RJ_TYPE;
     if (h->flags_req)
@@ -52,7 +51,7 @@ KW_HOST_STATIC uint32_t hdr_check(const struct kw_img_hdr *h)
     }
     if (h->payload_size - 8u > max - 8u || h->sig_size > 4096u)
         return KW_RJ_RANGE;
-    total = RND(h->payload_size) + RND(h->sig_size);
+    total = offset ? h->payload_size + h->sig_size : RND(h->payload_size) + RND(h->sig_size);
     if (total > max || (h->load_addr & 3u) || h->load_addr - KW_DT_CODE_RAM_BASE > KW_BL1_BASE - KW_DT_CODE_RAM_BASE ||
         total > KW_BL1_BASE - h->load_addr ||
         (h->entry & 3u) || h->entry - h->load_addr > h->payload_size - 8u)
@@ -83,7 +82,7 @@ static uint32_t examine(uint32_t slot, struct cand *c)
     if (medium_read(slot, 0, 1, bl1_blk))
         return KW_RJ_READ_HDR;
     memcpy(&c->h, bl1_blk, sizeof(c->h));
-    r = hdr_check(&c->h);
+    r = hdr_check(&c->h, 0);
     if (r)
         return r;
     hcrc = c->h.hdr_crc;
@@ -133,9 +132,10 @@ KW_HOST_STATIC int mark(uint32_t slot, uint32_t hcrc, uint32_t word)
 
 /* Payload and signature block to load_addr, then the checks 0x20..0x22.
  * 페이로드와 서명 블록을 load_addr에 적재한 뒤 0x20..0x22 검사를 실행한다. */
-KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h)
+KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h, uint32_t offset)
 {
-    uint32_t total = RND(h->payload_size) + RND(h->sig_size), room = KW_BL1_BASE - KW_DT_CODE_RAM_BASE;
+    uint32_t total = offset ? h->payload_size + h->sig_size : RND(h->payload_size) + RND(h->sig_size);
+    uint32_t room = KW_BL1_BASE - KW_DT_CODE_RAM_BASE;
     uint8_t *p;
 
     /* Once more, by itself, just before RAM is written: hdr_check() is not trusted here. The first line: the sum did not wrap;
@@ -147,16 +147,13 @@ KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h)
         ((h->load_addr | h->entry) & 3u) || h->payload_size < 8u || h->entry - h->load_addr > h->payload_size - 8u)
         return KW_RJ_RANGE;
     p = ram_ptr(h->load_addr);
+#if defined(board_boot_policy) || defined(KW_BOARD_HAS_MAIN)
+    return bl1_fetch(slot, h, offset, p, total);
+#else
     if (medium_read(slot, 8, total >> 9, p))
         return KW_RJ_READ_PAYLOAD;
-    if (kw_crc32(p, h->payload_size) != h->payload_crc)
-        return KW_RJ_PAYLOAD_CRC;
-    if (KW_CFG_BL1_SIG_REQUIRED && !h->sig_size)
-        return KW_RJ_SIGNATURE;
-    if (bl1_sig_check(h, p, p + RND(h->payload_size)))  /* the checked header, the payload, the signature block in RAM
-                                                         * 검사한 헤더, 페이로드와 RAM의 서명 블록 */
-        return KW_RJ_SIGNATURE;
-    return 0;
+    return verify_payload(h, p, RND(h->payload_size));
+#endif
 }
 
 /* The point of no return: storage idle, information block completed, jump.
@@ -211,7 +208,7 @@ again:
                                          * 시작을 기록할 수 없어 시험하지 않고 해당 slot을 미확정으로 본다. */
             goto again;
         }
-        r = load(slot0 + i, &c[i].h);
+        r = load(slot0 + i, &c[i].h, 0);
         if (!r)
             start(slot0 + i, &c[i]);
         set_rej(slot0 + i, r);
@@ -219,3 +216,15 @@ again:
     }
     return r;
 }
+
+#if defined(board_boot_policy) || defined(KW_BOARD_HAS_MAIN)
+uint32_t bl1_start_decoded(uint32_t slot, struct cand *c, uint32_t offset)
+{
+    uint32_t r = hdr_check(&c->h, offset);
+    if (!r)
+        r = load(slot, &c->h, offset);
+    if (!r)
+        start(slot, c);
+    return r;
+}
+#endif

@@ -31,6 +31,10 @@ set(cases T2 T4 T6 T10 T12)             # the lists of the host programs "sdhci"
 if("${PROJECT_SOURCE_DIR}/drivers/mmc/dw_mshc.c" IN_LIST KW_C_SOURCES)
     set(eMMC dw)
     set(cases T2 T3 T4 T5 T6 T7 T8 T9 T10 T12 T13)
+elseif(NOT "${PROJECT_SOURCE_DIR}/drivers/mmc/dwcmshc.c" IN_LIST KW_C_SOURCES)
+    # The host-model suite assumes an eMMC host. A NOR-only board has neither model.
+    message(STATUS "kw-rom: eMMC model tests do not apply to this board")
+    return()
 endif()
 
 # As in the host tests: the harness wraps these two and lets their time go by.

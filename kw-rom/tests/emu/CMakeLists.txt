@@ -112,6 +112,14 @@ add_test(NAME sim.selftest COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/tes
 # The ROM of this build.
 # 이번 빌드의 ROM이다.
 kw_numbers(numbers.txt KW)
+if(KW_BOARD STREQUAL "direct_m0")
+    # This board refuses every BL1. Exercise that contract with actual BL1s present.
+    kw_sim_test(direct test_direct rom numbers.txt)
+    return()
+endif()
+if(KW_BOARD STREQUAL "custom_m0")
+    kw_sim_test(product test_product rom numbers.txt)
+endif()
 kw_sim_test(boot test_boot rom numbers.txt)             # S1, S4, S5, S7, S8
                                                         # 테스트 S1, S4, S5, S7, S8
 kw_sim_test(cores test_cores rom numbers.txt)           # S2

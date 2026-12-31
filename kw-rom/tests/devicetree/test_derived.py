@@ -21,6 +21,9 @@ NO_EMMC = {'BOOT_MEDIA': '0x00000003', 'BOOT_EMMC': '0'}
 DERIVED_CHIP = {'CHIP_ID': '0x00004B02', 'ROM_VERSION': '3', 'CODE_RAM_SIZE': '0x00018000', 'DATA_RAM_SIZE': '0x0000C000',
                 'NUM_CPUS': '1', 'EMMC0_BASE': '0x40018000'}
 DIFFERENCES = {
+    'direct_m0': ('custom_m0', {}),  # storage and UART both restricted to firmware
+    'custom_m0': ('ref_m0', dict(NO_EMMC, HAS_DW_MSHC=None, DW_MSHC_ERRATUM_RESET_TWICE=None,
+                                  DW_MSHC_INPUT_HZ=None)),  # new boot policy, same hardware
     'ref_m0_r2': ('ref_m0', {'ROM_VERSION': '2', 'DW_MSHC_ERRATUM_RESET_TWICE': '1'}),                  # silicon revision
         # 실리콘 리비전
     'ref_m0_h': ('ref_m0', {'CHIP_ID': '0x00004B71', 'ROM_VERSION': '32625', **DWCMSHC}),               # other host IP

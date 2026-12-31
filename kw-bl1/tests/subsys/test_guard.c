@@ -33,9 +33,9 @@
 #include <kw/emmc.h>
 #include <kw/drivers/mmc.h>
 
-uint32_t hdr_check(const struct kw_img_hdr *h);                         /* bl1_image.c: KW_HOST_STATIC
+uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t offset);                         /* bl1_image.c: KW_HOST_STATIC
      * bl1_image.c의 KW_HOST_STATIC */
-uint32_t load(uint32_t slot, const struct kw_img_hdr *h);
+uint32_t load(uint32_t slot, const struct kw_img_hdr *h, uint32_t offset);
 int mark(uint32_t slot, uint32_t hcrc, uint32_t word);
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define BASE     ((uint32_t)KW_DT_CODE_RAM_BASE)
@@ -179,7 +179,7 @@ static void ask_header(uint32_t payload, uint32_t sig, uint32_t place, uint32_t 
     put32(header + 36, sig << 16);
     put32(header + 124, crc(header, 124));
     memcpy(&h, header, sizeof(h));
-    code = hdr_check(&h);
+    code = hdr_check(&h, 0);
     CHECK(code == want, "payload %X, signature %X, load address %X, entry %X: code %02X, expected %02X", payload, sig, place, entry,
           code, want);
 }
@@ -729,7 +729,7 @@ static void ram_part(void)
                 if (right && blocks64(h.payload_size) + h.sig_size > 1024 && !(h.load_addr == BASE && h.payload_size == END - BASE))
                     continue;                           /* a few long reads are enough / 긴 읽기 몇 번이면 충분하다 */
                 seen = device_accesses();
-                code = load(3, &h);
+                code = load(3, &h, 0);
                 if (wrong(code == 0x18, right, "load", h.payload_size, h.sig_size, h.load_addr))
                     return;
             }
@@ -744,7 +744,7 @@ static void ram_part(void)
             h.load_addr = BASE + 0x1000 + k;
             h.entry = entry.v[i];
             seen = device_accesses();
-            code = load(3, &h);
+            code = load(3, &h, 0);
             if (wrong(code == 0x18, header_right(1500, 0, h.load_addr, h.entry), "load, entry", h.load_addr, h.entry, 0))
                 return;
         }

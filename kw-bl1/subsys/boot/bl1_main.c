@@ -5,6 +5,7 @@
  * 있는 곳을 차례로 돌며 시도한다. 한 바퀴 돌아도 아무것도 시작하지 못하면 ROM으로 돌아가는 절차로 넘어간다. bl1_main() 자체는
  * 반환하지 않는다. */
 #include <kw/bl1.h>
+#include <kw/bl1_main.h>
 
 /* The options of kw_config.h, here because every BL1 has this file. The host tests have variables in their place.
  * 모든 BL1에 이 파일이 있으므로 kw_config.h 옵션을 여기에 둔다. 호스트 테스트에서는 변수로 대체한다. */
@@ -24,15 +25,20 @@ static struct kw_share foreign;         /* stands in for a block of a later cont
 static void from_storage(uint32_t m)
 {
     if (!medium_open(m)) {
+#ifdef board_boot_policy
+        SHARE->reject[2] = SHARE->reject[3] = KW_RJ_NONE;
+        board_boot_policy(m);
+#else
         bl1_boot_pair(3, 2);
+#endif
         medium_close();
     }
 }
 
-void bl1_main(uint32_t share, uint32_t magic)
+static inline __attribute__((always_inline)) struct kw_share *attach(uint32_t share, uint32_t magic)
 {
     struct kw_share *s = ram_ptr(KW_DT_DATA_RAM_BASE);
-    uint32_t *w = &s->version, i, hz, m, m2 = 0, rec, n = KW_CFG_BL1_ROUNDS;
+    uint32_t *w = &s->version, i;
     int by_rom = share == KW_DT_DATA_RAM_BASE && magic == KW_JUMP_MAGIC;
 
     if (by_rom && s->version > 1) {
@@ -51,6 +57,12 @@ void bl1_main(uint32_t share, uint32_t magic)
     bl1_share = s;
     bl1_rom = s->rom & 0xFFFFu;
     bl1_chip = s->rom >> 16 ? s->rom >> 16 : KW_DT_CHIP_ID;
+    return s;
+}
+
+static inline __attribute__((always_inline)) void setup_clock(struct kw_share *s)
+{
+    uint32_t hz;
     soc_fixups(bl1_rom);                /* work-arounds, chosen by the ROM version / ROM 버전에 따라 고른 오류 우회 방법 */
     hz = kw_clock_init();               /* PLL: the new CPU clock in Hz, 0 = unchanged
                                          * PLL 설정 뒤의 새 CPU 클록(Hz). 0이면 변경 없음이다. */
@@ -58,6 +70,10 @@ void bl1_main(uint32_t share, uint32_t magic)
         s->clk_hz = hz;
         s->flags |= KW_INFO_F_CLK;
     }
+}
+
+static inline __attribute__((always_inline)) void take_watchdog(struct kw_share *s)
+{
     bl1_wdt = KW_CFG_BL1_TRIAL_WDT_S;
     if (s->req_magic == KW_REQ_MAGIC && s->req_check == ~s->req_cmd) {
         if (s->req_cmd & 0xFF00u)
@@ -66,6 +82,67 @@ void bl1_main(uint32_t share, uint32_t magic)
         s->req_cmd &= ~0xFF00u;                     /* they act in this start only / 이번 시작에서만 적용한다. */
         s->req_check = ~s->req_cmd;
     }
+}
+
+static inline __attribute__((always_inline)) void request_recovery(struct kw_share *s)
+{
+    s->req_cmd = (s->req_magic == KW_REQ_MAGIC && s->req_check == ~s->req_cmd ? s->req_cmd & KW_REQ_FW_BITS : 0u) |
+                 KW_REQ_RECOVERY;       /* R4, or R5 over the bits of the firmware (contract 5.3)
+                                         * R4 또는 펌웨어 비트 위에 적용한 R5(규약 5.3) */
+    s->req_magic = KW_REQ_MAGIC;
+    s->req_check = ~s->req_cmd;
+}
+
+#ifdef KW_BOARD_HAS_MAIN
+void bl1_boot_attach(uint32_t share, uint32_t magic)
+{
+    take_watchdog(attach(share, magic));
+}
+
+void bl1_start_clock(void)
+{
+    if (SHARE)
+        setup_clock(SHARE);
+}
+
+void bl1_boot_prepare(uint32_t share, uint32_t magic)
+{
+    struct kw_share *s = attach(share, magic);
+    setup_clock(s);
+    take_watchdog(s);
+}
+
+void bl1_scan_medium(uint32_t medium)
+{
+    if (SHARE && medium - 1u < 3u)
+        from_storage(medium);
+}
+
+uint32_t bl1_try_recovery(void)
+{
+    uint32_t reason;
+    if (!SHARE || !KW_DT_BOOT_STREAM || !soc_stream_allowed() || medium_open(KW_MEDIUM_STREAM))
+        return KW_RJ_NONE;
+    reason = bl1_boot_pair(0, 1);
+    medium_close();
+    stream_reply(0, reason);
+    return reason;
+}
+
+void bl1_request_rom_recovery(void)
+{
+    if (SHARE)
+        request_recovery(SHARE);
+    bl1_fault();
+}
+#else
+void bl1_main(uint32_t share, uint32_t magic)
+{
+    struct kw_share *s = attach(share, magic);
+    uint32_t i, m, m2 = 0, rec, n = KW_CFG_BL1_ROUNDS;
+
+    setup_clock(s);
+    take_watchdog(s);
     m = s->medium;
     if (m - 1u > 2u) {                  /* BL1 came by stream, or the block is new: nobody said where the firmware is,
                                          * BL1이 스트림으로 왔거나 새 블록이라 펌웨어 위치가 지정되지 않았다. */
@@ -74,7 +151,7 @@ void bl1_main(uint32_t share, uint32_t magic)
         if (KW_DT_BOOT_EMMC && KW_DT_BOOT_NOR)
             m2 = m == KW_MEDIUM_NOR ? KW_DT_BOOT_EMMC : KW_MEDIUM_NOR;
     }
-    rec = KW_DT_BOOT_STREAM && (s->flags & KW_INFO_F_RECOVERY) ? KW_REQ_ROUNDS : 0u;
+    rec = KW_DT_BOOT_STREAM && soc_stream_allowed() && (s->flags & KW_INFO_F_RECOVERY) ? KW_REQ_ROUNDS : 0u;
     if (rec)
         s->flags &= (uint8_t)~KW_INFO_F_RECOVERY;   /* served here; a BL1 without stream passes the flag on
                                                      * 여기서 처리한다. 스트림이 없는 BL1은 플래그를 넘긴다. */
@@ -84,7 +161,7 @@ void bl1_main(uint32_t share, uint32_t magic)
             if (m2)
                 from_storage(m2);
         }
-        if (KW_DT_BOOT_STREAM && !medium_open(KW_MEDIUM_STREAM)) {
+        if (KW_DT_BOOT_STREAM && soc_stream_allowed() && !medium_open(KW_MEDIUM_STREAM)) {
             i = bl1_boot_pair(0, 1);
             medium_close();
             stream_reply(0, i);
@@ -94,19 +171,17 @@ void bl1_main(uint32_t share, uint32_t magic)
             bl1_fault();
         if (rec) {
             rec--;
-        } else if (!KW_DT_BOOT_STREAM && !--n) {        /* nothing to start, no stream here: the ROM's recovery (contract 4.1)
+        } else if ((!KW_DT_BOOT_STREAM || !soc_stream_allowed()) && !--n) {        /* nothing to start, no stream here: the ROM's recovery (contract 4.1)
                                                          * 시작할 것이 없고 여기에는 스트림도 없으면 ROM의 복구 기능을
                                                          * 쓴다(규약 4.1). */
-            s->req_cmd = (s->req_magic == KW_REQ_MAGIC && s->req_check == ~s->req_cmd ? s->req_cmd & KW_REQ_FW_BITS : 0u) |
-                         KW_REQ_RECOVERY;       /* R4, or R5 over the bits of the firmware (contract 5.3)
-                                                 * R4 또는 펌웨어 비트 위에 적용한 R5(규약 5.3) */
-            s->req_magic = KW_REQ_MAGIC;
-            s->req_check = ~s->req_cmd;
+            request_recovery(s);
             bl1_fault();
         }
         board_fail_signal();
     }
 }
+
+#endif
 
 void bl1_fault(void)
 {

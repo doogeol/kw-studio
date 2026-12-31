@@ -131,11 +131,12 @@ def check_layers(path, code, errors):
         name = os.path.normpath(m.group(1))
         base = os.path.basename(name)
         if hw:
-            bad = base in {'bl1.h', 'storage.h', 'stream.h', 'block.h', 'emmc.h', 'typed.h'}
+            bad = base in {'bl1.h', 'bl1_main.h', 'boot_policy.h', 'storage.h', 'stream.h', 'block.h', 'emmc.h', 'typed.h'}
         elif path.startswith('subsys/boot/'):
             bad = 'drivers/' in name or base in {'emmc.h', 'typed.h', 'class.h', 'device.h'}
         elif path.startswith('subsys/'):
-            bad = base == 'bl1.h' or (not path.startswith('subsys/storage/') and base == 'storage.h')
+            bad = base in {'bl1.h', 'bl1_main.h', 'boot_policy.h'} or (
+                not path.startswith('subsys/storage/') and base == 'storage.h')
         else:
             continue
         if bad:

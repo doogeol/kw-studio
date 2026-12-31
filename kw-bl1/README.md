@@ -1,12 +1,23 @@
 # kw-bl1
 
-BL1 is the second boot stage of a small microcontroller. The ROM code loads it from storage into the end of code RAM and
+BL1 is an optional second boot stage of a small microcontroller. A product can start firmware directly from its ROM. The ROM code loads it from storage into the end of code RAM and
 jumps to it. BL1 chooses a firmware image, checks it, loads it below itself and jumps to it. There are two copies of it in
 storage, so it can be replaced in the field; that is why it carries what a ROM must not: clock set-up, work-arounds for bugs
 of the ROM, and the bookkeeping of firmware trials (a new firmware that does not confirm itself is not started again).
 
 The Cortex-M0 reference build with eMMC and SPI NOR uses [4,540 bytes](#sizes) with GCC 13.3.1.
 BL1 checks CRC-32 and provides a hook for signature verification. CRC-32 alone cannot authenticate firmware.
+
+## Porting an existing product
+
+The [product guide in Korean](doc/product-boot.ko.md) covers a board-owned [entry](boards/custom_m0/main.c),
+[image decoder and selection](boards/custom_m0/boot.c), lock handling and recovery. The board selects `KW_BOARD_MAIN`
+and `board_boot_policy` independently. The [product API](include/kw/boot_policy.h) accepts unaligned media records.
+
+    cmake --preset custom_m0
+    cmake --build --preset custom_m0 -j2
+    ctest --preset custom_m0 -j1 --output-on-failure
+    python3 -B tests/tools/test_board_main.py -v
 
 ## A project of its own
 

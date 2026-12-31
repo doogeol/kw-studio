@@ -8,6 +8,7 @@
 #   board.cmake   KW_BOARD_BASE     the board this one is derived from; absent = none
 #                 KW_SOC            directory below soc/
 #                 KW_BOARD_SOURCES  C files of this directory
+#                 KW_BOARD_MAIN     optional file defining rom_main(), nearest board wins
 #   soc.cmake     KW_SOC_BASE       the SoC this one is derived from; absent = none
 #                 KW_ARCH           arm or riscv: directory below arch/
 #                 KW_CPU            -mcpu (arm) or -march (riscv) of the compiler
@@ -84,6 +85,15 @@ function(_kw_read_levels kind top name)
             set(${v} "")
         endforeach()
         include("${dir}/${kind}.cmake")
+        # Keep the entry separate from accumulated sources. A derivative can replace it.
+        # 진입점은 누적되는 소스 목록과 분리해 파생 보드에서 교체할 수 있다.
+        if(kind STREQUAL "board" AND NOT KW_BOARD_MAIN STREQUAL "")
+            if(NOT KW_BOARD_MAIN MATCHES "^[A-Za-z0-9_]+[.]c$" OR NOT EXISTS "${dir}/${KW_BOARD_MAIN}"
+               OR IS_DIRECTORY "${dir}/${KW_BOARD_MAIN}" OR KW_BOARD_MAIN IN_LIST KW_BOARD_SOURCES)
+                message(FATAL_ERROR "kw-rom: ${top}/${name}: KW_BOARD_MAIN must name one local C file outside KW_BOARD_SOURCES: ${KW_BOARD_MAIN}")
+            endif()
+            set(KW_BOARD_MAIN "${dir}/${KW_BOARD_MAIN}")
+        endif()
         foreach(v IN LISTS ARGN)
             if(nearest_${v} STREQUAL "")
                 set(nearest_${v} "${${v}}")
@@ -104,7 +114,7 @@ function(_kw_read_levels kind top name)
 endfunction()
 
 function(kw_chain out board)
-    _kw_read_levels(board boards "${board}" KW_SOC)
+    _kw_read_levels(board boards "${board}" KW_SOC KW_BOARD_MAIN)
     set(board_levels ${LEVELS})
     set(board_sources ${SOURCES})
     set(files ${FILES})
@@ -137,6 +147,7 @@ function(kw_chain out board)
     set(${out}_SOC_LEVELS ${LEVELS} PARENT_SCOPE)
     set(${out}_BOARD_LEVELS ${board_levels} PARENT_SCOPE)
     set(${out}_INCLUDES ${includes} PARENT_SCOPE)
-    set(${out}_SOURCES ${SOURCES} ${board_sources} PARENT_SCOPE)
+    set(${out}_BOARD_MAIN "${KW_BOARD_MAIN}" PARENT_SCOPE)
+    set(${out}_SOURCES ${SOURCES} ${board_sources} ${KW_BOARD_MAIN} PARENT_SCOPE)
     set(${out}_FILES ${files} ${FILES} PARENT_SCOPE)
 endfunction()

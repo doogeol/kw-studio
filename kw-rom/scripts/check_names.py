@@ -177,9 +177,9 @@ def check_layers(path, text):
         'include/kw/storage.h', 'include/kw/block.h', 'include/kw/typed.h', 'include/kw/class.h')
     errors = []
     for header in headers:
-        if driver and header in ('rom.h', 'storage.h', 'stream.h', 'emmc.h', 'typed.h', 'block.h'):
+        if driver and header in ('rom.h', 'rom_main.h', 'boot_policy.h', 'storage.h', 'stream.h', 'emmc.h', 'typed.h', 'block.h'):
             errors.append('%s: layer violation: a driver includes kw/%s' % (path, header))
-        if subsystem and header == 'rom.h':
+        if subsystem and header in ('rom.h', 'rom_main.h', 'boot_policy.h'):
             errors.append('%s: layer violation: a subsystem includes boot policy' % path)
         if protocol and header == 'storage.h':
             errors.append('%s: layer violation: a protocol includes slot selection' % path)

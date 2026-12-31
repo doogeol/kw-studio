@@ -42,6 +42,7 @@ DERIVED = (
     # 파생 보드는 eMMC가 없다. 노드의 수치는 유지된다.
     ('ref_m0_n', 'ref_m0', {'BOARD_ID': (1, 2), 'BOOT_MEDIA': (0x301, 3), 'BOOT_EMMC': (1, 0), **NO_DW_MSHC}),
     ('ref_m0_rec', 'ref_m0', {'BOOT_STREAM': (0, 1), 'HAS_XUART': (None, 1)}),
+    ('custom_m0', 'ref_m0_n', {'BOOT_STREAM': (0, 1), 'HAS_XUART': (None, 1)}),
     ('ref_m0_user', 'ref_m0', {'BOOT_MEDIA': (0x301, 0x302), 'BOOT_EMMC': (1, 2)}),
     # derived chip on a derived board, which has no eMMC, so no driver changes
     # 파생 보드에 파생 칩을 쓴다. eMMC가 없으므로 드라이버 변경이 없다.

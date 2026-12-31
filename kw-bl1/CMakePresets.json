@@ -84,6 +84,21 @@
       "generator": "Unix Makefiles"
     },
     {
+      "name": "custom_m0",
+      "displayName": "board main and boot policy, SPI NOR and recovery UART",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "custom_m0"
+      }
+    },
+    {
+      "name": "custom_m0-make",
+      "displayName": "board main and boot policy, SPI NOR and recovery UART, Unix Makefiles",
+      "inherits": "custom_m0",
+      "generator": "Unix Makefiles"
+    },
+    {
       "name": "ref_m0_s_n",
       "displayName": "derived chip with derived board, SPI NOR only",
       "inherits": "base",
@@ -301,6 +316,16 @@
       "jobs": 2
     },
     {
+      "name": "custom_m0",
+      "configurePreset": "custom_m0",
+      "jobs": 2
+    },
+    {
+      "name": "custom_m0-make",
+      "configurePreset": "custom_m0-make",
+      "jobs": 2
+    },
+    {
       "name": "ref_m0_s_n",
       "configurePreset": "ref_m0_s_n",
       "jobs": 2
@@ -478,6 +503,20 @@
     {
       "name": "ref_m0_n-make",
       "configurePreset": "ref_m0_n-make",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "custom_m0",
+      "configurePreset": "custom_m0",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "custom_m0-make",
+      "configurePreset": "custom_m0-make",
       "output": {
         "outputOnFailure": true
       }

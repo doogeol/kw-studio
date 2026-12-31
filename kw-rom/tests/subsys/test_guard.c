@@ -33,9 +33,9 @@
 #define SIZE   ((uint32_t)KW_DT_CODE_RAM_SIZE)
 #define MEDIUM (KW_DT_BOOT_NOR ? 3u : (uint32_t)KW_DT_BOOT_EMMC)
 
-uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t type);          /* rom_image.c: KW_HOST_STATIC
+uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t type, uint32_t custom_block); /* KW_HOST_STATIC
      * rom_image.c의 KW_HOST_STATIC */
-uint32_t load(uint32_t slot, const struct kw_img_hdr *h);
+uint32_t load(uint32_t slot, const struct kw_img_hdr *h, uint32_t block);
 extern uint32_t medium_is[2];                                           /* rom_medium.c: KW_HOST_STATIC
      * rom_medium.c의 KW_HOST_STATIC */
 #if KW_DT_BOOT_EMMC
@@ -184,7 +184,7 @@ static void ask_header(uint32_t slot, uint32_t payload, uint32_t sig, uint32_t p
     put32(file + 124, t_crc32(file, 124));
     memcpy(&h, file, sizeof(h));
     want = header_right(i.type, payload, sig, place, entry) ? 0 : 0x18;
-    code = hdr_check(&h, i.type);
+    code = hdr_check(&h, i.type, 0);
     CHECK(code == want, "type %u, payload %x, signature %x, load address %x, entry %x: code %02x, expected %02x", i.type, payload,
           sig, place, entry, code, want);
 }
@@ -603,7 +603,7 @@ static void ram_part(void)
                 if (right && blocks64(h.payload_size) + h.sig_size > 1024 && !(h.load_addr == BASE && h.payload_size == SIZE))
                     continue;                                   /* a few long reads are enough / 긴 읽기 몇 번이면 충분하다 */
                 seen = device_accesses();
-                code = load(3, &h);
+                code = load(3, &h, 8);
                 if (wrong(code == 0x18, right, "load", h.payload_size, h.sig_size, h.load_addr))
                     return;
             }
@@ -619,7 +619,7 @@ static void ram_part(void)
             h.load_addr = BASE + 0x1000 + k;
             h.entry = entry.v[i];
             seen = device_accesses();
-            code = load(3, &h);
+            code = load(3, &h, 8);
             if (wrong(code == 0x18, header_right(2, 1500, 0, h.load_addr, h.entry), "load, entry", h.load_addr, h.entry, 0))
                 return;
         }

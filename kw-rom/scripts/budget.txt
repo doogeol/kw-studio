@@ -23,4 +23,4 @@
 512   uart             drivers/serial/xuart.c
 192   stream           subsys/stream/stream.c
 128   devicetree       gen/devicetree_generated.c
-1024  hooks            soc/*/*.c boards/*/*.c
+1024  hooks            soc/*/*.c boards/*/*.c subsys/boot/rom_policy.c

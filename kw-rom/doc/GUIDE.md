@@ -4,6 +4,12 @@ For a person who has never seen the project: sections 1 to 3 take about an hour 
 the port to a chip, a derived chip, a silicon revision and a board, section 7 for the tape-out. "Contract n.m" is a clause of the written boot contract, version 1.0;
 [README.md](../README.md) says where that document is. Have it at hand.
 
+For a product with its own image format or boot order, start with the
+[board policy guide (Korean)](custom-boot.ko.md) and [custom_m0](../boards/custom_m0/).
+The sequence below describes the standard policy. A board may replace step 4 after opening each medium.
+To own the entire C flow from step 3, set `KW_BOARD_MAIN` in the board's CMake file.
+The [entry guide](board-main.ko.md) shows how to select boot services and implement product lock handling.
+
 ## 1 What happens after a reset
 
 1. **Every core** enters `rom_reset` in `arch/arm/kw_arm_start.S` with interrupts masked and reads its number. Core 0 goes on. The

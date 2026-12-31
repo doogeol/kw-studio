@@ -107,7 +107,7 @@ class Drivers(unittest.TestCase):
     def test_subsystem_symbols(self):
         """Moving a protocol out of drivers/ must not expose its private functions."""
         facts = dict(re.findall(r'^#define KW_DT_BOOT_(\w+) (\d+)$', read('gen/devicetree_facts.h').decode(), re.M))
-        expected = {'storage/bl1_medium': 'medium_cur medium_open medium_read medium_mark medium_repeats medium_close'}
+        expected = {'storage/bl1_medium': 'medium_cur medium_open medium_read medium_mark medium_repeats medium_read_partner medium_close'}
         if int(facts['EMMC']):
             expected['emmc/mmc_core'] = 'kw_mmc_init kw_mmc_read kw_mmc_write kw_mmc_known kw_mmc_done'
         if int(facts['STREAM']):

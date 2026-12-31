@@ -17,4 +17,4 @@ uart         512  drivers/serial/*.c
 clock        256  drivers/clock/clkc.c
 devicetree   128  gen/devicetree_generated.c
 stream       192  subsys/stream/stream.c
-hooks       1280  soc/*/*.c boards/*/*.c
+hooks       1280  soc/*/*.c boards/*/*.c subsys/boot/bl1_policy.c

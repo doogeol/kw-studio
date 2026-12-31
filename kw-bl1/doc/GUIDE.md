@@ -1,5 +1,8 @@
 # Guide to kw-bl1
 
+For the optional stage, see [제품별 진입점, 양산 이미지와 복구 정책](product-boot.ko.md).
+The start below describes the reference boards. A board may supply its own `bl1_main`.
+
 For somebody who has to change BL1, bring it to a new chip, or ship it. "Contract n" is section n of the boot contract 1.0, the
 written specification that connects ROM code, BL1 and firmware. This project's copy of it is `doc/boot-contract.md`; its numbers
 are in `include/kw/boot_share.h`. All commands are given from the project folder.

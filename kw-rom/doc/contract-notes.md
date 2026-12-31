@@ -3,6 +3,9 @@
 Which code implements which clause of the boot contract, version 1.0. The ROM is written from the text of the contract
 alone. After a tape-out neither the clause nor the code can change for the chips that carry the ROM.
 
+The table describes standard KIMG boot. A board that opts into a [product policy](custom-boot.ko.md)
+owns its separate storage format and search order. The provided recovery stream still uses KIMG. A [board entry](board-main.ko.md) chooses whether to invoke it and when to prepare the shared block.
+
 ## Clause by clause
 
 | Contract | What the ROM does | Where |
@@ -22,7 +25,7 @@ alone. After a tape-out neither the clause nor the code can change for the chips
 | 3.1 eMMC | identification (twice for a byte-addressed device, with a test of its addresses between, see below), area switch, single block read, one recovery for every error, CMD0 at the end, also of an identification that gave up | `subsys/emmc/mmc_core.c`; hosts `drivers/mmc/dw_mshc.c`, `drivers/mmc/dwcmshc.c` |
 | 3.2 SPI NOR | wake, reset, status, read | `drivers/flash/spi_nor.c` |
 | 3.3 stream | `?` for each block, `E` and code, `K`, which has left the line before the jump | `subsys/stream/stream.c`, `rom_main()`, `medium_close()` |
-| 4.1 classes and order | rank 3 requested, 2 confirmed, 1 unconfirmed; two passes per medium | `rom_boot_pair()`, `scan()` in `subsys/boot/rom_main.c` |
+| 4.1 classes and order | rank 3 requested, 2 confirmed, 1 unconfirmed; two passes per medium | `default_order()` in `rom_main.c`, `rom_boot_pair()` in `rom_image.c` |
 | 4.2 who writes | the ROM never does | `scripts/check_insn.py` |
 | 4.6 anti-rollback | only if the chip names `rom_floor` | `hdr_check()` |
 | 5 relay word 0 at reset | core 0 only | `rom_reset` in `arch/arm/kw_arm_start.S` |

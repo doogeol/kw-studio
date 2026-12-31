@@ -131,6 +131,7 @@ endif()
 foreach(name dw dw_user)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guard_mutants_${name}.txt" CONTENT "cc=${CMAKE_C_COMPILER}
 ${sysroot}compile=-std=c11
+compile=-I${PROJECT_SOURCE_DIR}/subsys/boot
 compile=$<JOIN:$<TARGET_PROPERTY:rom_${name},INTERFACE_COMPILE_OPTIONS>,
 compile=>
 compile=-D$<JOIN:$<TARGET_PROPERTY:rom_${name},INTERFACE_COMPILE_DEFINITIONS>,

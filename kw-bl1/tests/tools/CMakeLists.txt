@@ -23,6 +23,8 @@ add_test(NAME tools.handles COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tes
 set_tests_properties(tools.handles PROPERTIES TIMEOUT 900)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Generic")
+  add_test(NAME tools.board_main COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_board_main.py)
+  set_tests_properties(tools.board_main PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77)
   # Builds BL1 in changed copies of this folder, with the generator of this build.
   # 이 폴더를 복사해 수정한 뒤 이번 빌드의 생성기로 BL1을 빌드한다.
   add_test(NAME tools.variants COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_variants.py ${CMAKE_COMMAND} ${CMAKE_GENERATOR})

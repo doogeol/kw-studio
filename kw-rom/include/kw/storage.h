@@ -29,6 +29,10 @@ int  medium_read(uint32_t slot, uint32_t blk, uint32_t n, uint8_t *dst);
  *           확인할 수 없어도 1이다. 그 밖의 경우와 NOR가 아닌 매체는 0이다. rom_blk를 덮어쓴다.
  */
 int  medium_repeats(uint32_t slot, const struct kw_img_hdr *h);
+#ifdef board_boot_policy
+/** 1 = NOR partner block in rom_blk, 0 = other medium, -1 = read failed. */
+int medium_read_partner(uint32_t slot);
+#endif
 void medium_close(void);                /**<
      * \~english @brief before the jump: eMMC CMD0; stream: sends 'K' and lets it leave the line
      * \~korean  @brief 점프 전에 eMMC에는 CMD0을 보내고 스트림에는 'K'를 보낸 뒤 회선으로 나갈 때까지 기다린다.

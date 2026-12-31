@@ -1,11 +1,7 @@
-/* kw-rom: main flow. rom_main() runs on core 0 right after the start code: it fills the information block, takes the
- * request out of RAM, then goes round for ever: the storage media of the board in order, the recovery stream, the
- * failure signal. The only ways out are an image that starts (rom_image.c) and an exception (rom_fault()).
- * Here is also the end record that closes the ROM.
- * kw-rom의 주 실행 흐름이다. 시작 코드 직후 코어 0에서 rom_main()이 정보 블록을 채우고 RAM에서 요청을 꺼낸다. 이어서 보드의
- * 저장 매체를 순서대로 시도하고 복구 스트림, 실패 신호까지 무한히 반복한다. 이 루프를 벗어나는 경우는 이미지
- * 시작(rom_image.c)과 예외(rom_fault())뿐이다. ROM을 마무리하는 끝 레코드도 여기에 있다. */
-#include <kw/rom.h>
+/* Common boot services and the standard rom_main(). A board may instead
+ * supply its own C entry. Fault handling and the ROM end record remain here.
+ * 공통 부팅 서비스와 기본 진입점이다. 보드가 진입점을 대체해도 예외 처리와 끝 레코드는 유지한다. */
+#include <kw/rom_main.h>
 
 uint32_t rom_req;                       /* bits 15:0 of the request of this start / 이번 부팅 요청의 비트 15:0 */
 
@@ -26,9 +22,37 @@ static uint32_t request_take(void)
     return cmd & 0xFFFFu;
 }
 
+/* A policy owns the search, never the lifetime of the medium.
+ * 매체를 여닫는 책임은 공통 코드에 두고 부팅 순서만 보드에 맡긴다. */
+static void default_order(uint32_t t)
+{
+    uint32_t k;
+    for (k = 2; k; k--) {               /* requested and confirmed images of both pairs, then the unconfirmed ones
+                                         * 두 쌍 모두에서 요청된 이미지와 확정된 이미지를 먼저 시도한 뒤 미확정 이미지를
+                                         * 시도한다 */
+        rom_boot_pair(KW_IMG_TYPE_BL1, 1, 2, rom_req & 3u, k);
+        rom_boot_pair(KW_IMG_TYPE_FW, 3, 2, t ? t + 2u : 0u, k);
+    }
+}
+
+#ifdef board_boot_policy
+void rom_boot_default(void)
+{
+    uint32_t k;
+
+    /* A new standard scan must not inherit probes for a different format. */
+    for (k = 0; k < 4; k++)
+        SHARE->reject[k] = KW_RJ_NONE;
+    default_order((rom_req >> 2) & 3u);
+}
+#endif
+
 static void scan(uint32_t medium)
 {
-    uint32_t t = (rom_req >> 2) & 3u, k;
+#ifndef board_boot_policy
+    uint32_t t = (rom_req >> 2) & 3u;
+#endif
+    uint32_t k;
 
     if (medium_open(medium))
         return;
@@ -36,21 +60,19 @@ static void scan(uint32_t medium)
     for (k = 0; k < 4; k++)
         SHARE->reject[k] = KW_RJ_NONE;  /* the codes describe the slots of `medium`, never those of the medium before
                                          * 코드는 현재 `medium`의 slot만 설명한다. 이전 매체의 slot은 제외한다. */
-    for (k = 2; k; k--) {               /* requested and confirmed images of both pairs, then the unconfirmed ones
-                                         * 두 쌍 모두에서 요청된 이미지와 확정된 이미지를 먼저 시도한 뒤 미확정 이미지를
-                                         * 시도한다 */
-        rom_boot_pair(KW_IMG_TYPE_BL1, 1, 2, rom_req & 3u, k);
-        rom_boot_pair(KW_IMG_TYPE_FW, 3, 2, t ? t + 2u : 0u, k);
-    }
+#ifdef board_boot_policy
+    board_boot_policy(medium);
+#else
+    default_order(t);
+#endif
     medium_close();
 }
 
-void rom_main(void)
+static void prepare(void)
 {
     struct kw_share *s = SHARE;
-    uint32_t *w = &s->version, i, rec, m, strm;
+    uint32_t *w = &s->version, i;
 
-    soc_early_init();
     for (i = 0; i < 8; i++)
         w[i] = 0;
     s->version = 1;
@@ -61,6 +83,51 @@ void rom_main(void)
     rom_req = request_take();
     if (rom_req & 0xFFu)
         s->flags = KW_INFO_F_REQ;
+}
+
+/* On rejection the stream sends E and the reason. Closing it would also send K. */
+/* Keep the standard ROM's recovery code in its original call site. */
+static inline __attribute__((always_inline)) uint32_t recover(uint32_t type)
+{
+    uint32_t reason;
+
+    if (!KW_DT_BOOT_STREAM || medium_open(KW_MEDIUM_STREAM))
+        return KW_RJ_NONE;
+    SHARE->medium = KW_MEDIUM_STREAM;
+    reason = rom_boot_pair(type, 0, 1, 0, 1);
+    stream_reply(0, reason);
+    return reason;
+}
+
+#ifdef KW_BOARD_HAS_MAIN
+void rom_boot_prepare(void)
+{
+    prepare();
+}
+
+void rom_scan_medium(uint32_t medium)
+{
+    if (medium == KW_MEDIUM_EMMC_BOOT || medium == KW_MEDIUM_EMMC_USER || medium == KW_MEDIUM_NOR)
+        scan(medium);
+}
+
+uint32_t rom_try_recovery(void)
+{
+    return KW_DT_BOOT_STREAM && soc_stream_allowed() ? recover(0) : KW_RJ_NONE;
+}
+
+uint32_t rom_try_fw_recovery(void)
+{
+    return KW_DT_BOOT_STREAM && soc_stream_allowed() ? recover(KW_IMG_TYPE_FW) : KW_RJ_NONE;
+}
+#else
+void rom_main(void)
+{
+    struct kw_share *s = SHARE;
+    uint32_t rec, m, strm;
+
+    soc_early_init();
+    prepare();
     strm = KW_DT_BOOT_STREAM && soc_stream_allowed();
     rec = (rom_req & KW_REQ_RECOVERY) ? KW_REQ_ROUNDS : 0u;
     if (!strm && (rec || board_strap_recovery())) {
@@ -72,12 +139,8 @@ void rom_main(void)
         if (!strm || !(rec || board_strap_recovery()))
             for (m = board_media(); m; m >>= 8)
                 scan(m & 0xFFu);
-        if (strm && !medium_open(KW_MEDIUM_STREAM)) {
-            s->medium = KW_MEDIUM_STREAM;
-            m = rom_boot_pair(0, 0, 1, 0, 1);       /* returns only when the stream was refused
-                                                     * 스트림이 거부됐을 때만 반환한다 */
-            stream_reply(0, m);
-        }
+        if (strm)
+            recover(0);
         board_fail_signal();                        /* nothing to start: show it, then try everything again
                                                      * 시작할 것이 없으므로 알리고 처음부터 다시 시도한다 */
         if (rec)
@@ -86,6 +149,7 @@ void rom_main(void)
                                                      * 사용을 보류한다 */
     }
 }
+#endif
 
 /* Any exception while the relay word is 0 (or on a CPU with VTOR while the ROM's table is active).
  * 전달 워드가 0일 때 발생하는 모든 예외다. VTOR가 있는 CPU에서는 ROM의 테이블이 활성화된 동안의 예외다. */

@@ -1,0 +1,5 @@
+/* This product uses the reference board's NOR and recovery UART only. */
+#include <ref_m0/board.dts>
+
+&emmc0 { status = "disabled"; };
+/ { chosen { kw,boot-media = <3>; /delete-property/ kw,boot-mmc; }; };

@@ -127,10 +127,26 @@ int medium_repeats(uint32_t slot, const struct kw_img_hdr *h)
 {
     const uint32_t *w = (const void *)bl1_blk;
 
+#if defined(board_boot_policy) || defined(KW_BOARD_HAS_MAIN)
+    int probe = medium_read_partner(slot);
+    if (probe <= 0)
+        return probe < 0;
+#else
     if (!(KW_DT_BOOT_NOR && medium_cur() == KW_MEDIUM_NOR))
         return 0;
-    return slot - 1u > 3u || kw_flash_read(KW_HANDLE(BOOT_FLASH), slot_blk[slot] ^ 1024u, 0, bl1_blk) ||
-           (w[0] == h->magic && w[31] == h->hdr_crc);
+    if (slot - 1u > 3u || kw_flash_read(KW_HANDLE(BOOT_FLASH), slot_blk[slot] ^ 1024u, 0, bl1_blk))
+        return 1;
+#endif
+    return w[0] == h->magic && w[31] == h->hdr_crc;
+}
+
+int medium_read_partner(uint32_t slot)
+{
+    if (!(KW_DT_BOOT_NOR && medium_cur() == KW_MEDIUM_NOR))
+        return 0;
+    if (slot - 3u >= 2u)
+        return -1;
+    return kw_flash_read(KW_HANDLE(BOOT_FLASH), slot_blk[slot] ^ 1024u, 0, bl1_blk) ? -1 : 1;
 }
 
 uint32_t medium_close(void)

@@ -110,12 +110,48 @@
       }
     },
     {
+      "name": "custom_m0",
+      "displayName": "Product boot policy: Cortex-M0 with SPI NOR",
+      "inherits": "ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "custom_m0"
+      }
+    },
+    {
+      "name": "direct_m0",
+      "displayName": "Firmware only, including recovery (Cortex-M0, SPI NOR)",
+      "inherits": "ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "direct_m0"
+      }
+    },
+    {
       "name": "ref_m0_n-make",
       "displayName": "Derived board: SPI NOR only (Unix Makefiles)",
       "inherits": "make",
       "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
         "KW_BOARD": "ref_m0_n"
+      }
+    },
+    {
+      "name": "custom_m0-make",
+      "displayName": "Product boot policy: Cortex-M0 with SPI NOR",
+      "inherits": "make",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "custom_m0"
+      }
+    },
+    {
+      "name": "direct_m0-make",
+      "displayName": "Firmware only, including recovery (Cortex-M0, SPI NOR)",
+      "inherits": "make",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "direct_m0"
       }
     },
     {
@@ -284,8 +320,28 @@
       "jobs": 2
     },
     {
+      "name": "custom_m0",
+      "configurePreset": "custom_m0",
+      "jobs": 2
+    },
+    {
+      "name": "direct_m0",
+      "configurePreset": "direct_m0",
+      "jobs": 2
+    },
+    {
       "name": "ref_m0_n-make",
       "configurePreset": "ref_m0_n-make",
+      "jobs": 2
+    },
+    {
+      "name": "custom_m0-make",
+      "configurePreset": "custom_m0-make",
+      "jobs": 2
+    },
+    {
+      "name": "direct_m0-make",
+      "configurePreset": "direct_m0-make",
       "jobs": 2
     },
     {
@@ -472,8 +528,52 @@
       }
     },
     {
+      "name": "custom_m0",
+      "configurePreset": "custom_m0",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1,
+        "noTestsAction": "ignore"
+      }
+    },
+    {
+      "name": "direct_m0",
+      "configurePreset": "direct_m0",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1,
+        "noTestsAction": "ignore"
+      }
+    },
+    {
       "name": "ref_m0_n-make",
       "configurePreset": "ref_m0_n-make",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1,
+        "noTestsAction": "ignore"
+      }
+    },
+    {
+      "name": "custom_m0-make",
+      "configurePreset": "custom_m0-make",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1,
+        "noTestsAction": "ignore"
+      }
+    },
+    {
+      "name": "direct_m0-make",
+      "configurePreset": "direct_m0-make",
       "output": {
         "outputOnFailure": true
       },

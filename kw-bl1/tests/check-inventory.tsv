@@ -97,6 +97,8 @@ unittest	tests/tools/test_checks.py	Names.test_new_files_are_seen	1
 unittest	tests/tools/test_checks.py	Names.test_empty_folder	1
 unittest	tests/tools/test_checks.py	Chain.test_derived_before_base	1
 unittest	tests/tools/test_checks.py	Chain.test_drivers	1
+unittest	tests/tools/test_checks.py	Chain.test_nearest_board_main	1
+unittest	tests/tools/test_checks.py	Chain.test_bad_board_main	1
 unittest	tests/tools/test_checks.py	Chain.test_violations	1
 unittest	tests/tools/test_variants.py	Variants.test_every_product_follows_a_changed_header	1
 unittest	tests/tools/test_variants.py	Variants.test_a_chip_with_an_spi_controller_of_its_own	1
@@ -1786,6 +1788,12 @@ case	host_kwb1n/T13	medium #, firmware for another board, BL# started with how #
 case	host_kwb1n/T13	medium #, firmware needs a newer BL#, BL# started with how #	5
 case	host_kwb1n/T13	medium #, no storage device, BL# started with how #	5
 case	host_kwb1n/T13	medium #, payloads damaged, BL# started with how #	5
+wait	custom_m0	delay	1
+wait	custom_m0	SPI byte	1
+wait	custom_m0	NOR reset	1
+wait	custom_m0	NOR program	1
+wait	custom_m0	UART byte	1
+wait	custom_m0	room in the UART	1
 wait	ref_m0	delay	1
 wait	ref_m0	SPI byte	1
 wait	ref_m0	NOR reset	1
@@ -1934,3 +1942,16 @@ case	host_ref_m0_s_n/T18	typed slot #	256
 unittest	tests/tools/test_build.py	Drivers.test_a_driver_offers_its_table_only	1
 unittest	tests/tools/test_build.py	Drivers.test_subsystem_symbols	1
 unittest	tests/tools/test_variants.py	Variants.test_the_examples_of_the_documents	1
+ctest	host	tools.board_main	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_missing_main	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_inherited_lock	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_override_without_boot_services	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_recovery_first	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_no_uart	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_unaligned_record	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_pack	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_product	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_product_rejections	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_kimg_pair	1
+wait	custom_m0	last byte of the UART	1
+unittest	tests/tools/test_board_main.py	BoardMain.test_product_limits	1
